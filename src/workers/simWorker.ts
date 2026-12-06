@@ -1,9 +1,19 @@
 import { MargolusEngine } from '../core/engine.ts';
 import { measureTrajectory } from '../core/observables.ts';
+import {
+  type LoschmidtEchoOptions,
+  type ModeDiffusionOptions,
+  measureLoschmidtEcho,
+  measureModeDiffusion,
+  measurePhysicsSnapshot,
+} from '../core/physics.ts';
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import type {
   Locale,
+  LoschmidtEchoResult,
+  ModeDiffusionResult,
   Phase,
+  PhysicsSnapshotResult,
   ReversibilityTestResult,
   TrajectoryResult,
 } from '../core/types.ts';
@@ -33,6 +43,40 @@ export type SimWorkerRequest =
       steps: number;
       sampleEvery: number;
       restore: boolean;
+    }
+  | {
+      id: number;
+      kind: 'measurePhysics';
+      width: number;
+      height: number;
+      rule: number[];
+      cells: Uint8Array;
+      nextPhase: Phase;
+      stepCount: number;
+      connectivity: 4 | 8;
+      radialBins: number;
+    }
+  | {
+      id: number;
+      kind: 'measureDiffusion';
+      width: number;
+      height: number;
+      rule: number[];
+      cells: Uint8Array;
+      nextPhase: Phase;
+      stepCount: number;
+      options?: ModeDiffusionOptions;
+    }
+  | {
+      id: number;
+      kind: 'measureLoschmidtEcho';
+      width: number;
+      height: number;
+      rule: number[];
+      cells: Uint8Array;
+      nextPhase: Phase;
+      stepCount: number;
+      options?: LoschmidtEchoOptions;
     };
 
 export type SimWorkerResponse =
@@ -50,6 +94,24 @@ export type SimWorkerResponse =
       finalCells?: Uint8Array;
       finalPhase?: Phase;
       finalStepCount?: number;
+    }
+  | {
+      id: number;
+      kind: 'measurePhysics';
+      ok: true;
+      result: PhysicsSnapshotResult;
+    }
+  | {
+      id: number;
+      kind: 'measureDiffusion';
+      ok: true;
+      result: ModeDiffusionResult;
+    }
+  | {
+      id: number;
+      kind: 'measureLoschmidtEcho';
+      ok: true;
+      result: LoschmidtEchoResult;
     }
   | {
       id: number;
@@ -83,45 +145,80 @@ workerScope.onmessage = (ev: MessageEvent<SimWorkerRequest>) => {
 
     if (req.kind === 'testReversibility') {
       const result = runReversibilitySelfTest(engine, req.steps, req.locale);
-      const reply: SimWorkerResponse = {
+      workerScope.postMessage({
         id: req.id,
         kind: 'testReversibility',
         ok: true,
         result,
-      };
-      workerScope.postMessage(reply);
+      } satisfies SimWorkerResponse);
+      return;
+    }
+
+    if (req.kind === 'measurePhysics') {
+      const result = measurePhysicsSnapshot(engine, {
+        connectivity: req.connectivity,
+        radialBins: req.radialBins,
+      });
+      workerScope.postMessage({
+        id: req.id,
+        kind: 'measurePhysics',
+        ok: true,
+        result,
+      } satisfies SimWorkerResponse);
+      return;
+    }
+
+    if (req.kind === 'measureDiffusion') {
+      const result = measureModeDiffusion(engine, req.options);
+      workerScope.postMessage({
+        id: req.id,
+        kind: 'measureDiffusion',
+        ok: true,
+        result,
+      } satisfies SimWorkerResponse);
+      return;
+    }
+
+    if (req.kind === 'measureLoschmidtEcho') {
+      const result = measureLoschmidtEcho(engine, req.options);
+      workerScope.postMessage({
+        id: req.id,
+        kind: 'measureLoschmidtEcho',
+        ok: true,
+        result,
+      } satisfies SimWorkerResponse);
       return;
     }
 
     const result = measureTrajectory(engine, req.steps, req.sampleEvery, req.restore);
     if (!req.restore) {
       const finalCells = engine.cloneCells();
-      const reply: SimWorkerResponse = {
-        id: req.id,
-        kind: 'measureTrajectory',
-        ok: true,
-        result,
-        finalCells,
-        finalPhase: engine.nextPhase,
-        finalStepCount: engine.stepCount,
-      };
-      workerScope.postMessage(reply, [finalCells.buffer]);
+      workerScope.postMessage(
+        {
+          id: req.id,
+          kind: 'measureTrajectory',
+          ok: true,
+          result,
+          finalCells,
+          finalPhase: engine.nextPhase,
+          finalStepCount: engine.stepCount,
+        } satisfies SimWorkerResponse,
+        [finalCells.buffer],
+      );
       return;
     }
 
-    const reply: SimWorkerResponse = {
+    workerScope.postMessage({
       id: req.id,
       kind: 'measureTrajectory',
       ok: true,
       result,
-    };
-    workerScope.postMessage(reply);
+    } satisfies SimWorkerResponse);
   } catch (err) {
-    const reply: SimWorkerResponse = {
+    workerScope.postMessage({
       id: req.id,
       ok: false,
       error: err instanceof Error ? err.message : String(err),
-    };
-    workerScope.postMessage(reply);
+    } satisfies SimWorkerResponse);
   }
 };

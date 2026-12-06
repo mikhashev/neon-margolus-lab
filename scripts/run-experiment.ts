@@ -8,6 +8,11 @@ import {
   measureFieldObservables,
   measureTrajectory,
 } from '../src/core/observables.ts';
+import {
+  measureLoschmidtEcho,
+  measureModeDiffusion,
+  measurePhysicsSnapshot,
+} from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
 import { BASE_RULE, ROTATION_CW_RULE, validateRule } from '../src/core/rules.ts';
@@ -21,7 +26,10 @@ import {
 import type {
   FieldObservables,
   FieldSize,
+  LoschmidtEchoResult,
+  ModeDiffusionResult,
   Phase,
+  PhysicsSnapshotResult,
   PresetId,
   ReversibilityTestResult,
   RuleAlgebraAnalysis,
@@ -46,6 +54,16 @@ export interface HeadlessRunOptions {
   sampleEvery: number;
   restoreTrajectory: boolean;
   revSteps: number | null;
+  physics: boolean;
+  connectivity: 4 | 8;
+  loschmidtSteps: number | null;
+  loschmidtX: number | undefined;
+  loschmidtY: number | undefined;
+  diffusionSteps: number | null;
+  diffusionTrials: number;
+  diffusionMode: 1 | 2 | 4;
+  diffusionDensity: number;
+  diffusionAmplitude: number | undefined;
   outPath: string | null;
   emitSubmissionPath: string | null;
   title: string | null;
@@ -83,6 +101,9 @@ export interface HeadlessRunReport {
   observables: FieldObservables;
   reversibility?: ReversibilityTestResult;
   trajectory?: TrajectoryResult;
+  physics?: PhysicsSnapshotResult;
+  loschmidtEcho?: LoschmidtEchoResult;
+  diffusion?: ModeDiffusionResult;
   submission?: {
     id: string;
     filename: string;
@@ -115,6 +136,16 @@ export function formatCliHelp(): string {
     '  --sample-every <int >= 1>      Trajectory sampling interval (default: 1)',
     '  --no-restore                   Keep final stepped state after trajectory measurement',
     '  --rev-steps <int >= 1>         Run N-step forward+backward reversibility check',
+    '  --physics                      Compute S(k) structure factor, momentum, components',
+    '  --connectivity <4|8>           Component connectivity (default: 4)',
+    '  --loschmidt-steps <1..2000>    Run 1-bit Loschmidt echo damage-spreading test',
+    '  --loschmidt-x <int>            Perturbation X coordinate (default: width/2)',
+    '  --loschmidt-y <int>            Perturbation Y coordinate (default: height/2)',
+    '  --diffusion-steps <10..2000>   Estimate diffusion D via Fourier mode relaxation',
+    '  --diffusion-trials <1..16>     Ensemble trials for diffusion (default: 4)',
+    '  --diffusion-mode <1|2|4>       Cosine harmonic wavevector index (default: 1)',
+    '  --diffusion-density <float>    Mean background density 0.05..0.95 (default: 0.25)',
+    '  --diffusion-amplitude <float>  Initial mode modulation amplitude >= 0.01',
     '  --out <path>                   Write report JSON to file instead of stdout',
     '  --emit-submission <path>       Package and verify submission JSON to file',
     '  --title <string>               Submission title (3..120 chars)',
@@ -168,6 +199,16 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     sampleEvery: 1,
     restoreTrajectory: true,
     revSteps: null,
+    physics: false,
+    connectivity: 4,
+    loschmidtSteps: null,
+    loschmidtX: undefined,
+    loschmidtY: undefined,
+    diffusionSteps: null,
+    diffusionTrials: 4,
+    diffusionMode: 1,
+    diffusionDensity: 0.25,
+    diffusionAmplitude: undefined,
     outPath: null,
     emitSubmissionPath: null,
     title: null,
@@ -201,6 +242,10 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     }
     if (token === '--quiet') {
       opts.quiet = true;
+      continue;
+    }
+    if (token === '--physics') {
+      opts.physics = true;
       continue;
     }
 
@@ -274,6 +319,79 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
           throw new Error(`Invalid --rev-steps "${val}" (expected integer >= 1).`);
         }
         opts.revSteps = n;
+        break;
+      }
+      case '--connectivity': {
+        const c = Number(val);
+        if (c !== 4 && c !== 8) {
+          throw new Error(`Invalid --connectivity "${val}" (expected 4 or 8).`);
+        }
+        opts.connectivity = c;
+        opts.physics = true;
+        break;
+      }
+      case '--loschmidt-steps': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 1 || n > 2000) {
+          throw new Error(`Invalid --loschmidt-steps "${val}" (expected integer 1..2000).`);
+        }
+        opts.loschmidtSteps = n;
+        break;
+      }
+      case '--loschmidt-x': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 0) {
+          throw new Error(`Invalid --loschmidt-x "${val}" (expected non-negative integer).`);
+        }
+        opts.loschmidtX = n;
+        break;
+      }
+      case '--loschmidt-y': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 0) {
+          throw new Error(`Invalid --loschmidt-y "${val}" (expected non-negative integer).`);
+        }
+        opts.loschmidtY = n;
+        break;
+      }
+      case '--diffusion-steps': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 10 || n > 2000) {
+          throw new Error(`Invalid --diffusion-steps "${val}" (expected integer 10..2000).`);
+        }
+        opts.diffusionSteps = n;
+        break;
+      }
+      case '--diffusion-trials': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 1 || n > 16) {
+          throw new Error(`Invalid --diffusion-trials "${val}" (expected integer 1..16).`);
+        }
+        opts.diffusionTrials = n;
+        break;
+      }
+      case '--diffusion-mode': {
+        const m = Number(val);
+        if (m !== 1 && m !== 2 && m !== 4) {
+          throw new Error(`Invalid --diffusion-mode "${val}" (expected 1, 2, or 4).`);
+        }
+        opts.diffusionMode = m;
+        break;
+      }
+      case '--diffusion-density': {
+        const d = Number(val);
+        if (!Number.isFinite(d) || d < 0.05 || d > 0.95) {
+          throw new Error(`Invalid --diffusion-density "${val}" (expected 0.05..0.95).`);
+        }
+        opts.diffusionDensity = d;
+        break;
+      }
+      case '--diffusion-amplitude': {
+        const a = Number(val);
+        if (!Number.isFinite(a) || a < 0.01 || a > 0.45) {
+          throw new Error(`Invalid --diffusion-amplitude "${val}" (expected 0.01..0.45).`);
+        }
+        opts.diffusionAmplitude = a;
         break;
       }
       case '--out':
@@ -410,6 +528,32 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
     reversibility = runReversibilitySelfTest(engine, opts.revSteps, 'en');
   }
 
+  let physics: PhysicsSnapshotResult | undefined;
+  if (opts.physics) {
+    physics = measurePhysicsSnapshot(engine, { connectivity: opts.connectivity });
+  }
+
+  let loschmidtEcho: LoschmidtEchoResult | undefined;
+  if (opts.loschmidtSteps !== null) {
+    loschmidtEcho = measureLoschmidtEcho(engine, {
+      steps: opts.loschmidtSteps,
+      x: opts.loschmidtX,
+      y: opts.loschmidtY,
+    });
+  }
+
+  let diffusion: ModeDiffusionResult | undefined;
+  if (opts.diffusionSteps !== null) {
+    diffusion = measureModeDiffusion(engine, {
+      baseDensity: opts.diffusionDensity,
+      amplitude: opts.diffusionAmplitude,
+      modeIndex: opts.diffusionMode,
+      steps: opts.diffusionSteps,
+      trials: opts.diffusionTrials,
+      seed: opts.seed,
+    });
+  }
+
   const observables = measureFieldObservables(engine);
   const ruleAnalysis = analyzeRule(Array.from(engine.rule));
   const stateHash = computeStateHash(
@@ -490,6 +634,9 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
     observables,
     ...(reversibility ? { reversibility } : {}),
     ...(trajectory ? { trajectory } : {}),
+    ...(physics ? { physics } : {}),
+    ...(loschmidtEcho ? { loschmidtEcho } : {}),
+    ...(diffusion ? { diffusion } : {}),
     ...(submissionMeta ? { submission: submissionMeta } : {}),
     ...(relayResult !== undefined ? { relayResult } : {}),
   };

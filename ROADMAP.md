@@ -24,24 +24,16 @@ Before running large statistical sweeps (`512×512`, `10,000+` steps) for spectr
 
 ---
 
-## Phase 2: Physical Observables & Protocol Definitions
+## Phase 2: Physical Observables & Protocol Definitions *(Implemented in `v1.7.0`)*
 
-Move from pure lattice statistics (`H_1`, `H_2x2`, neighbor correlation) to exact discrete statistical-mechanics quantities with clear theoretical expectations.
+Move from pure lattice statistics (`H_1`, `H_2x2`, neighbor correlation) to exact discrete statistical-mechanics quantities with clear theoretical expectations ([`src/core/physics.ts`](./src/core/physics.ts), offloaded via Web Worker & headless CLI):
 
-### Implementation Order
-1. **Formal Protocol Definitions:** Lock exact formulas, edge cases, and normalization conventions in [`public/agent-protocol.json`](./public/agent-protocol.json) and [`public/llms.txt`](./public/llms.txt) first.
-2. **2D Torus FFT & Structure Factor $S(k)$:**
-   - Pure-TypeScript radix-2 2D FFT (free of external dependencies, zero windowing artifacts thanks to periodic $64, 128, 256, 512$ torus sizes).
-   - Output both anisotropy-sensitive 2D mode magnitudes and radially binned $S(k)$.
-3. **Microscopic Block Velocity & Momentum Conservation:**
-   - Under alternating 2×2 partitions, isolated single-cell blocks (`code ∈ {1, 2, 4, 8}`) carry a well-defined diagonal velocity determined by cell position in the active phase (`1 → (+1,+1)`, `8 → (-1,-1)`, `2 → (-1,+1)`, `4 → (+1,-1)`).
-   - Compute pre-/post-collision total momentum vectors to quantify elastic scattering vs momentum-transferring collisions cleanly.
-4. **Diffusion Coefficient $D(\rho)$ via Mode Relaxation (plus Sparse Tracers):**
-   - Because 1-bit Margolus cells are indistinguishable on dense lattices, naive connected-component tracking fails across collisions.
-   - Primary physical estimator: initialize a small sinusoidal density perturbation along wavevector $k_1 = 2\pi / L$ and fit Fourier mode relaxation $\hat{\rho}(k_1, t) \propto e^{-D k_1^2 t}$ using the 2D FFT.
-   - Secondary estimator (sparse regime): deterministic connected-component counting and low-density tracer tracking.
-5. **Loschmidt Echo / Damage Spreading:**
-   - Standard reversibility stress test: evolve forward $T$ steps → flip 1 bit at $(x_0, y_0)$ → evolve backward $T$ steps → measure normalized Hamming distance $D_H(t)$ back to $t = 0$ to contrast integrable/localization rules with scrambling/chaotic rules.
+### Implementation Summary *(All Complete)*
+1. **Formal Protocol Definitions:** Locked exact formulas, Parseval normalization, and coordinate conventions in [`public/agent-protocol.json`](./public/agent-protocol.json) and [`public/llms.txt`](./public/llms.txt) (`v1.7.0`).
+2. **2D Torus FFT & Structure Factor $S(k)$:** Pure-TypeScript radix-2 2D FFT (`computeStructureFactor` / `measurePhysics`) verifying exact Parseval mean `1 - rho` and radial binning up to Nyquist corners.
+3. **Microscopic Block Velocity & Momentum Conservation:** Active-phase 2×2 canonical momentum `(px, py)` for isolated single-particle codes `1, 2, 4, 8` plus general 1-step `ruleDisplacementCurrent` `(jx, jy)` verified conserved across head-on collisions.
+4. **Diffusion Coefficient $D(\rho)$ & Toroidal Components:** Ensemble cosine Fourier mode relaxation $\hat{\rho}(k, t) \propto e^{-D k^2 t}$ (`measureDiffusion`) plus 4/8-connected toroidal BFS component clustering (`components`).
+5. **Loschmidt Echo / Damage Spreading:** `measureLoschmidtEcho` contrasting integrable dynamics (`ROTATION_CW_RULE`, 1-bit localization) against nonlinear scrambling (`BASE_RULE`).
 
 ---
 

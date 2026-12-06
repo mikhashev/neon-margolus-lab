@@ -169,7 +169,47 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
     expect(parsed.reversibility.passed).toBe(true);
   });
 
-  it('SimWorkerClient falls back safely in non-Worker environments for reversibility and trajectory', async () => {
+  it('supports Phase 2 physics flags (--physics, --loschmidt-steps, --diffusion-steps) in CLI and report', async () => {
+    const opts = parseCliArgs([
+      '--size',
+      '64',
+      '--preset',
+      'random',
+      '--seed',
+      'cli-phys',
+      '--steps',
+      '10',
+      '--physics',
+      '--connectivity',
+      '8',
+      '--loschmidt-steps',
+      '20',
+      '--loschmidt-x',
+      '4',
+      '--loschmidt-y',
+      '4',
+      '--diffusion-steps',
+      '30',
+      '--diffusion-trials',
+      '2',
+      '--quiet',
+    ]);
+    const report = await runHeadlessExperiment(opts);
+    expect(report.physics).toBeDefined();
+    expect(report.physics?.components.connectivity).toBe(8);
+    expect(
+      Math.abs(
+        (report.physics?.structureFactor.parsevalMeanS ?? 0) -
+          (1 - (report.physics?.structureFactor.density ?? 0)),
+      ),
+    ).toBeLessThan(1e-5);
+    expect(report.loschmidtEcho?.initialPerturbationBits).toBe(1);
+    expect(report.loschmidtEcho?.finalHammingDistance).toBeGreaterThan(1);
+    expect(report.diffusion?.diffusionCoefficientD).toBeGreaterThan(0);
+    expect(report.state.stepCount).toBe(10);
+  });
+
+  it('SimWorkerClient falls back safely in non-Worker environments for reversibility, trajectory, and Phase 2 physics', async () => {
     const client = new SimWorkerClient();
     expect(client.isWorkerActive()).toBe(false);
 
@@ -189,6 +229,17 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
     expect(trajAdvance.finalStepCount).toBe(10);
     expect(trajAdvance.finalPhase).toBe(0);
     expect(trajAdvance.finalCells?.length).toBe(64 * 64);
+
+    const phys = await client.runPhysics(engine, 4, 8);
+    expect(phys.structureFactor.radialBins.length).toBeGreaterThan(0);
+    expect(phys.components.componentCount).toBeGreaterThan(0);
+
+    const diff = await client.runDiffusion(engine, { steps: 30, sampleEvery: 10, trials: 2 });
+    expect(diff.diffusionCoefficientD).toBeGreaterThan(0);
+
+    const echo = await client.runLoschmidtEcho(engine, { steps: 20, sampleEvery: 5, x: 8, y: 8 });
+    expect(echo.initialPerturbationBits).toBe(1);
+    expect(engine.stepCount).toBe(10);
 
     client.dispose();
   });

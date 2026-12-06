@@ -11,9 +11,12 @@ import type {
   FieldObservables,
   FieldSize,
   Locale,
+  LoschmidtEchoResult,
   MargolusConfig,
   MargolusSnapshot,
+  ModeDiffusionResult,
   Phase,
+  PhysicsSnapshotResult,
   PresetId,
   ReversibilityTestResult,
   RuleAlgebraAnalysis,
@@ -21,7 +24,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.6.0';
+export const AGENT_PROTOCOL_VERSION = '1.7.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -83,7 +86,19 @@ export type AgentCommand =
       reversibilityCheckSteps?: number;
       relayUrl?: string;
     }
-  | { op: 'listCommunityExperiments' };
+  | { op: 'listCommunityExperiments' }
+  | { op: 'measurePhysics'; connectivity?: 4 | 8; radialBins?: number }
+  | {
+      op: 'measureDiffusion';
+      baseDensity?: number;
+      amplitude?: number;
+      modeIndex?: 1 | 2 | 4;
+      steps?: number;
+      sampleEvery?: number;
+      trials?: number;
+      seed?: string;
+    }
+  | { op: 'measureLoschmidtEcho'; steps?: number; sampleEvery?: number; x?: number; y?: number };
 
 export interface AgentStateSnapshot {
   protocol: string;
@@ -170,6 +185,22 @@ export interface AgentLabHost {
     sampleEvery: number,
     restore: boolean,
   ): TrajectoryResult | Promise<TrajectoryResult>;
+  measurePhysics(connectivity: 4 | 8, radialBins: number): PhysicsSnapshotResult | Promise<PhysicsSnapshotResult>;
+  measureDiffusion(opts: {
+    baseDensity?: number;
+    amplitude?: number;
+    modeIndex?: 1 | 2 | 4;
+    steps?: number;
+    sampleEvery?: number;
+    trials?: number;
+    seed?: string;
+  }): ModeDiffusionResult | Promise<ModeDiffusionResult>;
+  measureLoschmidtEcho(opts: {
+    steps?: number;
+    sampleEvery?: number;
+    x?: number;
+    y?: number;
+  }): LoschmidtEchoResult | Promise<LoschmidtEchoResult>;
   setView(opts: {
     camera?: 'flat' | '3d';
     resetView?: boolean;
@@ -237,6 +268,12 @@ export const AGENT_PROTOCOL_SCHEMA = {
       '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis?: string (1..2000), reversibilityCheckSteps?: integer (1..2000, default 100), relayUrl?: string } — packages and POSTs verified submission directly to the anonymous HTTP relay (no GitHub login required)',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
+    measurePhysics:
+      '{ connectivity?: 4 | 8 (default 4), radialBins?: integer 2..128 (default 16) } — returns 2D torus FFT structureFactor S(k), canonical block momentum & ruleDisplacementCurrent, and toroidal connected components',
+    measureDiffusion:
+      '{ baseDensity?: 0.05..0.95 (default 0.25), amplitude?: >=0.01, modeIndex?: 1|2|4 (default 1), steps?: 10..2000 (default 120), sampleEvery?: 1..steps (default 2), trials?: 1..16 (default 4), seed?: non-empty string } — fits Fourier mode relaxation exp(-D*k^2*t) on isolated ensemble',
+    measureLoschmidtEcho:
+      '{ steps?: 1..2000 (default 100), sampleEvery?: 1..steps (default 1), x?: integer, y?: integer } — forward T steps -> 1-bit flip at (x,y) -> backward T steps Hamming divergence (requires reversible rule)',
   },
 };
 
@@ -1016,6 +1053,130 @@ export class AgentBridge {
         case 'listCommunityExperiments': {
           const catalog = await this.host.listCommunityExperiments();
           return { ok: true, op, data: catalog, state: this.host.getState() };
+        }
+        case 'measurePhysics': {
+          const connectivity = cmd.connectivity ?? 4;
+          if (connectivity !== 4 && connectivity !== 8) {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "connectivity" must be 4 or 8.');
+          }
+          const radialBins = cmd.radialBins ?? 16;
+          if (
+            typeof radialBins !== 'number' ||
+            !Number.isInteger(radialBins) ||
+            radialBins < 2 ||
+            radialBins > 128
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_TYPE',
+              'Field "radialBins" must be an integer between 2 and 128.',
+            );
+          }
+          const phys = await this.host.measurePhysics(connectivity, radialBins);
+          return { ok: true, op, data: phys, state: this.host.getState() };
+        }
+        case 'measureDiffusion': {
+          const baseDensity = cmd.baseDensity ?? 0.25;
+          if (
+            typeof baseDensity !== 'number' ||
+            !Number.isFinite(baseDensity) ||
+            baseDensity < 0.05 ||
+            baseDensity > 0.95
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_DENSITY',
+              'Field "baseDensity" must be a finite number between 0.05 and 0.95.',
+            );
+          }
+          if (cmd.amplitude !== undefined) {
+            if (
+              typeof cmd.amplitude !== 'number' ||
+              !Number.isFinite(cmd.amplitude) ||
+              cmd.amplitude < 0.01 ||
+              cmd.amplitude > 0.45 ||
+              baseDensity + cmd.amplitude > 1 ||
+              baseDensity - cmd.amplitude < 0
+            ) {
+              throw new AgentProtocolError(
+                'E_INVALID_DENSITY',
+                'Field "amplitude" must be >= 0.01, <= 0.45, and satisfy 0 <= baseDensity +/- amplitude <= 1.',
+              );
+            }
+          }
+          const modeIndex = cmd.modeIndex ?? 1;
+          if (modeIndex !== 1 && modeIndex !== 2 && modeIndex !== 4) {
+            throw new AgentProtocolError('E_INVALID_MODE', 'Field "modeIndex" must be 1, 2, or 4.');
+          }
+          const steps = cmd.steps ?? 120;
+          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 10 || steps > 2000) {
+            throw new AgentProtocolError(
+              'E_INVALID_STEPS',
+              'Field "steps" must be an integer between 10 and 2000.',
+            );
+          }
+          const sampleEvery = cmd.sampleEvery ?? 2;
+          if (
+            typeof sampleEvery !== 'number' ||
+            !Number.isInteger(sampleEvery) ||
+            sampleEvery < 1 ||
+            sampleEvery > steps
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SAMPLE_EVERY',
+              `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+            );
+          }
+          const trials = cmd.trials ?? 4;
+          if (typeof trials !== 'number' || !Number.isInteger(trials) || trials < 1 || trials > 16) {
+            throw new AgentProtocolError(
+              'E_INVALID_TYPE',
+              'Field "trials" must be an integer between 1 and 16.',
+            );
+          }
+          const seed = cmd.seed !== undefined ? normalizeNonEmptySeed(cmd.seed) : undefined;
+          const diff = await this.host.measureDiffusion({
+            baseDensity,
+            amplitude: cmd.amplitude,
+            modeIndex,
+            steps,
+            sampleEvery,
+            trials,
+            seed,
+          });
+          return { ok: true, op, data: diff, state: this.host.getState() };
+        }
+        case 'measureLoschmidtEcho': {
+          const steps = cmd.steps ?? 100;
+          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 2000) {
+            throw new AgentProtocolError(
+              'E_INVALID_STEPS',
+              'Field "steps" must be an integer between 1 and 2000.',
+            );
+          }
+          const sampleEvery = cmd.sampleEvery ?? 1;
+          if (
+            typeof sampleEvery !== 'number' ||
+            !Number.isInteger(sampleEvery) ||
+            sampleEvery < 1 ||
+            sampleEvery > steps
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SAMPLE_EVERY',
+              `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+            );
+          }
+          if (cmd.x !== undefined && !Number.isInteger(cmd.x)) {
+            throw new AgentProtocolError('E_INVALID_COORDS', 'Field "x" must be an integer.');
+          }
+          if (cmd.y !== undefined && !Number.isInteger(cmd.y)) {
+            throw new AgentProtocolError('E_INVALID_COORDS', 'Field "y" must be an integer.');
+          }
+          const echo = await this.host.measureLoschmidtEcho({
+            steps,
+            sampleEvery,
+            x: cmd.x,
+            y: cmd.y,
+          });
+          return { ok: true, op, data: echo, state: this.host.getState() };
         }
         default: {
           throw new AgentProtocolError(

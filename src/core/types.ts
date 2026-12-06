@@ -157,3 +157,122 @@ export interface TrajectoryResult {
   maxBlockEntropyBits: number;
   samples: TrajectorySample[];
 }
+
+export interface StructureFactorRadialBin {
+  k: number;
+  meanS: number;
+  modeCount: number;
+}
+
+export interface StructureFactorMode {
+  mx: number;
+  my: number;
+  k: number;
+  S: number;
+}
+
+export interface StructureFactorResult {
+  width: number;
+  height: number;
+  liveCells: number;
+  density: number;
+  expectedWhiteNoiseS: number;
+  parsevalMeanS: number;
+  dcPower: number;
+  fundamentalModes: {
+    kx1: number;
+    ky1: number;
+  };
+  radialBins: StructureFactorRadialBin[];
+  topModes: StructureFactorMode[];
+}
+
+export interface BlockMomentumResult {
+  nextPhase: Phase;
+  singleParticleCounts: {
+    se: number;
+    sw: number;
+    ne: number;
+    nw: number;
+    total: number;
+  };
+  canonicalMomentum: {
+    px: number;
+    py: number;
+  };
+  ruleDisplacementCurrent: {
+    jx: number;
+    jy: number;
+    meanVx: number;
+    meanVy: number;
+  };
+}
+
+export interface ConnectedComponentSummary {
+  size: number;
+  cx: number | null;
+  cy: number | null;
+}
+
+export interface ConnectedComponentsResult {
+  connectivity: 4 | 8;
+  componentCount: number;
+  totalLiveCells: number;
+  maxSize: number;
+  meanSize: number;
+  isolatedSingletons: number;
+  sizeHistogram: Record<string, number>;
+  topComponents: ConnectedComponentSummary[];
+}
+
+export interface PhysicsSnapshotResult {
+  structureFactor: StructureFactorResult;
+  momentum: BlockMomentumResult;
+  components: ConnectedComponentsResult;
+}
+
+export interface ModeDiffusionSample {
+  step: number;
+  meanAmplitude: number;
+  normalizedAmplitude: number;
+}
+
+export interface ModeDiffusionResult {
+  width: number;
+  height: number;
+  baseDensity: number;
+  amplitude: number;
+  modeIndex: 1 | 2 | 4;
+  wavenumberK: number;
+  steps: number;
+  sampleEvery: number;
+  trials: number;
+  seed: string;
+  initialModeAmplitude: number;
+  finalModeAmplitude: number;
+  fittedDecayRate: number;
+  diffusionCoefficientD: number;
+  rSquared: number;
+  series: ModeDiffusionSample[];
+}
+
+export interface LoschmidtEchoSample {
+  reverseStep: number;
+  hammingDistance: number;
+  damageFraction: number;
+}
+
+export interface LoschmidtEchoResult {
+  steps: number;
+  sampleEvery: number;
+  perturbCoord: {
+    x: number;
+    y: number;
+  };
+  initialPerturbationBits: 1;
+  finalHammingDistance: number;
+  finalDamageFraction: number;
+  maxHammingDistance: number;
+  meanDamageFraction: number;
+  samples: LoschmidtEchoSample[];
+}

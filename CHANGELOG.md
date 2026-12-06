@@ -2,6 +2,18 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [1.7.0] — 2026-12-07
+### Phase 2: Statistical-Mechanics Physical Observables
+- Added pure core physics module `src/core/physics.ts` and types in `src/core/types.ts`:
+  - Separable radix-2 2D FFT & periodic torus structure factor $S(\mathbf{k})$ with Parseval verification (`parsevalMeanS = 1 - rho`) and radial binning (`computeStructureFactor`).
+  - Active-phase 2×2 microscopic momentum (`canonicalMomentum` + exact 1-step `ruleDisplacementCurrent`) via `measureBlockMomentum`.
+  - Toroidal BFS connected components (`4`- and `8`-connected) via `measureConnectedComponents`.
+  - Sinusoidal Fourier mode-relaxation diffusion estimator (`measureModeDiffusion`) fitting $\bar{M}(t) \propto e^{-D k^2 t}$.
+  - Reversible 1-bit perturbation Loschmidt echo / damage-spreading test (`measureLoschmidtEcho`).
+- Offloaded `measurePhysics`, `measureDiffusion`, and `measureLoschmidtEcho` to the background ES module Web Worker (`src/workers/simWorker.ts`, `SimWorkerClient.ts`).
+- Upgraded Open Agent Control Protocol to **`v1.7.0`** (`32` operations) and extended the headless CLI (`scripts/run-experiment.ts`) with `--physics`, `--connectivity`, `--loschmidt-*`, and `--diffusion-*` flags.
+- Added unit tests in `tests/physics.test.ts`, `tests/headless-cli.test.ts`, and `tests/i18n-and-agent-protocol.test.ts`.
+
 ## [1.6.0] — 2026-12-06
 ### Published Community Study, Anonymous Submission Relay & Phase 1 Compute
 - Added **Phase 1 headless Node CLI runner** (`scripts/run-experiment.ts`, `npm run sim -- ...`) for high-step / `512×512` sweeps, `--emit-submission`, and optional `--submit` to the relay outside the browser.

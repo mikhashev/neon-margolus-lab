@@ -1,9 +1,19 @@
 import type { MargolusEngine } from '../core/engine.ts';
 import { measureTrajectory } from '../core/observables.ts';
+import {
+  type LoschmidtEchoOptions,
+  type ModeDiffusionOptions,
+  measureLoschmidtEcho,
+  measureModeDiffusion,
+  measurePhysicsSnapshot,
+} from '../core/physics.ts';
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import type {
   Locale,
+  LoschmidtEchoResult,
+  ModeDiffusionResult,
   Phase,
+  PhysicsSnapshotResult,
   ReversibilityTestResult,
   TrajectoryResult,
 } from '../core/types.ts';
@@ -22,9 +32,9 @@ interface PendingTask {
 }
 
 /**
- * Offloads heavy simulation tasks (N-step reversibility self-tests and trajectory sweeps)
- * to a module Web Worker when available, falling back cleanly to direct core execution
- * in headless or non-Worker environments.
+ * Offloads heavy simulation tasks (reversibility tests, trajectory sweeps,
+ * 2D FFT spectra, mode diffusion, and Loschmidt echo) to a module Web Worker
+ * when available, falling back cleanly to direct core execution otherwise.
  */
 export class SimWorkerClient {
   private worker: Worker | null = null;
@@ -92,42 +102,10 @@ export class SimWorkerClient {
     });
   }
 
-  public async runReversibility(
-    engine: MargolusEngine,
-    steps: number,
-    locale: Locale,
-  ): Promise<ReversibilityTestResult> {
-    const worker = this.ensureWorker();
-    if (!worker) {
-      return runReversibilitySelfTest(engine, steps, locale);
-    }
-
-    const cellsCopy = engine.cloneCells();
+  private nextRequestId(): number {
     const id = this.nextId;
     this.nextId += 1;
-    const req: SimWorkerRequest = {
-      id,
-      kind: 'testReversibility',
-      width: engine.width,
-      height: engine.height,
-      rule: Array.from(engine.rule),
-      cells: cellsCopy,
-      nextPhase: engine.nextPhase,
-      stepCount: engine.stepCount,
-      steps,
-      locale,
-    };
-
-    try {
-      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
-      if (resp.ok && resp.kind === 'testReversibility') {
-        return resp.result;
-      }
-      throw new Error('Unexpected worker response for testReversibility.');
-    } catch {
-      // Fallback safely on runtime worker error so UI/agents still complete
-      return runReversibilitySelfTest(engine, steps, locale);
-    }
+    return id;
   }
 
   private runTrajectorySync(
@@ -148,6 +126,41 @@ export class SimWorkerClient {
     return { result };
   }
 
+  public async runReversibility(
+    engine: MargolusEngine,
+    steps: number,
+    locale: Locale,
+  ): Promise<ReversibilityTestResult> {
+    const worker = this.ensureWorker();
+    if (!worker) {
+      return runReversibilitySelfTest(engine, steps, locale);
+    }
+
+    const cellsCopy = engine.cloneCells();
+    const req: SimWorkerRequest = {
+      id: this.nextRequestId(),
+      kind: 'testReversibility',
+      width: engine.width,
+      height: engine.height,
+      rule: Array.from(engine.rule),
+      cells: cellsCopy,
+      nextPhase: engine.nextPhase,
+      stepCount: engine.stepCount,
+      steps,
+      locale,
+    };
+
+    try {
+      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
+      if (resp.ok && resp.kind === 'testReversibility') {
+        return resp.result;
+      }
+      throw new Error('Unexpected worker response for testReversibility.');
+    } catch {
+      return runReversibilitySelfTest(engine, steps, locale);
+    }
+  }
+
   public async runTrajectory(
     engine: MargolusEngine,
     steps: number,
@@ -160,10 +173,8 @@ export class SimWorkerClient {
     }
 
     const cellsCopy = engine.cloneCells();
-    const id = this.nextId;
-    this.nextId += 1;
     const req: SimWorkerRequest = {
-      id,
+      id: this.nextRequestId(),
       kind: 'measureTrajectory',
       width: engine.width,
       height: engine.height,
@@ -189,6 +200,107 @@ export class SimWorkerClient {
       throw new Error('Unexpected worker response for measureTrajectory.');
     } catch {
       return this.runTrajectorySync(engine, steps, sampleEvery, restore);
+    }
+  }
+
+  public async runPhysics(
+    engine: MargolusEngine,
+    connectivity: 4 | 8 = 4,
+    radialBins = 16,
+  ): Promise<PhysicsSnapshotResult> {
+    const worker = this.ensureWorker();
+    if (!worker) {
+      return measurePhysicsSnapshot(engine, { connectivity, radialBins });
+    }
+
+    const cellsCopy = engine.cloneCells();
+    const req: SimWorkerRequest = {
+      id: this.nextRequestId(),
+      kind: 'measurePhysics',
+      width: engine.width,
+      height: engine.height,
+      rule: Array.from(engine.rule),
+      cells: cellsCopy,
+      nextPhase: engine.nextPhase,
+      stepCount: engine.stepCount,
+      connectivity,
+      radialBins,
+    };
+
+    try {
+      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
+      if (resp.ok && resp.kind === 'measurePhysics') {
+        return resp.result;
+      }
+      throw new Error('Unexpected worker response for measurePhysics.');
+    } catch {
+      return measurePhysicsSnapshot(engine, { connectivity, radialBins });
+    }
+  }
+
+  public async runDiffusion(
+    engine: MargolusEngine,
+    options?: ModeDiffusionOptions,
+  ): Promise<ModeDiffusionResult> {
+    const worker = this.ensureWorker();
+    if (!worker) {
+      return measureModeDiffusion(engine, options);
+    }
+
+    const cellsCopy = engine.cloneCells();
+    const req: SimWorkerRequest = {
+      id: this.nextRequestId(),
+      kind: 'measureDiffusion',
+      width: engine.width,
+      height: engine.height,
+      rule: Array.from(engine.rule),
+      cells: cellsCopy,
+      nextPhase: engine.nextPhase,
+      stepCount: engine.stepCount,
+      options,
+    };
+
+    try {
+      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
+      if (resp.ok && resp.kind === 'measureDiffusion') {
+        return resp.result;
+      }
+      throw new Error('Unexpected worker response for measureDiffusion.');
+    } catch {
+      return measureModeDiffusion(engine, options);
+    }
+  }
+
+  public async runLoschmidtEcho(
+    engine: MargolusEngine,
+    options?: LoschmidtEchoOptions,
+  ): Promise<LoschmidtEchoResult> {
+    const worker = this.ensureWorker();
+    if (!worker) {
+      return measureLoschmidtEcho(engine, options);
+    }
+
+    const cellsCopy = engine.cloneCells();
+    const req: SimWorkerRequest = {
+      id: this.nextRequestId(),
+      kind: 'measureLoschmidtEcho',
+      width: engine.width,
+      height: engine.height,
+      rule: Array.from(engine.rule),
+      cells: cellsCopy,
+      nextPhase: engine.nextPhase,
+      stepCount: engine.stepCount,
+      options,
+    };
+
+    try {
+      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
+      if (resp.ok && resp.kind === 'measureLoschmidtEcho') {
+        return resp.result;
+      }
+      throw new Error('Unexpected worker response for measureLoschmidtEcho.');
+    } catch {
+      return measureLoschmidtEcho(engine, options);
     }
   }
 

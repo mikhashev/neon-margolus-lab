@@ -448,6 +448,30 @@ export class AppController {
         }
         return out.result;
       },
+      measurePhysics: (connectivity, radialBins) => {
+        return this.simWorker.runPhysics(this.engine, connectivity, radialBins);
+      },
+      measureDiffusion: (opts) => {
+        return this.simWorker.runDiffusion(this.engine, opts);
+      },
+      measureLoschmidtEcho: (opts) => {
+        if (!this.engine.inverseRule) {
+          throw new AgentProtocolError(
+            'E_NOT_REVERSIBLE',
+            'Loschmidt echo requires a reversible rule (bijection 0..15).',
+          );
+        }
+        const px = opts.x ?? (this.engine.width >> 1);
+        const py = opts.y ?? (this.engine.height >> 1);
+        if (px < 0 || px >= this.engine.width || py < 0 || py >= this.engine.height) {
+          throw new AgentProtocolError(
+            'E_OUT_OF_BOUNDS',
+            `Coordinates (${px}, ${py}) are out of bounds for ${this.engine.width}x${this.engine.height}.`,
+          );
+        }
+        if (this.loop.isRunning()) this.setRunning(false);
+        return this.simWorker.runLoschmidtEcho(this.engine, { ...opts, x: px, y: py });
+      },
       setView: (opts) => {
         if (opts.camera) this.setCameraMode(opts.camera);
         if (opts.resetView) this.scene.resetView();

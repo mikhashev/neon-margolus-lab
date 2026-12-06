@@ -18,6 +18,11 @@ import {
   measureFieldObservables,
   measureTrajectory,
 } from '../src/core/observables.ts';
+import {
+  measureLoschmidtEcho,
+  measureModeDiffusion,
+  measurePhysicsSnapshot,
+} from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
 import {
@@ -180,6 +185,24 @@ function createMockHost(relayUrl?: string): AgentLabHost {
     measureObservables: () => measureFieldObservables(engine),
     measureTrajectory: (steps, sampleEvery, restore) =>
       measureTrajectory(engine, steps, sampleEvery, restore),
+    measurePhysics: (connectivity, radialBins) =>
+      measurePhysicsSnapshot(engine, { connectivity, radialBins }),
+    measureDiffusion: (opts) => measureModeDiffusion(engine, opts),
+    measureLoschmidtEcho: (opts) => {
+      if (!engine.inverseRule) {
+        throw new AgentProtocolError(
+          'E_NOT_REVERSIBLE',
+          'Loschmidt echo requires a reversible (bijective) rule.',
+        );
+      }
+      if (
+        (opts.x !== undefined && (opts.x < 0 || opts.x >= engine.width)) ||
+        (opts.y !== undefined && (opts.y < 0 || opts.y >= engine.height))
+      ) {
+        throw new AgentProtocolError('E_OUT_OF_BOUNDS', 'Loschmidt flip coordinate out of bounds.');
+      }
+      return measureLoschmidtEcho(engine, opts);
+    },
     setView: (opts) => {
       if (opts.camera) camera = opts.camera;
       if (opts.showBlockGrid !== undefined) showBlockGrid = opts.showBlockGrid;
@@ -273,11 +296,11 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBe(29);
+    expect(manifest.operations.length).toBe(32);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('1.6.0');
+    expect(llms).toContain('1.7.0');
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
@@ -474,5 +497,42 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(okRelay.ok).toBe(true);
     expect((okRelay.data as { issueNumber: number; relay: string }).issueNumber).toBe(99);
     expect((okRelay.data as { relay: string }).relay).toBe('https://relay.example.com');
+
+    // Phase 2 physics protocol operations & validation errors
+    const physRes = await bridge.execute({ op: 'measurePhysics', connectivity: 8, radialBins: 8 });
+    expect(physRes.ok).toBe(true);
+    expect((physRes.data as { components: { connectivity: number } }).components.connectivity).toBe(8);
+
+    const badConn = await bridge.execute({ op: 'measurePhysics', connectivity: 6 as 4 });
+    expect(badConn.ok).toBe(false);
+    expect(badConn.code).toBe('E_INVALID_TYPE');
+
+    const diffRes = await bridge.execute({
+      op: 'measureDiffusion',
+      steps: 40,
+      sampleEvery: 10,
+      trials: 2,
+      modeIndex: 1,
+    });
+    expect(diffRes.ok).toBe(true);
+    expect((diffRes.data as { diffusionCoefficientD: number }).diffusionCoefficientD).toBeGreaterThan(0);
+
+    const badMode = await bridge.execute({ op: 'measureDiffusion', modeIndex: 3 as 1 });
+    expect(badMode.ok).toBe(false);
+    expect(badMode.code).toBe('E_INVALID_MODE');
+
+    const echoRes = await bridge.execute({
+      op: 'measureLoschmidtEcho',
+      steps: 20,
+      sampleEvery: 5,
+      x: 4,
+      y: 4,
+    });
+    expect(echoRes.ok).toBe(true);
+    expect((echoRes.data as { initialPerturbationBits: number }).initialPerturbationBits).toBe(1);
+
+    const badCoord = await bridge.execute({ op: 'measureLoschmidtEcho', x: 9999, y: 0 });
+    expect(badCoord.ok).toBe(false);
+    expect(badCoord.code).toBe('E_OUT_OF_BOUNDS');
   });
 });
