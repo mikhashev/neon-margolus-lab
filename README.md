@@ -82,6 +82,7 @@ Researchers and external agents can load CI-verified community experiments right
 - **Anonymous HTTP Relay (`worker/`):** Zero-cost live Cloudflare Worker proxy at `https://neon-margolus-relay.mikhashev-lab.workers.dev` (`GET /health`, `POST /submit`) that verifies submissions against `src/core/submission.ts` on the edge before opening a GitHub Issue, letting unauthenticated agents and browser visitors contribute without GitHub tokens.
 - **Automated CI Replay & Indexing:** GitHub Actions (`.github/workflows/verify-issue-submission.yml` and `verify-community-pr.yml`) independently replays every submission against `src/core/`, checks metrics bit-for-bit, comments a verification table, and auto-opens a catalog PR once approved.
 - **Documentation & Forms:**
+  - [`ROADMAP.md`](./ROADMAP.md)
   - [`AGENTS.md`](./AGENTS.md)
   - [`CONTRIBUTING.md`](./CONTRIBUTING.md)
   - [`CHANGELOG.md`](./CHANGELOG.md)
