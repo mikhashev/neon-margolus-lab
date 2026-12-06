@@ -162,10 +162,14 @@ export interface AgentLabHost {
   swapRuleOutput(input: number, output: number): void;
   generateRule(mode: 'conservative' | 'experimental', seed?: string): number[];
   inspectBlock(x: number, y: number, phase?: Phase): BlockInspection;
-  testReversibility(steps: number): ReversibilityTestResult;
+  testReversibility(steps: number): ReversibilityTestResult | Promise<ReversibilityTestResult>;
   analyzeRule(rule?: number[]): RuleAlgebraAnalysis;
   measureObservables(): FieldObservables;
-  measureTrajectory(steps: number, sampleEvery: number, restore: boolean): TrajectoryResult;
+  measureTrajectory(
+    steps: number,
+    sampleEvery: number,
+    restore: boolean,
+  ): TrajectoryResult | Promise<TrajectoryResult>;
   setView(opts: {
     camera?: 'flat' | '3d';
     resetView?: boolean;
@@ -901,7 +905,7 @@ export class AgentBridge {
               'Field "steps" must be an integer between 1 and 20000.',
             );
           }
-          const result = this.host.testReversibility(steps);
+          const result = await this.host.testReversibility(steps);
           return { ok: true, op, data: result, state: this.host.getState() };
         }
         case 'analyzeRule': {
@@ -945,7 +949,7 @@ export class AgentBridge {
           if (typeof restore !== 'boolean') {
             throw new AgentProtocolError('E_INVALID_TYPE', 'Field "restore" must be a boolean.');
           }
-          const traj = this.host.measureTrajectory(steps, sampleEvery, restore);
+          const traj = await this.host.measureTrajectory(steps, sampleEvery, restore);
           return { ok: true, op, data: traj, state: this.host.getState() };
         }
         case 'setView': {

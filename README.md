@@ -102,6 +102,7 @@ npm test        # Vitest suites
 npm run build   # tsc --noEmit && vite build
 npm run dev     # Vite dev server
 npm run preview -- --port 4173 --host 127.0.0.1
+npm run sim -- --size 512 --preset random --steps 10000 --rev-steps 200 --quiet
 ```
 
 ---

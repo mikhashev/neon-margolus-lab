@@ -13,10 +13,8 @@ import { MargolusEngine } from '../core/engine.ts';
 import {
   analyzeRule,
   measureFieldObservables,
-  measureTrajectory,
 } from '../core/observables.ts';
 import { applyPreset } from '../core/presets.ts';
-import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import {
   BASE_RULE,
   ROTATION_CW_RULE,
@@ -45,6 +43,7 @@ import type { TranslationKey } from '../i18n/translations.ts';
 import { SceneController, type CameraMode } from '../render/SceneController.ts';
 import { BlockInspectorView } from './BlockInspectorView.ts';
 import { RuleEditorView, type RuleEditorMode } from './RuleEditorView.ts';
+import { SimWorkerClient } from '../workers/SimWorkerClient.ts';
 
 type PointerTool = 'inspect' | 'draw' | 'erase';
 
@@ -63,6 +62,7 @@ export class AppController {
   private inspector: BlockInspectorView;
   private ruleEditor: RuleEditorView;
   private agentBridge: AgentBridge;
+  private simWorker = new SimWorkerClient();
 
   private activeTool: PointerTool = 'inspect';
   private selectedCell: { x: number; y: number } | null = null;
@@ -416,7 +416,7 @@ export class AppController {
         this.inspector.render(info);
         return info;
       },
-      testReversibility: (steps): ReversibilityTestResult => {
+      testReversibility: (steps): Promise<ReversibilityTestResult> => {
         return this.runAndDisplayReversibilityCheck(steps, 'en');
       },
       analyzeRule: (rule) => {
@@ -433,14 +433,20 @@ export class AppController {
       measureObservables: () => {
         return measureFieldObservables(this.engine);
       },
-      measureTrajectory: (steps, sampleEvery, restore) => {
+      measureTrajectory: async (steps, sampleEvery, restore) => {
         if (this.loop.isRunning()) this.setRunning(false);
-        const res = measureTrajectory(this.engine, steps, sampleEvery, restore);
-        if (!restore) {
+        const out = await this.simWorker.runTrajectory(this.engine, steps, sampleEvery, restore);
+        if (
+          !restore &&
+          out.finalCells &&
+          out.finalPhase !== undefined &&
+          out.finalStepCount !== undefined
+        ) {
+          this.engine.loadState(out.finalCells, out.finalPhase, out.finalStepCount);
           this.scene.fieldRenderer.syncFromEngine(this.engine, true);
           this.refreshStateUI(false);
         }
-        return res;
+        return out.result;
       },
       setView: (opts) => {
         if (opts.camera) this.setCameraMode(opts.camera);
@@ -640,7 +646,7 @@ export class AppController {
     // Reversibility check
     this.btnTestReversibility.addEventListener('click', () => {
       const steps = Number(this.selectTestSteps.value) || 1000;
-      this.runAndDisplayReversibilityCheck(steps, i18n.getLocale());
+      void this.runAndDisplayReversibilityCheck(steps, i18n.getLocale());
     });
 
     // Right panel tabs
@@ -1124,42 +1130,54 @@ export class AppController {
     this.refreshInspector();
   }
 
-  private runAndDisplayReversibilityCheck(
+  private async runAndDisplayReversibilityCheck(
     steps: number,
     displayLocale: Locale,
-  ): ReversibilityTestResult {
+  ): Promise<ReversibilityTestResult> {
     if (this.loop.isRunning()) {
       this.setRunning(false);
     }
-    const result = runReversibilitySelfTest(this.engine, steps, displayLocale);
-
-    this.reversibilityResultEl.className = `test-result ${result.passed ? 'pass' : 'fail'}`;
-    if (result.mismatchedCells === null) {
-      this.reversibilityResultEl.textContent = result.message;
-    } else {
-      const massLine =
-        result.minLiveCells === result.maxLiveCells
-          ? i18n.t('rev.massConst', { n: result.initialLiveCells })
-          : i18n.t('rev.massVar', {
-              init: result.initialLiveCells,
-              min: result.minLiveCells,
-              max: result.maxLiveCells,
-              end: result.finalLiveCells,
-            });
-      const mismatchLine = result.firstMismatch
-        ? i18n.t('rev.firstMismatch', {
-            x: result.firstMismatch.x,
-            y: result.firstMismatch.y,
-            expected: result.firstMismatch.expected,
-            actual: result.firstMismatch.actual,
-          })
-        : '';
-
-      this.reversibilityResultEl.textContent = `${result.message} ${massLine}${mismatchLine}`;
+    this.reversibilityResultEl.className = 'test-result neutral';
+    this.reversibilityResultEl.textContent = i18n.t('rev.running', { steps });
+    if (this.btnTestReversibility) {
+      this.btnTestReversibility.disabled = true;
     }
-    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
-    this.refreshStateUI(false);
-    return result;
+
+    try {
+      const result = await this.simWorker.runReversibility(this.engine, steps, displayLocale);
+
+      this.reversibilityResultEl.className = `test-result ${result.passed ? 'pass' : 'fail'}`;
+      if (result.mismatchedCells === null) {
+        this.reversibilityResultEl.textContent = result.message;
+      } else {
+        const massLine =
+          result.minLiveCells === result.maxLiveCells
+            ? i18n.t('rev.massConst', { n: result.initialLiveCells })
+            : i18n.t('rev.massVar', {
+                init: result.initialLiveCells,
+                min: result.minLiveCells,
+                max: result.maxLiveCells,
+                end: result.finalLiveCells,
+              });
+        const mismatchLine = result.firstMismatch
+          ? i18n.t('rev.firstMismatch', {
+              x: result.firstMismatch.x,
+              y: result.firstMismatch.y,
+              expected: result.firstMismatch.expected,
+              actual: result.firstMismatch.actual,
+            })
+          : '';
+
+        this.reversibilityResultEl.textContent = `${result.message} ${massLine}${mismatchLine}`;
+      }
+      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+      this.refreshStateUI(false);
+      return result;
+    } finally {
+      if (this.btnTestReversibility) {
+        this.btnTestReversibility.disabled = false;
+      }
+    }
   }
 
   private downloadJson(isSnapshot: boolean): void {

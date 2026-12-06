@@ -33,7 +33,7 @@ Result shape, performance & validation:
 - `batch` -> `{ ok, results: [...], state? }`
 - **Important:** `ok: true` means "the command ran", NOT "the test passed". For `testReversibility`, always read `data.passed`. On a non-reversible rule, `testReversibility` returns `ok: true` with `data.passed: false` and `mismatchedCells: null`.
 - **Two reversibility codes:** `E_RULE_NOT_REVERSIBLE` is returned when *loading/importing* a non-bijective rule without `allowNonReversible: true`; `E_NOT_REVERSIBLE` is returned when *attempting backward stepping, reverse direction, or reverse playback* on a non-bijective rule.
-- **Synchronous execution note:** Commands run synchronously on the browser main thread. On `512×512`, `testReversibility` with `20000` steps blocks rendering for ~12 s. For large grids, prefer `getCells({ format: "binary" })` and `measureTrajectory` with `sampleEvery >= 10`.
+- **Async Web Worker & Headless CLI note:** In the browser, heavy `testReversibility` and `measureTrajectory` sweeps are offloaded to a Web Worker (`src/workers/simWorker.ts`) so rendering stays responsive, while quick single-step/`getCells` operations run on the main thread (prefer `getCells({ format: "binary" })` for `512×512`). For multi-thousand-step sweeps on `512×512`, run the pure Node CLI outside the browser (`npm run sim -- --size 512 --steps 10000 --emit-submission out.json`).
 - Validation errors always return `ok: false`, a stable English `code`, an English `error` message, and never mutate simulation state.
 - Arguments are top-level fields on the command object; an optional `{ op, args: { ... } }` wrapper is accepted. Conflicting values or reserved keys (`op`, `args`) inside `args` return `E_ARGS_CONFLICT`.
 

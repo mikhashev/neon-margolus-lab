@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "sim": "node scripts/run-experiment.ts",
     "verify:submissions": "node scripts/verify-submissions.ts --check-all",
     "verify:submissions:build": "node scripts/verify-submissions.ts --build-index"
   },

@@ -10,17 +10,17 @@
 
 ---
 
-## Phase 1: Headless Compute & Browser Responsiveness
+## Phase 1: Headless Compute & Browser Responsiveness *(Implemented)*
 
 Before running large statistical sweeps (`512×512`, `10,000+` steps) for spectra and diffusion, compute must be decoupled from main-thread rendering:
 
-1. **Headless Node CLI Runner (`scripts/run-experiment.ts`):**
-   - Execute experiments directly against pure [`src/core/`](./src/core) on Node 22+ with zero browser/DOM overhead.
-   - Support preset or snapshot inputs, arbitrary step horizons (`10,000+` steps on `512×512`), observable/trajectory JSON export, and direct emission of verified `neon-margolus-submission` bundles (including optional submission to the relay or local archive).
-2. **Browser Web Worker Offloading:**
-   - Move heavy `testReversibility` and `measureTrajectory` loops in the browser into a dedicated Web Worker so `512×512` sweeps keep the 60 FPS UI responsive instead of blocking the main thread.
-3. **Relay Threshold Awareness:**
-   - Keep `worker/`'s edge CPU guard (`<= 25,000,000` cell-steps) for fast unauthenticated HTTP submissions, while heavier sweeps use shorter `reversibilityCheckSteps` on the relay or run through CI / GitHub Issues directly.
+1. **Headless Node CLI Runner ([`scripts/run-experiment.ts`](./scripts/run-experiment.ts)):** *(Done)*
+   - Execute experiments directly against pure [`src/core/`](./src/core) on Node 22+ with zero browser/DOM overhead via `npm run sim -- ...`.
+   - Supports `--in`, presets, arbitrary step horizons (`10,000+` steps on `512×512`), `--rev-steps`, `--trajectory-steps`, `--emit-submission`, and `--submit` directly to the anonymous HTTP relay.
+2. **Browser Web Worker Offloading ([`src/workers/simWorker.ts`](./src/workers/simWorker.ts), [`SimWorkerClient.ts`](./src/workers/SimWorkerClient.ts)):** *(Done)*
+   - Heavy `testReversibility` and `measureTrajectory` sweeps run inside a dedicated ES module Web Worker with zero-copy buffer transfers and synchronous fallback, keeping the 60 FPS UI responsive on `512×512`.
+3. **Relay Threshold Awareness:** *(Done)*
+   - `worker/` enforces `<= 25,000,000` cell-steps (`E_COMPUTE_LIMIT`) for fast unauthenticated HTTP submissions, while heavy sweeps use shorter `reversibilityCheckSteps` on the relay or run through CLI / CI directly.
 
 ---
 

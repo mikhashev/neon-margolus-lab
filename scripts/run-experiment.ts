@@ -1,0 +1,539 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { MargolusEngine } from '../src/core/engine.ts';
+import {
+  analyzeRule,
+  measureFieldObservables,
+  measureTrajectory,
+} from '../src/core/observables.ts';
+import { applyPreset } from '../src/core/presets.ts';
+import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
+import { BASE_RULE, ROTATION_CW_RULE, validateRule } from '../src/core/rules.ts';
+import { parseAndValidateImport } from '../src/core/serialization.ts';
+import {
+  buildSubmissionFromEngine,
+  computeStateHash,
+  type SubmissionAuthorType,
+  verifySubmission,
+} from '../src/core/submission.ts';
+import type {
+  FieldObservables,
+  FieldSize,
+  Phase,
+  PresetId,
+  ReversibilityTestResult,
+  RuleAlgebraAnalysis,
+  SnapshotParams,
+  TrajectoryResult,
+} from '../src/core/types.ts';
+
+const VALID_SIZES = new Set<number>([64, 128, 256, 512]);
+const VALID_PRESETS = new Set<PresetId>(['single', 'colliding', 'cluster', 'random', 'empty']);
+
+export interface HeadlessRunOptions {
+  help: boolean;
+  inputPath: string | null;
+  size: FieldSize;
+  preset: PresetId;
+  seed: string;
+  density: number;
+  rule: number[];
+  allowNonReversible: boolean;
+  steps: number;
+  trajectorySteps: number | null;
+  sampleEvery: number;
+  restoreTrajectory: boolean;
+  revSteps: number | null;
+  outPath: string | null;
+  emitSubmissionPath: string | null;
+  title: string | null;
+  author: string;
+  authorType: SubmissionAuthorType;
+  hypothesis: string | null;
+  submissionRevSteps: number;
+  submit: boolean;
+  relayUrl: string | null;
+  quiet: boolean;
+}
+
+export interface HeadlessRunReport {
+  config: {
+    width: number;
+    height: number;
+    preset: PresetId;
+    seed: string;
+    density: number;
+    rule: number[];
+    steps: number;
+    inputPath: string | null;
+  };
+  elapsedMs: number;
+  state: {
+    width: number;
+    height: number;
+    stepCount: number;
+    nextPhase: Phase;
+    liveCells: number;
+    density: number;
+    stateHash: string;
+  };
+  ruleAnalysis: RuleAlgebraAnalysis;
+  observables: FieldObservables;
+  reversibility?: ReversibilityTestResult;
+  trajectory?: TrajectoryResult;
+  submission?: {
+    id: string;
+    filename: string;
+    mode: string;
+    stateHash: string;
+    outputPath: string | null;
+  };
+  relayResult?: unknown;
+}
+
+export function formatCliHelp(): string {
+  return [
+    'Neon Margolus Lab — Headless Node CLI Runner',
+    '',
+    'Usage:',
+    '  npm run sim -- [options]',
+    '  node scripts/run-experiment.ts [options]',
+    '',
+    'Options:',
+    '  -h, --help                     Show this help text',
+    '  --in <path>                    Load initial snapshot, config, or submission JSON',
+    '  --size <64|128|256|512>        Torus size (default: 64)',
+    '  --preset <name>                single|colliding|cluster|random|empty (default: cluster)',
+    '  --seed <string>                Deterministic PRNG seed (default: neon-2026)',
+    '  --density <0..1>               Fill density for random/cluster (default: 0.35)',
+    '  --rule <base|rotation|16ints>  Rule table preset or 16 comma-separated ints (default: base)',
+    '  --allow-non-reversible         Permit non-bijective rules',
+    '  --steps <int >= 0>             Forward simulation steps before measuring (default: 0)',
+    '  --trajectory-steps <int >= 1>  Measure multi-step trajectory observables',
+    '  --sample-every <int >= 1>      Trajectory sampling interval (default: 1)',
+    '  --no-restore                   Keep final stepped state after trajectory measurement',
+    '  --rev-steps <int >= 1>         Run N-step forward+backward reversibility check',
+    '  --out <path>                   Write report JSON to file instead of stdout',
+    '  --emit-submission <path>       Package and verify submission JSON to file',
+    '  --title <string>               Submission title (3..120 chars)',
+    '  --author <string>              Submission author/handle (default: headless-cli)',
+    '  --author-type <human|agent>    Submission authorType (default: agent)',
+    '  --hypothesis <string>          Scientific hypothesis statement',
+    '  --submission-rev-steps <1..2000> Reversibility check horizon in submission (default: 100)',
+    '  --submit                       POST built submission directly to relay',
+    '  --relay <url>                  Override relay base URL (defaults to public/relay-config.json)',
+    '  --quiet                        Suppress stderr timing log',
+    '',
+  ].join('\n');
+}
+
+function parseRuleArg(raw: string): number[] {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === 'base' || trimmed === 'critters-toy') return [...BASE_RULE];
+  if (trimmed === 'rotation' || trimmed === 'rot90') return [...ROTATION_CW_RULE];
+  const parts = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+    .map((s) => Number(s));
+  const check = validateRule(parts);
+  if (!check.validStructure) {
+    throw new Error(check.errors[0] ?? 'Invalid --rule table (expected base, rotation, or 16 ints 0..15).');
+  }
+  return parts;
+}
+
+function readNextValue(argv: string[], index: number, flag: string): string {
+  const val = argv[index + 1];
+  if (val === undefined) {
+    throw new Error(`Missing value after ${flag}.`);
+  }
+  return val;
+}
+
+export function parseCliArgs(argv: string[]): HeadlessRunOptions {
+  const opts: HeadlessRunOptions = {
+    help: false,
+    inputPath: null,
+    size: 64,
+    preset: 'cluster',
+    seed: 'neon-2026',
+    density: 0.35,
+    rule: [...BASE_RULE],
+    allowNonReversible: false,
+    steps: 0,
+    trajectorySteps: null,
+    sampleEvery: 1,
+    restoreTrajectory: true,
+    revSteps: null,
+    outPath: null,
+    emitSubmissionPath: null,
+    title: null,
+    author: 'headless-cli',
+    authorType: 'agent',
+    hypothesis: null,
+    submissionRevSteps: 100,
+    submit: false,
+    relayUrl: null,
+    quiet: false,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--') continue;
+    if (token === '--help' || token === '-h') {
+      opts.help = true;
+      continue;
+    }
+    if (token === '--allow-non-reversible') {
+      opts.allowNonReversible = true;
+      continue;
+    }
+    if (token === '--no-restore') {
+      opts.restoreTrajectory = false;
+      continue;
+    }
+    if (token === '--submit') {
+      opts.submit = true;
+      continue;
+    }
+    if (token === '--quiet') {
+      opts.quiet = true;
+      continue;
+    }
+
+    const val = readNextValue(argv, i, token);
+    i += 1;
+
+    switch (token) {
+      case '--in':
+        opts.inputPath = val;
+        break;
+      case '--size': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || !VALID_SIZES.has(n)) {
+          throw new Error(`Invalid --size "${val}". Allowed: 64, 128, 256, 512.`);
+        }
+        opts.size = n as FieldSize;
+        break;
+      }
+      case '--preset': {
+        if (!VALID_PRESETS.has(val as PresetId)) {
+          throw new Error(`Invalid --preset "${val}". Allowed: single, colliding, cluster, random, empty.`);
+        }
+        opts.preset = val as PresetId;
+        break;
+      }
+      case '--seed': {
+        if (val.trim().length === 0) {
+          throw new Error('--seed must not be empty.');
+        }
+        opts.seed = val.trim();
+        break;
+      }
+      case '--density': {
+        const d = Number(val);
+        if (!Number.isFinite(d) || d < 0 || d > 1) {
+          throw new Error(`Invalid --density "${val}" (expected 0..1).`);
+        }
+        opts.density = d;
+        break;
+      }
+      case '--rule':
+        opts.rule = parseRuleArg(val);
+        break;
+      case '--steps': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 0) {
+          throw new Error(`Invalid --steps "${val}" (expected integer >= 0).`);
+        }
+        opts.steps = n;
+        break;
+      }
+      case '--trajectory-steps': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 1) {
+          throw new Error(`Invalid --trajectory-steps "${val}" (expected integer >= 1).`);
+        }
+        opts.trajectorySteps = n;
+        break;
+      }
+      case '--sample-every': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 1) {
+          throw new Error(`Invalid --sample-every "${val}" (expected integer >= 1).`);
+        }
+        opts.sampleEvery = n;
+        break;
+      }
+      case '--rev-steps': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 1) {
+          throw new Error(`Invalid --rev-steps "${val}" (expected integer >= 1).`);
+        }
+        opts.revSteps = n;
+        break;
+      }
+      case '--out':
+        opts.outPath = val;
+        break;
+      case '--emit-submission':
+        opts.emitSubmissionPath = val;
+        break;
+      case '--title':
+        opts.title = val;
+        break;
+      case '--author':
+        opts.author = val;
+        break;
+      case '--author-type':
+        if (val !== 'human' && val !== 'agent') {
+          throw new Error(`Invalid --author-type "${val}" (expected human or agent).`);
+        }
+        opts.authorType = val;
+        break;
+      case '--hypothesis':
+        opts.hypothesis = val;
+        break;
+      case '--submission-rev-steps': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 1 || n > 2000) {
+          throw new Error(`Invalid --submission-rev-steps "${val}" (expected integer 1..2000).`);
+        }
+        opts.submissionRevSteps = n;
+        break;
+      }
+      case '--relay':
+        opts.relayUrl = val.trim().replace(/\/+$/, '');
+        break;
+      default:
+        throw new Error(`Unknown CLI flag "${token}". Pass --help for usage.`);
+    }
+  }
+
+  if (opts.trajectorySteps !== null && opts.sampleEvery > opts.trajectorySteps) {
+    throw new Error(`--sample-every (${opts.sampleEvery}) cannot exceed --trajectory-steps (${opts.trajectorySteps}).`);
+  }
+
+  return opts;
+}
+
+function readLabVersion(): string {
+  try {
+    const pkgPath = path.resolve(process.cwd(), 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+    return pkg.version ?? '1.6.0';
+  } catch {
+    return '1.6.0';
+  }
+}
+
+function resolveRelayUrl(explicitUrl: string | null): string {
+  if (explicitUrl) return explicitUrl;
+  const cfgPath = path.resolve(process.cwd(), 'public', 'relay-config.json');
+  if (fs.existsSync(cfgPath)) {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { relayUrl?: unknown };
+    if (typeof parsed.relayUrl === 'string' && parsed.relayUrl.trim().length > 0) {
+      return parsed.relayUrl.trim().replace(/\/+$/, '');
+    }
+  }
+  throw new Error('No relay URL configured. Pass --relay <url> or set public/relay-config.json.');
+}
+
+export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<HeadlessRunReport> {
+  const startedAt = performance.now();
+
+  let engine: MargolusEngine;
+  let params: SnapshotParams;
+
+  if (opts.inputPath) {
+    const raw = fs.readFileSync(path.resolve(opts.inputPath), 'utf8');
+    const parsed = parseAndValidateImport(raw, 'en', {
+      allowNonReversible: opts.allowNonReversible,
+    });
+    engine = new MargolusEngine({
+      width: parsed.config.width,
+      height: parsed.config.height,
+      rule: parsed.config.rule,
+      nextPhase: parsed.snapshot ? parsed.snapshot.nextPhase : 0,
+      stepCount: parsed.snapshot ? parsed.snapshot.stepCount : 0,
+    });
+    if (parsed.snapshot) {
+      engine.loadState(parsed.snapshot.cells, parsed.snapshot.nextPhase, parsed.snapshot.stepCount);
+      params = { ...parsed.snapshot.params };
+    } else {
+      params = {
+        seed: opts.seed,
+        density: opts.density,
+        preset: opts.preset,
+        edited: false,
+      };
+      applyPreset(engine, params.preset, params.seed, params.density);
+    }
+  } else {
+    const ruleCheck = validateRule(opts.rule);
+    if (!ruleCheck.isReversible && !opts.allowNonReversible) {
+      throw new Error('Non-reversible rule rejected without --allow-non-reversible.');
+    }
+    engine = new MargolusEngine({
+      width: opts.size,
+      height: opts.size,
+      rule: opts.rule,
+    });
+    params = {
+      seed: opts.seed,
+      density: opts.density,
+      preset: opts.preset,
+      edited: false,
+    };
+    applyPreset(engine, params.preset, params.seed, params.density);
+  }
+
+  for (let i = 0; i < opts.steps; i += 1) {
+    engine.stepForward();
+  }
+
+  let trajectory: TrajectoryResult | undefined;
+  if (opts.trajectorySteps !== null) {
+    trajectory = measureTrajectory(
+      engine,
+      opts.trajectorySteps,
+      opts.sampleEvery,
+      opts.restoreTrajectory,
+    );
+  }
+
+  let reversibility: ReversibilityTestResult | undefined;
+  if (opts.revSteps !== null) {
+    reversibility = runReversibilitySelfTest(engine, opts.revSteps, 'en');
+  }
+
+  const observables = measureFieldObservables(engine);
+  const ruleAnalysis = analyzeRule(Array.from(engine.rule));
+  const stateHash = computeStateHash(
+    engine.width,
+    engine.height,
+    engine.nextPhase,
+    engine.rule,
+    engine.cells,
+  );
+
+  let submissionMeta: HeadlessRunReport['submission'];
+  let relayResult: unknown;
+
+  if (opts.emitSubmissionPath || opts.submit) {
+    const bundle = buildSubmissionFromEngine(engine, params, {
+      title: opts.title ?? undefined,
+      author: opts.author,
+      authorType: opts.authorType,
+      hypothesis: opts.hypothesis ?? undefined,
+      reversibilityCheckSteps: opts.submissionRevSteps,
+      labVersion: readLabVersion(),
+    });
+    const verification = verifySubmission(bundle.submission);
+    if (!verification.valid) {
+      throw new Error(`Built submission failed internal self-verification: ${verification.errors.join(' ')}`);
+    }
+
+    let resolvedOut: string | null = null;
+    if (opts.emitSubmissionPath) {
+      resolvedOut = path.resolve(opts.emitSubmissionPath);
+      fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+      fs.writeFileSync(resolvedOut, `${bundle.json}\n`, 'utf8');
+    }
+
+    submissionMeta = {
+      id: bundle.submission.id,
+      filename: bundle.filename,
+      mode: bundle.submission.reproduction.mode,
+      stateHash: bundle.submission.claimed.stateHash,
+      outputPath: resolvedOut,
+    };
+
+    if (opts.submit) {
+      const relayBase = resolveRelayUrl(opts.relayUrl);
+      const resp = await fetch(`${relayBase}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bundle.json,
+      });
+      relayResult = await resp.json();
+    }
+  }
+
+  const elapsedMs = Math.round((performance.now() - startedAt) * 100) / 100;
+
+  return {
+    config: {
+      width: engine.width,
+      height: engine.height,
+      preset: params.preset,
+      seed: params.seed,
+      density: params.density,
+      rule: Array.from(engine.rule),
+      steps: opts.steps,
+      inputPath: opts.inputPath,
+    },
+    elapsedMs,
+    state: {
+      width: engine.width,
+      height: engine.height,
+      stepCount: engine.stepCount,
+      nextPhase: engine.nextPhase,
+      liveCells: observables.liveCells,
+      density: observables.density,
+      stateHash,
+    },
+    ruleAnalysis,
+    observables,
+    ...(reversibility ? { reversibility } : {}),
+    ...(trajectory ? { trajectory } : {}),
+    ...(submissionMeta ? { submission: submissionMeta } : {}),
+    ...(relayResult !== undefined ? { relayResult } : {}),
+  };
+}
+
+function isDirectExecution(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return path.resolve(fileURLToPath(import.meta.url)) === path.resolve(entry);
+}
+
+async function main(): Promise<number> {
+  try {
+    const opts = parseCliArgs(process.argv.slice(2));
+    if (opts.help) {
+      console.log(formatCliHelp());
+      return 0;
+    }
+
+    const report = await runHeadlessExperiment(opts);
+    const json = `${JSON.stringify(report, null, 2)}\n`;
+
+    if (opts.outPath) {
+      const target = path.resolve(opts.outPath);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, json, 'utf8');
+    } else {
+      process.stdout.write(json);
+    }
+
+    if (!opts.quiet) {
+      process.stderr.write(
+        `[sim] ${report.state.width}x${report.state.height} step=${report.state.stepCount} live=${report.state.liveCells} hash=${report.state.stateHash} (${report.elapsedMs} ms)\n`,
+      );
+    }
+    return 0;
+  } catch (err) {
+    process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 1;
+  }
+}
+
+if (isDirectExecution()) {
+  main().then((code) => {
+    process.exitCode = code;
+  });
+}

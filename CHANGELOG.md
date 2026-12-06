@@ -3,7 +3,9 @@
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
 ## [1.6.0] — 2026-12-06
-### Published Community Study & Anonymous Submission Relay
+### Published Community Study, Anonymous Submission Relay & Phase 1 Compute
+- Added **Phase 1 headless Node CLI runner** (`scripts/run-experiment.ts`, `npm run sim -- ...`) for high-step / `512×512` sweeps, `--emit-submission`, and optional `--submit` to the relay outside the browser.
+- Added **browser Web Worker offloading** (`src/workers/simWorker.ts`, `src/workers/SimWorkerClient.ts`) for `testReversibility` and `measureTrajectory` so heavy checks keep 60 FPS UI responsive.
 - Published the verified 2000-step cluster entropy study (`fnv1a64:3e230dfec8c59122`, `64x64`, step `33`) by **`golova / meatfucker_bot`** into `public/experiments/community/`.
 - Added standalone Cloudflare Worker HTTP submission relay in `worker/` (`GET /health`, `POST /submit`), verifying submissions on the edge against `src/core/submission.ts` (`computeStateHash` + replay + CPU cell-step guard + per-IP rate limiting + GitHub duplicate check) before opening a GitHub Issue.
 - Extracted shared `formatSubmissionIssueMarkdown` helper in `src/core/submission.ts` used by both the browser bundle builder and the Cloudflare Worker relay.

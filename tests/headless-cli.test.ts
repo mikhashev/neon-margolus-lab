@@ -1,0 +1,195 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseCliArgs, runHeadlessExperiment } from '../scripts/run-experiment.ts';
+import { MargolusEngine } from '../src/core/engine.ts';
+import { applyPreset } from '../src/core/presets.ts';
+import { BASE_RULE } from '../src/core/rules.ts';
+import { verifySubmission } from '../src/core/submission.ts';
+import { SimWorkerClient } from '../src/workers/SimWorkerClient.ts';
+
+describe('Phase 1: Headless CLI runner and Web Worker client', () => {
+  it('parseCliArgs parses defaults and custom experiment flags accurately', () => {
+    const def = parseCliArgs([]);
+    expect(def.size).toBe(64);
+    expect(def.preset).toBe('cluster');
+    expect(def.steps).toBe(0);
+    expect(def.restoreTrajectory).toBe(true);
+
+    const custom = parseCliArgs([
+      '--size',
+      '128',
+      '--preset',
+      'colliding',
+      '--seed',
+      'cli-1',
+      '--density',
+      '0.4',
+      '--rule',
+      'rotation',
+      '--steps',
+      '250',
+      '--rev-steps',
+      '100',
+      '--trajectory-steps',
+      '20',
+      '--sample-every',
+      '5',
+      '--no-restore',
+      '--emit-submission',
+      'out/sub.json',
+      '--title',
+      'Headless Rotation Sweep',
+      '--author',
+      'cli-agent',
+      '--author-type',
+      'agent',
+      '--hypothesis',
+      'Exact order-4 reversibility.',
+      '--quiet',
+    ]);
+    expect(custom.size).toBe(128);
+    expect(custom.preset).toBe('colliding');
+    expect(custom.seed).toBe('cli-1');
+    expect(custom.density).toBe(0.4);
+    expect(custom.steps).toBe(250);
+    expect(custom.revSteps).toBe(100);
+    expect(custom.trajectorySteps).toBe(20);
+    expect(custom.sampleEvery).toBe(5);
+    expect(custom.restoreTrajectory).toBe(false);
+    expect(custom.authorType).toBe('agent');
+    expect(custom.quiet).toBe(true);
+  });
+
+  it('runHeadlessExperiment reproduces periodic single-particle recurrence and emits verified submissions', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-headless-'));
+    const subPath = path.join(tmpDir, 'test-sub.json');
+
+    try {
+      // 64x64 single particle recurs identically every 64 steps -> step 64 == step 0 state
+      const singleReport = await runHeadlessExperiment(
+        parseCliArgs([
+          '--size',
+          '64',
+          '--preset',
+          'single',
+          '--seed',
+          'recur',
+          '--steps',
+          '64',
+          '--rev-steps',
+          '64',
+          '--quiet',
+        ]),
+      );
+      expect(singleReport.state.stepCount).toBe(64);
+      expect(singleReport.state.nextPhase).toBe(0);
+      expect(singleReport.state.liveCells).toBe(1);
+      expect(singleReport.reversibility?.passed).toBe(true);
+
+      // Rotation rule + trajectory + submission export
+      const rotReport = await runHeadlessExperiment(
+        parseCliArgs([
+          '--size',
+          '64',
+          '--preset',
+          'colliding',
+          '--seed',
+          'rot-cli',
+          '--rule',
+          'rotation',
+          '--steps',
+          '24',
+          '--trajectory-steps',
+          '12',
+          '--sample-every',
+          '4',
+          '--rev-steps',
+          '50',
+          '--emit-submission',
+          subPath,
+          '--title',
+          'Headless Collision Order 4',
+          '--author',
+          'cli-bot',
+          '--hypothesis',
+          'Order-4 rule conserves colliding particle pair.',
+          '--quiet',
+        ]),
+      );
+      expect(rotReport.ruleAnalysis.order).toBe(4);
+      expect(rotReport.trajectory?.samples.length).toBeGreaterThanOrEqual(4);
+      expect(rotReport.reversibility?.passed).toBe(true);
+      expect(rotReport.submission?.outputPath).toBe(subPath);
+      expect(fs.existsSync(subPath)).toBe(true);
+
+      const emitted = JSON.parse(fs.readFileSync(subPath, 'utf8'));
+      const check = verifySubmission(emitted);
+      expect(check.valid).toBe(true);
+      expect(check.submission?.claimed.stateHash).toBe(rotReport.state.stateHash);
+
+      // Load back via --in
+      const reimported = await runHeadlessExperiment(
+        parseCliArgs(['--in', subPath, '--rev-steps', '40', '--quiet']),
+      );
+      expect(reimported.state.stateHash).toBe(rotReport.state.stateHash);
+      expect(reimported.reversibility?.passed).toBe(true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('executes scripts/run-experiment.ts directly under Node CLI and outputs valid JSON', () => {
+    const stdout = execFileSync(
+      process.execPath,
+      [
+        path.resolve(process.cwd(), 'scripts/run-experiment.ts'),
+        '--size',
+        '64',
+        '--preset',
+        'single',
+        '--steps',
+        '64',
+        '--rev-steps',
+        '64',
+        '--quiet',
+      ],
+      { encoding: 'utf8' },
+    );
+    const parsed = JSON.parse(stdout) as {
+      state: { width: number; stepCount: number; liveCells: number; stateHash: string };
+      reversibility: { passed: boolean };
+    };
+    expect(parsed.state.width).toBe(64);
+    expect(parsed.state.stepCount).toBe(64);
+    expect(parsed.state.liveCells).toBe(1);
+    expect(parsed.state.stateHash).toMatch(/^fnv1a64:/);
+    expect(parsed.reversibility.passed).toBe(true);
+  });
+
+  it('SimWorkerClient falls back safely in non-Worker environments for reversibility and trajectory', async () => {
+    const client = new SimWorkerClient();
+    expect(client.isWorkerActive()).toBe(false);
+
+    const engine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    applyPreset(engine, 'cluster', 'worker-fallback', 0.3);
+
+    const rev = await client.runReversibility(engine, 120, 'en');
+    expect(rev.passed).toBe(true);
+    expect(engine.stepCount).toBe(0);
+
+    const trajRestore = await client.runTrajectory(engine, 10, 2, true);
+    expect(trajRestore.result.restored).toBe(true);
+    expect(engine.stepCount).toBe(0);
+
+    const trajAdvance = await client.runTrajectory(engine, 10, 5, false);
+    expect(trajAdvance.result.restored).toBe(false);
+    expect(trajAdvance.finalStepCount).toBe(10);
+    expect(trajAdvance.finalPhase).toBe(0);
+    expect(trajAdvance.finalCells?.length).toBe(64 * 64);
+
+    client.dispose();
+  });
+});
