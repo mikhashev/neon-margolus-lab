@@ -144,8 +144,8 @@ export class MargolusEngine {
     if (nextPhase !== 0 && nextPhase !== 1) {
       throw new Error(`Initial phase must be 0 or 1 (got: ${String(nextPhase)}).`);
     }
-    if (!Number.isInteger(stepCount)) {
-      throw new Error(`Step counter must be an integer (got: ${String(stepCount)}).`);
+    if (typeof stepCount !== 'number' || !Number.isSafeInteger(stepCount)) {
+      throw new Error(`Step counter must be a safe integer (got: ${String(stepCount)}).`);
     }
 
     const validation = validateRule(rule);
@@ -169,6 +169,9 @@ export class MargolusEngine {
    * flips nextPhase ^= 1, and increments stepCount.
    */
   public stepForward(): void {
+    if (!Number.isSafeInteger(this.stepCount + 1)) {
+      throw new Error('Step counter exceeded Number.MAX_SAFE_INTEGER.');
+    }
     applyPartitionFast(this.cells, this.scratch, this.width, this.height, this.nextPhase, this.rule);
     const tmp = this.cells;
     this.cells = this.scratch;
@@ -187,6 +190,9 @@ export class MargolusEngine {
       throw new Error(
         'Backward step is impossible: current rule table is not a reversible permutation of 0..15.',
       );
+    }
+    if (!Number.isSafeInteger(this.stepCount - 1)) {
+      throw new Error('Step counter exceeded Number.MIN_SAFE_INTEGER.');
     }
     const prevPhase = (this.nextPhase ^ 1) as Phase;
     this.nextPhase = prevPhase;
@@ -252,17 +258,22 @@ export class MargolusEngine {
     if (nextPhase !== 0 && nextPhase !== 1) {
       throw new Error(`Phase must be 0 or 1 (got: ${String(nextPhase)}).`);
     }
-    if (!Number.isInteger(stepCount)) {
-      throw new Error(`Step counter must be an integer (got: ${String(stepCount)}).`);
+    if (typeof stepCount !== 'number' || !Number.isSafeInteger(stepCount)) {
+      throw new Error(`Step counter must be a safe integer (got: ${String(stepCount)}).`);
     }
+
+    // Validate all cells before mutating this.cells so failures remain atomic
     let count = 0;
     for (let i = 0; i < cells.length; i += 1) {
       const v = cells[i];
       if (v !== 0 && v !== 1) {
         throw new Error(`Invalid cell value cells[${i}]=${String(v)}; only 0 and 1 are allowed.`);
       }
-      this.cells[i] = v;
       count += v;
+    }
+
+    for (let i = 0; i < cells.length; i += 1) {
+      this.cells[i] = cells[i];
     }
     this.liveCount = count;
     this.nextPhase = nextPhase;

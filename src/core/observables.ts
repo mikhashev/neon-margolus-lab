@@ -239,16 +239,22 @@ export function measureFieldObservables(engine: MargolusEngine): FieldObservable
       }
     }
 
-    const angleX = Math.atan2(sumSinX / liveCells, sumCosX / liveCells);
-    const angleY = Math.atan2(sumSinY / liveCells, sumCosY / liveCells);
-    const wrappedX = ((angleX / twoPiOverW) + width) % width;
-    const wrappedY = ((angleY / twoPiOverH) + height) % height;
-    const rx = Math.hypot(sumCosX / liveCells, sumSinX / liveCells);
-    const ry = Math.hypot(sumCosY / liveCells, sumSinY / liveCells);
+    const meanCosX = sumCosX / liveCells;
+    const meanSinX = sumSinX / liveCells;
+    const meanCosY = sumCosY / liveCells;
+    const meanSinY = sumSinY / liveCells;
+    const rx = Math.hypot(meanCosX, meanSinX);
+    const ry = Math.hypot(meanCosY, meanSinY);
+    const eps = 1e-9;
+
+    const wrappedX =
+      rx > eps ? (((Math.atan2(meanSinX, meanCosX) / twoPiOverW) + width) % width) : null;
+    const wrappedY =
+      ry > eps ? (((Math.atan2(meanSinY, meanCosY) / twoPiOverH) + height) % height) : null;
 
     toroidalCenterOfMass = {
-      x: round6(wrappedX),
-      y: round6(wrappedY),
+      x: wrappedX !== null ? round6(wrappedX) : null,
+      y: wrappedY !== null ? round6(wrappedY) : null,
       concentrationR: round6((rx + ry) / 2),
     };
   }
@@ -318,54 +324,63 @@ export function measureTrajectory(
   let maxBlockEntropyBits = -Infinity;
   let firstRecurrenceStep: number | null = null;
 
-  const recordSample = (stepIndex: number): void => {
+  const evaluateStepMetrics = (
+    stepIndex: number,
+  ): {
+    liveCells: number;
+    rawDensity: number;
+    blockEntropyBits: number;
+  } => {
     const liveCells = engine.getLiveCount();
-    const density = round6(liveCells / totalCells);
-    const shannonEntropyBits = round6(binaryEntropyBits(density));
+    const rawDensity = liveCells / totalCells;
     const { entropyBits: blockEntropyBits } = computeBlockHistogramAndEntropy(
       engine.cells,
       engine.width,
       engine.height,
       engine.nextPhase,
     );
-    const { activePerimeterEdges } = computeEdgeStats(engine.cells, engine.width, engine.height);
-
-    let hammingFromInitial = 0;
-    for (let i = 0; i < totalCells; i += 1) {
-      if (engine.cells[i] !== initialCells[i]) {
-        hammingFromInitial += 1;
-      }
-    }
-
-    const returnedToInitial =
-      stepIndex > 0 && hammingFromInitial === 0 && engine.nextPhase === initialPhase;
 
     if (liveCells < minLiveCells) minLiveCells = liveCells;
     if (liveCells > maxLiveCells) maxLiveCells = liveCells;
     if (blockEntropyBits < minBlockEntropyBits) minBlockEntropyBits = blockEntropyBits;
     if (blockEntropyBits > maxBlockEntropyBits) maxBlockEntropyBits = blockEntropyBits;
 
-    samples.push({
-      step: stepIndex,
-      stepCount: engine.stepCount,
-      nextPhase: engine.nextPhase,
-      liveCells,
-      density,
-      shannonEntropyBits,
-      blockEntropyBits,
-      activePerimeterEdges,
-      hammingFromInitial,
-      returnedToInitial,
-    });
+    if (stepIndex === 0 || stepIndex % sampleEvery === 0 || stepIndex === steps) {
+      const shannonEntropyBits = round6(binaryEntropyBits(rawDensity));
+      const { activePerimeterEdges } = computeEdgeStats(engine.cells, engine.width, engine.height);
+
+      let hammingFromInitial = 0;
+      for (let i = 0; i < totalCells; i += 1) {
+        if (engine.cells[i] !== initialCells[i]) {
+          hammingFromInitial += 1;
+        }
+      }
+
+      const returnedToInitial =
+        stepIndex > 0 && hammingFromInitial === 0 && engine.nextPhase === initialPhase;
+
+      samples.push({
+        step: stepIndex,
+        stepCount: engine.stepCount,
+        nextPhase: engine.nextPhase,
+        liveCells,
+        density: round6(rawDensity),
+        shannonEntropyBits,
+        blockEntropyBits,
+        activePerimeterEdges,
+        hammingFromInitial,
+        returnedToInitial,
+      });
+    }
+
+    return { liveCells, rawDensity, blockEntropyBits };
   };
 
-  recordSample(0);
+  evaluateStepMetrics(0);
 
   for (let s = 1; s <= steps; s += 1) {
     engine.stepForward();
-    const live = engine.getLiveCount();
-    if (live < minLiveCells) minLiveCells = live;
-    if (live > maxLiveCells) maxLiveCells = live;
+    evaluateStepMetrics(s);
 
     if (firstRecurrenceStep === null && engine.nextPhase === initialPhase) {
       let identical = true;
@@ -378,10 +393,6 @@ export function measureTrajectory(
       if (identical) {
         firstRecurrenceStep = s;
       }
-    }
-
-    if (s % sampleEvery === 0 || s === steps) {
-      recordSample(s);
     }
   }
 

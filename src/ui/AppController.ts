@@ -178,6 +178,10 @@ export class AppController {
           this.refreshInspector();
         }
       },
+      onStepError: (err) => {
+        this.setRunning(false);
+        this.showToast(err instanceof Error ? err.message : String(err));
+      },
     });
 
     const { config: bootCfg, warnings } = parseUrlBootstrapConfig(window.location.search);
@@ -229,7 +233,15 @@ export class AppController {
         this.importFromRawJsonOrThrow(rawJson, 'en', allowNonReversible),
       loadExperiment: (path, allowNonReversible) =>
         this.loadBundledExperimentOrThrow(path, 'en', false, allowNonReversible),
-      play: () => this.setRunning(true),
+      play: () => {
+        if (this.loop.getDirection() === -1 && !this.engine.inverseRule) {
+          throw new AgentProtocolError(
+            'E_NOT_REVERSIBLE',
+            'Cannot play backward: current rule table is not a reversible permutation of 0..15.',
+          );
+        }
+        this.setRunning(true);
+      },
       pause: () => this.setRunning(false),
       step: (count, direction) => {
         if (direction === -1 && !this.engine.inverseRule) {
@@ -249,7 +261,15 @@ export class AppController {
         this.scene.fieldRenderer.syncFromEngine(this.engine, true);
         this.refreshStateUI(false);
       },
-      setDirection: (direction) => this.setDirection(direction),
+      setDirection: (direction) => {
+        if (direction === -1 && this.loop.isRunning() && !this.engine.inverseRule) {
+          throw new AgentProtocolError(
+            'E_NOT_REVERSIBLE',
+            'Cannot switch to backward direction while running a non-reversible rule.',
+          );
+        }
+        this.setDirection(direction);
+      },
       setSpeed: (stepsPerSec) => this.setTargetSpeed(stepsPerSec),
       reset: () => this.resetToCurrentPreset(),
       setField: (opts) => {
@@ -265,7 +285,7 @@ export class AppController {
         }
         if (opts.density !== undefined) {
           this.params.density = opts.density;
-          const pct = Math.max(1, Math.min(90, Math.round(opts.density * 100)));
+          const pct = Math.max(0, Math.min(100, Math.round(opts.density * 100)));
           this.inputDensity.value = String(pct);
           this.labelDensity.textContent = `${pct}%`;
         }
@@ -425,7 +445,7 @@ export class AppController {
       }
       if (cfg.density !== undefined) {
         this.params.density = cfg.density;
-        const pct = Math.max(1, Math.min(90, Math.round(cfg.density * 100)));
+        const pct = Math.max(0, Math.min(100, Math.round(cfg.density * 100)));
         this.inputDensity.value = String(pct);
         this.labelDensity.textContent = `${pct}%`;
       }
@@ -734,6 +754,11 @@ export class AppController {
   }
 
   private setRunning(running: boolean): void {
+    if (running && this.loop.getDirection() === -1 && !this.engine.inverseRule) {
+      this.loop.setRunning(false);
+      this.showToast(i18n.t('rule.notBijection'));
+      return;
+    }
     this.loop.setRunning(running);
     this.btnPlayPause.textContent = running ? i18n.t('btn.pause') : i18n.t('btn.play');
     this.runBadge.textContent = running ? i18n.t('badge.running') : i18n.t('badge.paused');
@@ -746,6 +771,10 @@ export class AppController {
   }
 
   private setDirection(dir: 1 | -1): void {
+    if (dir === -1 && this.loop.isRunning() && !this.engine.inverseRule) {
+      this.setRunning(false);
+      this.showToast(i18n.t('rule.notBijection'));
+    }
     this.loop.setDirection(dir);
     this.btnDirFwd.classList.toggle('active', dir === 1);
     this.btnDirBack.classList.toggle('active', dir === -1);
@@ -780,7 +809,6 @@ export class AppController {
     this.engine = new MargolusEngine({ width: size, height: size, rule: currentRule });
     this.params.seed = this.inputSeed.value.trim() || 'neon-2026';
     this.params.preset = this.selectPreset.value as PresetId;
-    this.params.density = Number(this.inputDensity.value) / 100;
     this.params.edited = false;
     applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
 
@@ -797,7 +825,6 @@ export class AppController {
     this.setRunning(false);
     this.params.seed = this.inputSeed.value.trim() || 'neon-2026';
     this.params.preset = this.selectPreset.value as PresetId;
-    this.params.density = Number(this.inputDensity.value) / 100;
     this.params.edited = false;
     applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
     this.scene.fieldRenderer.clearTrails();
@@ -1066,9 +1093,9 @@ export class AppController {
         this.selectSize.value = String(config.width);
       }
       this.selectPreset.value = this.params.preset;
-      const pct = Math.round(this.params.density * 100);
-      this.inputDensity.value = String(Math.max(1, Math.min(90, pct || 35)));
-      this.labelDensity.textContent = `${this.inputDensity.value}%`;
+      const pct = Math.max(0, Math.min(100, Math.round(this.params.density * 100)));
+      this.inputDensity.value = String(pct);
+      this.labelDensity.textContent = `${pct}%`;
     } else {
       applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
     }

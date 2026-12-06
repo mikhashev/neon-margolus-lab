@@ -194,7 +194,9 @@ export function parseAndValidateImport(
     !Array.isArray(obj.offsets) ||
     obj.offsets.length !== 2 ||
     !Array.isArray(obj.offsets[0]) ||
+    obj.offsets[0].length !== 2 ||
     !Array.isArray(obj.offsets[1]) ||
+    obj.offsets[1].length !== 2 ||
     obj.offsets[0][0] !== 0 ||
     obj.offsets[0][1] !== 0 ||
     obj.offsets[1][0] !== 1 ||
@@ -207,6 +209,22 @@ export function parseAndValidateImport(
         'Field "offsets" must equal [[0, 0], [1, 1]].',
         'Поле "offsets" должно быть равно [[0, 0], [1, 1]].',
         '字段 "offsets" 必须为 [[0, 0], [1, 1]]。',
+      ),
+    );
+  }
+
+  if (
+    obj.kind !== undefined &&
+    obj.kind !== 'neon-margolus-snapshot' &&
+    obj.kind !== 'neon-margolus-config'
+  ) {
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
+      msg(
+        locale,
+        `Unsupported document kind: ${String(obj.kind)}.`,
+        `Неподдерживаемый тип документа kind: ${String(obj.kind)}.`,
+        `不支持的文档类型 kind: ${String(obj.kind)}。`,
       ),
     );
   }
@@ -251,12 +269,31 @@ export function parseAndValidateImport(
     rule: [...(obj.rule as number[])],
   };
 
-  if (obj.cells === undefined) {
+  const isSnapshot =
+    obj.kind === 'neon-margolus-snapshot' ||
+    obj.cells !== undefined ||
+    obj.nextPhase !== undefined ||
+    obj.stepCount !== undefined ||
+    obj.params !== undefined;
+
+  if (!isSnapshot) {
     return {
       kind: 'config',
       config,
       ruleValidation,
     };
+  }
+
+  if (obj.cells === undefined) {
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
+      msg(
+        locale,
+        'Snapshot is missing required field "cells".',
+        'В снимке отсутствует обязательное поле "cells".',
+        '快照缺少必需字段 "cells"。',
+      ),
+    );
   }
 
   const expectedLen = width * height;
@@ -342,14 +379,14 @@ export function parseAndValidateImport(
     );
   }
 
-  if (typeof obj.stepCount !== 'number' || !Number.isInteger(obj.stepCount)) {
+  if (typeof obj.stepCount !== 'number' || !Number.isSafeInteger(obj.stepCount)) {
     throw new ImportValidationError(
       'E_INVALID_SNAPSHOT',
       msg(
         locale,
-        `Field "stepCount" must be an integer (got: ${String(obj.stepCount)}).`,
-        `Поле "stepCount" должно быть целым числом (получено: ${String(obj.stepCount)}).`,
-        `字段 "stepCount" 必须是整数（实际: ${String(obj.stepCount)}）。`,
+        `Field "stepCount" must be a safe integer (got: ${String(obj.stepCount)}).`,
+        `Поле "stepCount" должно быть безопасным целым числом (получено: ${String(obj.stepCount)}).`,
+        `字段 "stepCount" 必须是安全整数（实际: ${String(obj.stepCount)}）。`,
       ),
     );
   }

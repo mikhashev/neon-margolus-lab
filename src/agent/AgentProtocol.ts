@@ -15,7 +15,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.2.0';
+export const AGENT_PROTOCOL_VERSION = '1.3.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -179,8 +179,8 @@ export const AGENT_PROTOCOL_SCHEMA = {
     inspectBlock: '{ x: number, y: number, phase?: 0 | 1 }',
     testReversibility: '{ steps?: number (1..20000, default 1000) } — read data.passed for the check verdict',
     analyzeRule: '{ rule?: number[16] } — returns cycle decomposition, permutation order, parity, fixedPoints, meanHammingDistance, meanAbsPopcountDelta',
-    measureObservables: '{} — returns non-mutating Shannon entropy, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, neighborPairCovariance (P(1,1)-rho^2), neighborPairCorrelation (normalized by rho(1-rho)), toroidalCenterOfMass, nextStepActivity',
-    measureTrajectory: '{ steps?: number (1..2000, default 50), sampleEvery?: number (1..steps, default 1), restore?: boolean (default true; restores initial state when true, leaves stepped state when false) }',
+    measureObservables: '{} — returns non-mutating Shannon entropy, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, neighborPairCovariance (P(1,1)-rho^2), neighborPairCorrelation (normalized by rho(1-rho)), toroidalCenterOfMass (per-axis null if resultant <= 1e-9), nextStepActivity',
+    measureTrajectory: '{ steps?: number (1..2000, default 50), sampleEvery?: number (1..steps, default 1), restore?: boolean (default true; restores initial state when true, leaves stepped state when false; min/maxBlockEntropyBits computed across all steps 0..steps) }',
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
   },
@@ -448,7 +448,12 @@ function normalizeCommandObject(rawCmd: unknown): Record<string, unknown> {
 
   const argsObj = obj.args as Record<string, unknown>;
   for (const key of Object.keys(argsObj)) {
-    if (key === 'op' || key === 'args') continue;
+    if (key === 'op' || key === 'args') {
+      throw new AgentProtocolError(
+        'E_ARGS_CONFLICT',
+        `Reserved key "${key}" is not allowed inside "args".`,
+      );
+    }
     if (obj[key] !== undefined && JSON.stringify(obj[key]) !== JSON.stringify(argsObj[key])) {
       throw new AgentProtocolError(
         'E_ARGS_CONFLICT',

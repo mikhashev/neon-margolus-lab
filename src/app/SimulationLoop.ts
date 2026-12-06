@@ -7,6 +7,7 @@ export interface LoopMetrics {
 export interface LoopCallbacks {
   onStep: (direction: 1 | -1) => void;
   onRender: (stepped: boolean, metrics: LoopMetrics) => void;
+  onStepError?: (error: unknown) => void;
 }
 
 /**
@@ -99,9 +100,16 @@ export class SimulationLoop {
           this.accumulator = 0;
           break;
         }
-        this.callbacks.onStep(this.direction);
-        this.accumulator -= 1;
-        stepsExecuted += 1;
+        try {
+          this.callbacks.onStep(this.direction);
+          this.accumulator -= 1;
+          stepsExecuted += 1;
+        } catch (err) {
+          this.running = false;
+          this.accumulator = 0;
+          this.callbacks.onStepError?.(err);
+          break;
+        }
       }
 
       if (stepsExecuted >= this.maxStepsPerFrame && this.accumulator > 1) {

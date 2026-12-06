@@ -2,13 +2,14 @@
 
 > Browser lab for a reversible 2×2 Margolus block cellular automaton on a torus, with a structured JSON Agent Control Protocol, scientific observables, and reproducible snapshots.
 
-- Protocol: `neon-margolus-agent-v1` · Version: `1.2.0` · Updated: `2026-12-06` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
+- Protocol: `neon-margolus-agent-v1` · Version: `1.3.0` · Updated: `2026-12-06` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
 - Live URL: [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 - Machine-readable manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
 - Source repository: [github.com/mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab)
 - Contributing & Agent Rules: [CONTRIBUTING.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CONTRIBUTING.md) · [AGENTS.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/AGENTS.md)
 
 ## Changelog (Summary)
+- `1.3.0`: Guarded reverse `play`/`setDirection` on non-reversible rules (`E_NOT_REVERSIBLE`) and made `SimulationLoop` exception-resilient; rejected `args.op`/`args.args` overrides (`E_ARGS_CONFLICT`); preserved exact `density` (`0`..`1`) without UI clamping; enforced strict snapshot `kind`/missing-`cells`/safe-integer `stepCount`/`offsets` validation (`E_INVALID_SNAPSHOT`); made `MargolusEngine.loadState` atomic; returned `null` per axis on undefined antipodal `toroidalCenterOfMass`; computed `measureTrajectory` entropy from unrounded density and `min/maxBlockEntropyBits` across every step.
 - `1.2.0`: Added MIT `LICENSE`; strict `E_ARGS_CONFLICT` when top-level fields conflict with `args`; distinct error codes (`E_JSON_SYNTAX`, `E_UNSUPPORTED_FORMAT_VERSION`, `E_INVALID_SNAPSHOT`, `E_FETCH_FAILED`, `E_AGENT_DISABLED`); `allowNonReversible` on `importJson`/`loadExperiment`; non-empty `seed` validation; `meanAbsPopcountDelta` + split `neighborPairCovariance` / normalized `neighborPairCorrelation`; unknown URL params added to `urlWarnings`; `?agent=0` also disables the DOM console.
 - `1.1.0`: Strict input validation with English error codes, `args` wrapper, `analyzeRule` / `measureObservables` / `measureTrajectory`, `urlWarnings`, `?agent=0`, and Issue/PR contribution rules.
 
@@ -66,9 +67,9 @@ Block encoding: a 2×2 block `[[a, b], [c, d]]` maps to `code = a + 2*b + 4*c + 
   - `activePerimeterEdges`: count of orthogonal torus edges between `0` and `1` cells.
   - `neighborPairCovariance`: `P(1,1) - rho^2` over all `2*width*height` torus edges.
   - `neighborPairCorrelation`: Pearson correlation `(P(1,1) - rho^2) / (rho*(1-rho))` (`0` when `rho` is `0` or `1`).
-  - `toroidalCenterOfMass`: circular mean `(x, y)` on the torus and resultant `concentrationR`.
+  - `toroidalCenterOfMass`: circular mean `(x, y)` on the torus and resultant `concentrationR` (returns `null` for an axis whose resultant magnitude `<= 1e-9`).
   - `nextStepActivity`: non-mutating 1-step forward lookahead count and fraction of changed cells.
-- `measureTrajectory`: samples observables over `steps` iterations and tracks exact `(cells, nextPhase)` recurrence (`firstRecurrenceStep`). When `restore: true` (default), restores the exact initial state afterward; when `restore: false`, leaves the field in the final stepped state.
+- `measureTrajectory`: samples observables over `steps` iterations and tracks exact `(cells, nextPhase)` recurrence (`firstRecurrenceStep`). `minBlockEntropyBits` and `maxBlockEntropyBits` are evaluated across every step `0..steps` regardless of `sampleEvery`. When `restore: true` (default), restores the exact initial state afterward; when `restore: false`, leaves the field in the final stepped state.
 
 ## 3. DOM-Only Agent Console (No JS Eval Needed)
 1. Click `button[data-tab="agent"]` (Agent API tab).
