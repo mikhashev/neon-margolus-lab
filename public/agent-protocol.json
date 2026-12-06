@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
@@ -126,7 +126,7 @@
     "structureFactor": "2D periodic radix-2 FFT of delta_rho(x, y) = c(x, y) - rho, with S(kx, ky) = |FFT(delta_rho)|^2 / liveCells (0 if liveCells=0). Parseval identity: mean over all W*H modes equals 1 - rho (= expectedWhiteNoiseS for Poisson noise). radialBins groups non-DC modes into k in (0, sqrt(2)*pi].",
     "momentum": "Evaluated on the active nextPhase 2x2 partition. Single-cell block counts (code 1=SE, 2=SW, 4=NE, 8=NW) define canonicalMomentum (px = n1 - n2 + n4 - n8, py = n1 + n2 - n4 - n8). ruleDisplacementCurrent sums exact 1-step 2x2 center-of-mass shifts (jx, jy) across all blocks for any rule.",
     "components": "Toroidal BFS connected components under 4-orthogonal or 8-Moore adjacency, returning componentCount, maxSize, isolatedSingletons, sizeHistogram, and top 16 circular toroidal centroids.",
-    "componentTracking": "Matches equal-mass localized toroidal connected components across deltaSteps (1..64) via shortest signed periodic centroid displacement wrapDelta(a, b, L), yielding per-cluster mass, displacement (dx, dy), velocity (vx, vy), and cluster momentum (px, py) = mass * v.",
+    "componentTracking": "Matches equal-mass localized toroidal connected components across intermediate unwrapping chunks (unwrapStride <= 4) summing to deltaSteps (1..64) so torus crossings never alias, yielding unwrapped (dx, dy), integer winding numbers (windingX, windingY), velocity (vx, vy), and cluster momentum (px, py) = mass * v.",
     "modeDiffusion": "Rule-ensemble probe (scope='rule-ensemble-probe', usesCurrentField=false): initializes ensemble of trials fields from rule table with p(x) = baseDensity + amplitude*cos(k*x), k = 2*pi*modeIndex/width, projects mean cosine amplitude M(t) = (2/(W*H)) * sum cos(k*x)*c(x,y), and fits ln(M(t)/M(0)) = -D*k^2*t over positive decay (M(t)/M(0) > 0.15).",
     "loschmidtEcho": "Evolves isolated clone forward T steps, flips 1 cell at (x, y) in a sibling branch, steps both backward T steps via stepBackward(), and records Hamming distance divergence vs reverseStep.",
     "claimedPhysics": "Every submission packaged by buildSubmission / submitExperiment / CLI embeds claimed.physics (parsevalMeanS, expectedWhiteNoiseS, fundamentalKx1/Ky1, canonicalPx/Py, displacementJx/Jy, componentCount4, maxComponentSize4) independently recomputed and verified by verifySubmission(), relay, and CI."

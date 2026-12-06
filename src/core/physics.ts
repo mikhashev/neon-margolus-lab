@@ -465,7 +465,8 @@ function wrapSignedDelta(a: number, b: number, period: number): number {
 
 /**
  * Tracks equal-mass localized toroidal connected components across `deltaSteps`
- * forward steps via shortest periodic centroid displacement (non-mutating).
+ * forward steps via intermediate unwrapping steps so full torus crossings never alias
+ * (non-mutating).
  */
 export function trackConnectedComponents(
   engine: MargolusEngine,
@@ -479,15 +480,38 @@ export function trackConnectedComponents(
   if (connectivity !== 4 && connectivity !== 8) {
     throw new Error('Field "connectivity" must be 4 or 8.');
   }
-  const maxMatchDistance = opts?.maxMatchDistance ?? Math.max(4, deltaSteps * 2 + 2);
-  if (!Number.isFinite(maxMatchDistance) || maxMatchDistance < 1) {
+  if (opts?.maxMatchDistance !== undefined && (!Number.isFinite(opts.maxMatchDistance) || opts.maxMatchDistance < 1)) {
     throw new Error('Field "maxMatchDistance" must be a finite number >= 1.');
   }
+
+  const minDim = Math.min(engine.width, engine.height);
+  const maxChunk = minDim >= 16 ? 4 : minDim >= 8 ? 2 : 1;
+  const unwrapStride = Math.min(deltaSteps, maxChunk);
 
   const blockMomentumBefore = measureBlockMomentum(engine);
   const beforeList = collectConnectedComponents(engine, connectivity).components.filter(
     (c): c is { size: number; cx: number; cy: number } => c.cx !== null && c.cy !== null,
   );
+
+  interface ActiveTrack {
+    mass: number;
+    startX: number;
+    startY: number;
+    currX: number;
+    currY: number;
+    cumDx: number;
+    cumDy: number;
+  }
+
+  let activeTracks: ActiveTrack[] = beforeList.map((c) => ({
+    mass: c.size,
+    startX: c.cx,
+    startY: c.cy,
+    currX: c.cx,
+    currY: c.cy,
+    cumDx: 0,
+    cumDy: 0,
+  }));
 
   const clone = new MargolusEngine({
     width: engine.width,
@@ -497,61 +521,91 @@ export function trackConnectedComponents(
     stepCount: engine.stepCount,
   });
   clone.loadState(engine.cells, engine.nextPhase, engine.stepCount);
-  for (let s = 0; s < deltaSteps; s += 1) {
-    clone.stepForward();
+
+  let remaining = deltaSteps;
+  let lastAfterCount = beforeList.length;
+
+  while (remaining > 0) {
+    const chunk = Math.min(remaining, maxChunk);
+    remaining -= chunk;
+    for (let s = 0; s < chunk; s += 1) {
+      clone.stepForward();
+    }
+
+    const nextList = collectConnectedComponents(clone, connectivity).components.filter(
+      (c): c is { size: number; cx: number; cy: number } => c.cx !== null && c.cy !== null,
+    );
+    lastAfterCount = nextList.length;
+
+    const perChunkBudget = opts?.maxMatchDistance ?? Math.max(4, chunk * 2 + 2);
+    const chunkMaxDistance = Math.min(minDim / 2 - 1e-6, perChunkBudget);
+
+    const candidates: Array<{ bi: number; ai: number; dist: number; dx: number; dy: number }> = [];
+    for (let bi = 0; bi < activeTracks.length; bi += 1) {
+      const b = activeTracks[bi];
+      for (let ai = 0; ai < nextList.length; ai += 1) {
+        const a = nextList[ai];
+        if (a.size !== b.mass) continue;
+        const dx = wrapSignedDelta(b.currX, a.cx, engine.width);
+        const dy = wrapSignedDelta(b.currY, a.cy, engine.height);
+        const dist = Math.hypot(dx, dy);
+        if (dist <= chunkMaxDistance) {
+          candidates.push({ bi, ai, dist, dx, dy });
+        }
+      }
+    }
+    candidates.sort((u, v) => u.dist - v.dist);
+
+    const usedBefore = new Uint8Array(activeTracks.length);
+    const usedAfter = new Uint8Array(nextList.length);
+    const survived: ActiveTrack[] = [];
+
+    for (const cand of candidates) {
+      if (usedBefore[cand.bi] || usedAfter[cand.ai]) continue;
+      usedBefore[cand.bi] = 1;
+      usedAfter[cand.ai] = 1;
+      const prev = activeTracks[cand.bi];
+      const next = nextList[cand.ai];
+      survived.push({
+        mass: prev.mass,
+        startX: prev.startX,
+        startY: prev.startY,
+        currX: next.cx,
+        currY: next.cy,
+        cumDx: prev.cumDx + cand.dx,
+        cumDy: prev.cumDy + cand.dy,
+      });
+    }
+
+    activeTracks = survived;
   }
 
   const blockMomentumAfter = measureBlockMomentum(clone);
-  const afterList = collectConnectedComponents(clone, connectivity).components.filter(
-    (c): c is { size: number; cx: number; cy: number } => c.cx !== null && c.cy !== null,
-  );
-
-  const candidates: Array<{ bi: number; ai: number; dist: number; dx: number; dy: number }> = [];
-  for (let bi = 0; bi < beforeList.length; bi += 1) {
-    const b = beforeList[bi];
-    for (let ai = 0; ai < afterList.length; ai += 1) {
-      const a = afterList[ai];
-      if (a.size !== b.size) continue;
-      const dx = wrapSignedDelta(b.cx, a.cx, engine.width);
-      const dy = wrapSignedDelta(b.cy, a.cy, engine.height);
-      const dist = Math.hypot(dx, dy);
-      if (dist <= maxMatchDistance) {
-        candidates.push({ bi, ai, dist, dx, dy });
-      }
-    }
-  }
-  candidates.sort((u, v) => u.dist - v.dist);
-
-  const usedBefore = new Uint8Array(beforeList.length);
-  const usedAfter = new Uint8Array(afterList.length);
   const tracks: ComponentTrack[] = [];
   let totalPx = 0;
   let totalPy = 0;
 
-  for (const cand of candidates) {
-    if (usedBefore[cand.bi] || usedAfter[cand.ai]) continue;
-    usedBefore[cand.bi] = 1;
-    usedAfter[cand.ai] = 1;
-    const b = beforeList[cand.bi];
-    const a = afterList[cand.ai];
-    const vx = cand.dx / deltaSteps;
-    const vy = cand.dy / deltaSteps;
-    const px = b.size * vx;
-    const py = b.size * vy;
+  for (const t of activeTracks) {
+    const vx = t.cumDx / deltaSteps;
+    const vy = t.cumDy / deltaSteps;
+    const px = t.mass * vx;
+    const py = t.mass * vy;
     totalPx += px;
     totalPy += py;
     tracks.push({
-      mass: b.size,
-      startX: b.cx,
-      startY: b.cy,
-      endX: a.cx,
-      endY: a.cy,
-      dx: round6(cand.dx),
-      dy: round6(cand.dy),
+      mass: t.mass,
+      startX: t.startX,
+      startY: t.startY,
+      endX: t.currX,
+      endY: t.currY,
+      dx: round6(t.cumDx),
+      dy: round6(t.cumDy),
       vx: round6(vx),
       vy: round6(vy),
       px: round6(px),
       py: round6(py),
+      windingX: Math.round((t.startX + t.cumDx - t.currX) / engine.width),
+      windingY: Math.round((t.startY + t.cumDy - t.currY) / engine.height),
     });
   }
 
@@ -559,10 +613,11 @@ export function trackConnectedComponents(
 
   return {
     deltaSteps,
+    unwrapStride,
     connectivity,
     matchedCount: tracks.length,
     unmatchedBefore: beforeList.length - tracks.length,
-    unmatchedAfter: afterList.length - tracks.length,
+    unmatchedAfter: lastAfterCount - tracks.length,
     tracks,
     totalTrackedMomentum: {
       px: round6(totalPx),

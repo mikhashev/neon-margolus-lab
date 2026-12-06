@@ -2,6 +2,11 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [2.0.1] — 2026-12-07
+### Fixed (from `@meatfucker_bot` review)
+- Fixed toroidal wrap-around aliasing in `trackConnectedComponents` (`src/core/physics.ts`, `src/core/types.ts`): now integrates trajectory via intermediate unwrapping chunks (`unwrapStride <= 4`) across arbitrary `deltaSteps` (`1..64`), preserving exact unwrapped displacement `(dx, dy)`, true velocities `(vx, vy)`, and integer torus winding numbers `(windingX, windingY)` even across full-torus transits (`deltaSteps = 40, 64` on `64×64`).
+- Updated Node.js minimum requirement from `Node 20+` to **`Node >= 22.18.0` / `24+`** (`package.json` `"engines"`, `README.md`, `ROADMAP.md`) because direct TypeScript execution (`node scripts/run-experiment.ts`) requires native `.ts` type-stripping (or Node `22.6+` with `--experimental-strip-types`).
+
 ## [2.0.0] — 2026-12-07
 ### Phase 4: Verifiable Statistical-Mechanics Workbench & Benchmark Studies
 - Closed the physics verification loop in `src/core/submission.ts`, `scripts/verify-submissions.ts`, and `worker/src/index.ts` (`RELAY_VERSION = 2.0.0`):

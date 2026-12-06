@@ -304,7 +304,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('2.0.0');
+    expect(llms).toContain('2.0.1');
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');

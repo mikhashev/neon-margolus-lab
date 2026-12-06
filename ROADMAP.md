@@ -15,7 +15,7 @@
 Before running large statistical sweeps (`512×512`, `10,000+` steps) for spectra and diffusion, compute must be decoupled from main-thread rendering:
 
 1. **Headless Node CLI Runner ([`scripts/run-experiment.ts`](./scripts/run-experiment.ts)):** *(Done)*
-   - Execute experiments directly against pure [`src/core/`](./src/core) on Node 22+ with zero browser/DOM overhead via `npm run sim -- ...`.
+   - Execute experiments directly against pure [`src/core/`](./src/core) on Node 22.18+ / 24+ (native `.ts` type-stripping) with zero browser/DOM overhead via `npm run sim -- ...`.
    - Supports `--in`, presets, arbitrary step horizons (`10,000+` steps on `512×512`), `--rev-steps`, `--trajectory-steps`, `--emit-submission`, and `--submit` directly to the anonymous HTTP relay.
 2. **Browser Web Worker Offloading ([`src/workers/simWorker.ts`](./src/workers/simWorker.ts), [`SimWorkerClient.ts`](./src/workers/SimWorkerClient.ts)):** *(Done)*
    - Heavy `testReversibility` and `measureTrajectory` sweeps run inside a dedicated ES module Web Worker with zero-copy buffer transfers and synchronous fallback, keeping the 60 FPS UI responsive on `512×512`.

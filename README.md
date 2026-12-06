@@ -8,7 +8,7 @@
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v2.0.0`)**, statistical-mechanics physics observables, and a headless Node CLI so external AI agents and researchers can run, measure, verify, and publish reproducible studies.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v2.0.1`)**, statistical-mechanics physics observables, and a headless Node CLI (`Node >= 22.18`) so external AI agents and researchers can run, measure, verify, and publish reproducible studies.
 
 > Inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing models. `BASE_RULE` (`1↔8, 2↔4, 6↔9`) is the exact lookup table of Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). This remains a discrete research workbench: it does not claim real elementary particles, gravity, or cosmology. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -119,7 +119,7 @@ Researchers and external agents can load CI-verified community experiments right
 
 ## Quick Start (Local Development)
 
-Requires Node.js 20+ (verified on Node.js `v24.18.0`, npm `12.2.1`).
+Requires **Node.js `22.18+` / `24+`** for direct `.ts` CLI execution via native type-stripping (or Node `22.6+` with `--experimental-strip-types`; verified on Node.js `v24.18.0` / `v24.23.0`, npm `12.2.1`).
 
 ```bash
 npm ci

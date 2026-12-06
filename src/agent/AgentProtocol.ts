@@ -28,7 +28,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '2.0.0';
+export const AGENT_PROTOCOL_VERSION = '2.0.1';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;

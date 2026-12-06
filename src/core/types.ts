@@ -305,10 +305,13 @@ export interface ComponentTrack {
   vy: number;
   px: number;
   py: number;
+  windingX: number;
+  windingY: number;
 }
 
 export interface ComponentTrackingResult {
   deltaSteps: number;
+  unwrapStride: number;
   connectivity: 4 | 8;
   matchedCount: number;
   unmatchedBefore: number;

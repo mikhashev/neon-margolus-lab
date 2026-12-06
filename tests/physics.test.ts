@@ -185,4 +185,22 @@ describe('Phase 2 physical observables (S(k), momentum, components, diffusion, L
     expect(southDimer?.vy).toBeCloseTo(0.5, 4);
     expect(critTrack.totalTrackedMomentum.py).toBeCloseTo(0, 4);
   });
+
+  it('unwraps full torus windings in trackConnectedComponents across deltaSteps = 2, 32, 40, 64 on 64x64', () => {
+    const e = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    e.setCell(4, 4, 1);
+
+    for (const dt of [2, 32, 40, 64]) {
+      const res = trackConnectedComponents(e, { deltaSteps: dt });
+      expect(res.unwrapStride).toBeLessThanOrEqual(4);
+      expect(res.matchedCount).toBe(1);
+      expect(res.tracks[0].dx).toBe(dt);
+      expect(res.tracks[0].dy).toBe(dt);
+      expect(res.tracks[0].vx).toBe(1);
+      expect(res.tracks[0].vy).toBe(1);
+      expect(res.tracks[0].windingX).toBe(dt === 64 ? 1 : 0);
+      expect(res.tracks[0].windingY).toBe(dt === 64 ? 1 : 0);
+    }
+    expect(e.stepCount).toBe(0);
+  });
 });
