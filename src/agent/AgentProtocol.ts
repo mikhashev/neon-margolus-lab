@@ -1,4 +1,5 @@
 import { validateRule } from '../core/rules.ts';
+import { ImportValidationError } from '../core/serialization.ts';
 import type {
   BlockInspection,
   FieldObservables,
@@ -14,7 +15,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.1.0';
+export const AGENT_PROTOCOL_VERSION = '1.2.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -32,20 +33,20 @@ export type AgentCommand =
   | { op: 'getCells'; format?: 'array' | 'binary' | 'liveCoords' }
   | { op: 'exportSnapshot' }
   | { op: 'exportConfig' }
-  | { op: 'importJson'; json: string | Record<string, unknown> }
-  | { op: 'loadExperiment'; path: string }
+  | { op: 'importJson'; json: string | Record<string, unknown>; allowNonReversible?: boolean }
+  | { op: 'loadExperiment'; path: string; allowNonReversible?: boolean }
   | { op: 'play' }
   | { op: 'pause' }
   | { op: 'step'; count?: number; direction?: 1 | -1 }
   | { op: 'setDirection'; direction: 1 | -1 }
   | { op: 'setSpeed'; stepsPerSec: number }
   | { op: 'reset' }
-  | { op: 'setField'; size?: FieldSize; preset?: PresetId; seed?: string; density?: number }
+  | { op: 'setField'; size?: FieldSize; preset?: PresetId; seed?: string | number; density?: number }
   | { op: 'setCells'; cells: Array<{ x: number; y: number; value: 0 | 1 }> }
   | { op: 'clear' }
   | { op: 'setRule'; rule: number[]; allowNonReversible?: boolean }
   | { op: 'swapRuleOutput'; input: number; output: number }
-  | { op: 'generateRule'; mode?: 'conservative' | 'experimental'; seed?: string }
+  | { op: 'generateRule'; mode?: 'conservative' | 'experimental'; seed?: string | number }
   | { op: 'inspectBlock'; x: number; y: number; phase?: Phase }
   | { op: 'testReversibility'; steps?: number }
   | { op: 'analyzeRule'; rule?: number[] }
@@ -108,8 +109,8 @@ export interface AgentLabHost {
   getCells(format: 'array' | 'binary' | 'liveCoords'): number[] | string | Array<[number, number]>;
   exportSnapshot(): MargolusSnapshot;
   exportConfig(): MargolusConfig;
-  importJson(rawJson: string): void;
-  loadExperiment(path: string): Promise<void>;
+  importJson(rawJson: string, allowNonReversible: boolean): void;
+  loadExperiment(path: string, allowNonReversible: boolean): Promise<void>;
   play(): void;
   pause(): void;
   step(count: number, direction: 1 | -1): void;
@@ -139,17 +140,20 @@ export interface AgentLabHost {
 export const AGENT_PROTOCOL_SCHEMA = {
   protocol: AGENT_PROTOCOL_ID,
   version: AGENT_PROTOCOL_VERSION,
-  argumentStyle: 'Arguments are top-level fields on the command object; an optional nested { op, args: {...} } wrapper is also accepted.',
+  argumentStyle:
+    'Arguments are top-level fields on the command object; an optional nested { op, args: {...} } wrapper is also accepted. Supplying conflicting values in both top-level and args returns E_ARGS_CONFLICT.',
   responseShape: {
     execute: '{ ok, op, data?, code?, error?, state }',
-    batch: '{ ok, results: AgentResponse[], state } — stops on first error by default ({ stopOnError: true }) without rollback',
-    postMessage: '{ type: "NEON_AGENT_RES", id: string|number|null, ...executeOrBatchResponse } (origin is not restricted; replies to "*")',
+    batch:
+      '{ ok, results: AgentResponse[], state } — stops on first error by default ({ stopOnError: true }) without rollback',
+    postMessage:
+      '{ type: "NEON_AGENT_RES", id: string|number|null, ok, op?, code?, data?, error?, results?, state } (flat fields; origin is unrestricted and replies go to "*")',
   },
   transports: [
     'window.NEON_AGENT.execute(command)',
     'window.NEON_AGENT.batch(commands, { stopOnError?: boolean })',
     'window.postMessage({ type: "NEON_AGENT_CMD", id?, command?, commands? }, "*")',
-    'DOM console: #agent-cmd-input + #btn-agent-exec -> #agent-cmd-output',
+    'DOM console: #agent-cmd-input + #btn-agent-exec -> #agent-cmd-output (disabled when ?agent=0)',
     'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=base|rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1',
   ],
   operations: {
@@ -158,25 +162,25 @@ export const AGENT_PROTOCOL_SCHEMA = {
     getCells: '{ format?: "liveCoords" (default) | "array" | "binary" }',
     exportSnapshot: 'Returns full formatVersion=1 snapshot JSON',
     exportConfig: 'Returns rule config JSON',
-    importJson: '{ json: string | object }',
-    loadExperiment: '{ path: string } e.g. "experiments/collision-base.json"',
+    importJson: '{ json: string | object, allowNonReversible?: boolean (default false) }',
+    loadExperiment: '{ path: string, allowNonReversible?: boolean (default false) } e.g. "experiments/collision-base.json"',
     play: 'Starts continuous fixed-timestep simulation',
     pause: 'Pauses simulation',
     step: '{ count?: number (1..10000, default 1), direction?: 1 | -1 (default 1) }',
     setDirection: '{ direction: 1 | -1 }',
     setSpeed: '{ stepsPerSec: number (1..240) }',
     reset: 'Resets field to active preset/seed/density',
-    setField: '{ size?: 64|128|256|512, preset?: "single"|"colliding"|"cluster"|"random"|"empty", seed?: string|number, density?: number (0..1) }',
+    setField: '{ size?: 64|128|256|512, preset?: "single"|"colliding"|"cluster"|"random"|"empty", seed?: non-empty string|number, density?: number (0..1) }',
     setCells: '{ cells: Array<{ x: number, y: number, value: 0 | 1 }> }',
     clear: 'Clears all cells to 0',
     setRule: '{ rule: number[16], allowNonReversible?: boolean (default false) }',
     swapRuleOutput: '{ input: 0..15, output: 0..15 } — assigns rule[input]=output and moves old rule[input] to the previous owner of output to preserve bijection',
-    generateRule: '{ mode?: "conservative" (default) | "experimental", seed?: string|number }',
+    generateRule: '{ mode?: "conservative" (default) | "experimental", seed?: non-empty string|number }',
     inspectBlock: '{ x: number, y: number, phase?: 0 | 1 }',
     testReversibility: '{ steps?: number (1..20000, default 1000) } — read data.passed for the check verdict',
-    analyzeRule: '{ rule?: number[16] } — returns cycle decomposition, permutation order, parity, fixed points, Hamming distance',
-    measureObservables: '{} — returns non-mutating Shannon entropy, 2x2 block entropy, perimeter edges, pair correlation, toroidal center of mass, next-step activity',
-    measureTrajectory: '{ steps?: number (1..2000, default 50), sampleEvery?: number (1..steps, default 1), restore?: boolean (default true) }',
+    analyzeRule: '{ rule?: number[16] } — returns cycle decomposition, permutation order, parity, fixedPoints, meanHammingDistance, meanAbsPopcountDelta',
+    measureObservables: '{} — returns non-mutating Shannon entropy, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, neighborPairCovariance (P(1,1)-rho^2), neighborPairCorrelation (normalized by rho(1-rho)), toroidalCenterOfMass, nextStepActivity',
+    measureTrajectory: '{ steps?: number (1..2000, default 50), sampleEvery?: number (1..steps, default 1), restore?: boolean (default true; restores initial state when true, leaves stepped state when false) }',
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
   },
@@ -208,6 +212,23 @@ export interface UrlBootstrapParseResult {
 const VALID_SIZES = new Set([64, 128, 256, 512]);
 const VALID_PRESETS = new Set<PresetId>(['single', 'colliding', 'cluster', 'random', 'empty']);
 const VALID_CELL_FORMATS = new Set(['array', 'binary', 'liveCoords']);
+const KNOWN_URL_PARAMS = new Set([
+  'lang',
+  'size',
+  'preset',
+  'seed',
+  'density',
+  'allowNonReversible',
+  'rule',
+  'experiment',
+  'steps',
+  'camera',
+  'grid',
+  'trails',
+  'autoplay',
+  'speed',
+  'agent',
+]);
 
 function parseBoolParam(raw: string): boolean | null {
   if (raw === '1' || raw === 'true') return true;
@@ -215,10 +236,33 @@ function parseBoolParam(raw: string): boolean | null {
   return null;
 }
 
+function normalizeNonEmptySeed(raw: unknown): string {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) {
+      throw new AgentProtocolError('E_INVALID_SEED', 'Field "seed" must be a finite number or non-empty string.');
+    }
+    return String(raw);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      throw new AgentProtocolError('E_INVALID_SEED', 'Field "seed" must not be empty.');
+    }
+    return trimmed;
+  }
+  throw new AgentProtocolError('E_INVALID_SEED', 'Field "seed" must be a non-empty string or finite number.');
+}
+
 export function parseUrlBootstrapConfig(search: string): UrlBootstrapParseResult {
   const params = new URLSearchParams(search);
   const config: UrlBootstrapConfig = {};
   const warnings: string[] = [];
+
+  for (const key of new Set(params.keys())) {
+    if (!KNOWN_URL_PARAMS.has(key)) {
+      warnings.push(`Ignored unknown URL param "${key}".`);
+    }
+  }
 
   const lang = params.get('lang');
   if (lang !== null) {
@@ -252,8 +296,8 @@ export function parseUrlBootstrapConfig(search: string): UrlBootstrapParseResult
 
   const seedRaw = params.get('seed');
   if (seedRaw !== null) {
-    if (seedRaw.length > 0) {
-      config.seed = seedRaw;
+    if (seedRaw.trim().length > 0) {
+      config.seed = seedRaw.trim();
     } else {
       warnings.push('Ignored empty URL param seed.');
     }
@@ -394,13 +438,26 @@ function normalizeCommandObject(rawCmd: unknown): Record<string, unknown> {
   }
 
   const obj = rawCmd as Record<string, unknown>;
-  if (obj.args !== undefined) {
-    if (typeof obj.args !== 'object' || obj.args === null || Array.isArray(obj.args)) {
-      throw new AgentProtocolError('E_INVALID_ARGS', 'Optional field "args" must be a plain JSON object.');
-    }
-    return { ...obj, ...(obj.args as Record<string, unknown>) };
+  if (obj.args === undefined) {
+    return obj;
   }
-  return obj;
+
+  if (typeof obj.args !== 'object' || obj.args === null || Array.isArray(obj.args)) {
+    throw new AgentProtocolError('E_INVALID_ARGS', 'Optional field "args" must be a plain JSON object.');
+  }
+
+  const argsObj = obj.args as Record<string, unknown>;
+  for (const key of Object.keys(argsObj)) {
+    if (key === 'op' || key === 'args') continue;
+    if (obj[key] !== undefined && JSON.stringify(obj[key]) !== JSON.stringify(argsObj[key])) {
+      throw new AgentProtocolError(
+        'E_ARGS_CONFLICT',
+        `Conflicting values for field "${key}" in top-level command and "args" wrapper.`,
+      );
+    }
+  }
+
+  return { ...obj, ...argsObj };
 }
 
 export class AgentBridge {
@@ -448,6 +505,15 @@ export class AgentBridge {
         }
         case 'importJson': {
           if (
+            cmd.allowNonReversible !== undefined &&
+            typeof cmd.allowNonReversible !== 'boolean'
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_TYPE',
+              'Field "allowNonReversible" must be a boolean.',
+            );
+          }
+          if (
             typeof cmd.json !== 'string' &&
             (typeof cmd.json !== 'object' || cmd.json === null || Array.isArray(cmd.json))
           ) {
@@ -457,17 +523,26 @@ export class AgentBridge {
             );
           }
           const raw = typeof cmd.json === 'string' ? cmd.json : JSON.stringify(cmd.json);
-          this.host.importJson(raw);
+          this.host.importJson(raw, Boolean(cmd.allowNonReversible));
           return { ok: true, op, state: this.host.getState() };
         }
         case 'loadExperiment': {
+          if (
+            cmd.allowNonReversible !== undefined &&
+            typeof cmd.allowNonReversible !== 'boolean'
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_TYPE',
+              'Field "allowNonReversible" must be a boolean.',
+            );
+          }
           if (typeof cmd.path !== 'string' || cmd.path.trim() === '') {
             throw new AgentProtocolError(
               'E_INVALID_PATH',
               'Field "path" must be a non-empty string.',
             );
           }
-          await this.host.loadExperiment(cmd.path);
+          await this.host.loadExperiment(cmd.path, Boolean(cmd.allowNonReversible));
           return { ok: true, op, state: this.host.getState() };
         }
         case 'play': {
@@ -556,20 +631,11 @@ export class AgentBridge {
               'Field "density" must be a finite number between 0 and 1.',
             );
           }
-          if (
-            cmd.seed !== undefined &&
-            typeof cmd.seed !== 'string' &&
-            typeof cmd.seed !== 'number'
-          ) {
-            throw new AgentProtocolError(
-              'E_INVALID_SEED',
-              'Field "seed" must be a string or number.',
-            );
-          }
+          const normalizedSeed = cmd.seed !== undefined ? normalizeNonEmptySeed(cmd.seed) : undefined;
           this.host.setField({
             size: cmd.size,
             preset: cmd.preset,
-            seed: cmd.seed !== undefined ? String(cmd.seed) : undefined,
+            seed: normalizedSeed,
             density: cmd.density,
           });
           return { ok: true, op, state: this.host.getState() };
@@ -653,20 +719,8 @@ export class AgentBridge {
               `Unsupported mode "${String(mode)}". Allowed: conservative, experimental.`,
             );
           }
-          if (
-            cmd.seed !== undefined &&
-            typeof cmd.seed !== 'string' &&
-            typeof cmd.seed !== 'number'
-          ) {
-            throw new AgentProtocolError(
-              'E_INVALID_SEED',
-              'Field "seed" must be a string or number.',
-            );
-          }
-          const generated = this.host.generateRule(
-            mode,
-            cmd.seed !== undefined ? String(cmd.seed) : undefined,
-          );
+          const normalizedSeed = cmd.seed !== undefined ? normalizeNonEmptySeed(cmd.seed) : undefined;
+          const generated = this.host.generateRule(mode, normalizedSeed);
           return { ok: true, op, data: { rule: generated }, state: this.host.getState() };
         }
         case 'inspectBlock': {
@@ -785,7 +839,10 @@ export class AgentBridge {
         }
       }
     } catch (err) {
-      const code = err instanceof AgentProtocolError ? err.code : 'E_EXECUTION_FAILED';
+      const code =
+        err instanceof AgentProtocolError || err instanceof ImportValidationError
+          ? err.code
+          : 'E_EXECUTION_FAILED';
       const error = err instanceof Error ? err.message : String(err);
       return {
         ok: false,

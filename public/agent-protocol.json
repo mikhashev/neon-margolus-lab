@@ -1,10 +1,47 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
+  "license": "MIT",
   "repository": "https://github.com/mikhashev/neon-margolus-lab",
   "liveUrl": "https://mikhashev.github.io/neon-margolus-lab/",
-  "argumentStyle": "Top-level fields on the command object (e.g. { \"op\": \"step\", \"count\": 3 }). An optional nested { \"op\": \"step\", \"args\": { \"count\": 3 } } wrapper is also accepted.",
+  "argumentStyle": "Top-level fields on the command object (e.g. { \"op\": \"step\", \"count\": 3 }). An optional nested { \"op\": \"step\", \"args\": { \"count\": 3 } } wrapper is also accepted. Supplying conflicting values for the same field in both top-level and args returns E_ARGS_CONFLICT.",
+  "errorCodes": [
+    "E_INVALID_COMMAND",
+    "E_INVALID_ARGS",
+    "E_ARGS_CONFLICT",
+    "E_MISSING_OP",
+    "E_UNKNOWN_OP",
+    "E_JSON_SYNTAX",
+    "E_UNSUPPORTED_FORMAT_VERSION",
+    "E_INVALID_SNAPSHOT",
+    "E_FETCH_FAILED",
+    "E_AGENT_DISABLED",
+    "E_INVALID_FORMAT",
+    "E_INVALID_JSON",
+    "E_INVALID_PATH",
+    "E_INVALID_COUNT",
+    "E_INVALID_DIRECTION",
+    "E_INVALID_SPEED",
+    "E_INVALID_SIZE",
+    "E_INVALID_PRESET",
+    "E_INVALID_DENSITY",
+    "E_INVALID_SEED",
+    "E_INVALID_CELLS",
+    "E_OUT_OF_BOUNDS",
+    "E_RULE_INVALID",
+    "E_RULE_NOT_REVERSIBLE",
+    "E_NOT_REVERSIBLE",
+    "E_INVALID_CODE",
+    "E_INVALID_MODE",
+    "E_INVALID_COORDS",
+    "E_INVALID_PHASE",
+    "E_INVALID_STEPS",
+    "E_INVALID_SAMPLE_EVERY",
+    "E_INVALID_CAMERA",
+    "E_INVALID_LOCALE",
+    "E_INVALID_TYPE"
+  ],
   "responseSchemas": {
     "executeSuccess": {
       "ok": true,
@@ -15,7 +52,7 @@
     "executeError": {
       "ok": false,
       "op": "string",
-      "code": "stable English error code (e.g. E_INVALID_PRESET, E_RULE_NOT_REVERSIBLE)",
+      "code": "stable English error code (see errorCodes)",
       "error": "English error description; state is never mutated on validation errors",
       "state": "AgentStateSnapshot"
     },
@@ -28,8 +65,27 @@
     "postMessageResponse": {
       "type": "NEON_AGENT_RES",
       "id": "echoed request id or null if omitted",
-      "payload": "same fields as execute or batch response"
+      "ok": "boolean",
+      "op": "optional string (present for single command)",
+      "code": "optional string (present on error)",
+      "data": "optional payload (present on single command)",
+      "error": "optional English string (present on error)",
+      "results": "optional AgentResponse[] (present for batch)",
+      "state": "AgentStateSnapshot"
     }
+  },
+  "observableDefinitions": {
+    "blockEncoding": "2x2 block [[a, b], [c, d]] encoded as code = a + 2*b + 4*c + 8*d (a=1, b=2, c=4, d=8).",
+    "shannonEntropyBits": "Binary Shannon entropy H_1(rho) = -rho*log2(rho) - (1-rho)*log2(1-rho) in [0, 1].",
+    "blockHistogram": "16-bin count of 2x2 blocks under the current engine.nextPhase partition using bits a=1, b=2, c=4, d=8.",
+    "blockEntropyBits": "Shannon entropy H_{2x2} over the 16-bin blockHistogram normalized by total blocks (width*height/4), in [0, 4].",
+    "activePerimeterEdges": "Count of orthogonal torus edges connecting differing cell states (0-1).",
+    "neighborPairCovariance": "P(1,1) - rho^2 over all 2*width*height torus edges.",
+    "neighborPairCorrelation": "Pearson correlation (P(1,1) - rho^2) / (rho*(1-rho)), returning 0 when rho=0 or rho=1.",
+    "meanAbsPopcountDelta": "(1/16) * sum_{i=0..15} |popcount(rule[i]) - popcount(i)|.",
+    "toroidalCenterOfMass": "Circular mean on each torus axis using angles 2*pi*x/width and 2*pi*y/height, with mean resultant concentrationR in [0, 1].",
+    "nextStepActivity": "Non-mutating 1-step forward lookahead count and fraction of cells that flip.",
+    "measureTrajectory.restore": "When restore=true (default), restores exact initial cells, nextPhase, and stepCount after sampling; when restore=false, leaves the field in the final stepped state."
   },
   "transports": {
     "jsApi": {
@@ -43,7 +99,7 @@
       ]
     },
     "postMessage": {
-      "originPolicy": "Accepts commands from any origin and replies to targetOrigin \"*\". If both command and commands are provided, commands takes precedence. Disable via ?agent=0.",
+      "originPolicy": "Accepts commands from any origin and replies with flat fields to targetOrigin \"*\". If both command and commands are provided, commands takes precedence. Disable via ?agent=0.",
       "request": {
         "type": "NEON_AGENT_CMD",
         "id": "optional string | number",
@@ -66,7 +122,8 @@
       "tabButton": "button[data-tab='agent']",
       "input": "#agent-cmd-input",
       "executeButton": "#btn-agent-exec",
-      "output": "#agent-cmd-output"
+      "output": "#agent-cmd-output",
+      "note": "Disabled with E_AGENT_DISABLED when ?agent=0 is set."
     },
     "urlParams": {
       "defaults": {
@@ -76,6 +133,7 @@
         "seed": "neon-2026",
         "density": 0.35,
         "rule": "base",
+        "allowNonReversible": false,
         "steps": 0,
         "camera": "flat",
         "grid": false,
@@ -84,7 +142,7 @@
         "speed": 24,
         "agent": true
       },
-      "precedence": "When experiment is present and valid, it overrides size, preset, seed, and density. Invalid/ignored URL parameters are recorded in state.urlWarnings.",
+      "precedence": "When experiment is present and valid, it overrides size, preset, seed, and density. Invalid, failed, overridden, or unknown URL parameters are recorded in state.urlWarnings.",
       "params": {
         "lang": "en | ru | zh (overrides localStorage for this visit without overwriting it)",
         "size": "64 | 128 | 256 | 512",
@@ -100,7 +158,7 @@
         "trails": "1 | true | 0 | false",
         "autoplay": "1 | true | 0 | false",
         "speed": "number in 1..240",
-        "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT & postMessage bridge)"
+        "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT, postMessage bridge, and DOM Agent console)"
       }
     }
   },
@@ -110,8 +168,8 @@
     { "op": "getCells", "format": "liveCoords (default, [[x,y],...]) | array | binary" },
     { "op": "exportSnapshot" },
     { "op": "exportConfig" },
-    { "op": "importJson", "json": "string | object" },
-    { "op": "loadExperiment", "path": "experiments/collision-base.json" },
+    { "op": "importJson", "json": "string | object", "allowNonReversible": "boolean (default false)" },
+    { "op": "loadExperiment", "path": "experiments/collision-base.json", "allowNonReversible": "boolean (default false)" },
     { "op": "play" },
     { "op": "pause" },
     { "op": "step", "count": "integer 1..10000 (default 1)", "direction": "1 (default) | -1" },
@@ -122,7 +180,7 @@
       "op": "setField",
       "size": "64 | 128 | 256 | 512",
       "preset": "single | colliding | cluster | random | empty",
-      "seed": "string | number",
+      "seed": "non-empty string | finite number",
       "density": "number 0..1"
     },
     { "op": "setCells", "cells": [{ "x": 10, "y": 10, "value": 1 }] },
@@ -141,7 +199,7 @@
     {
       "op": "generateRule",
       "mode": "conservative (default) | experimental",
-      "seed": "string | number"
+      "seed": "non-empty string | finite number"
     },
     { "op": "inspectBlock", "x": "integer in 0..width-1", "y": "integer in 0..height-1", "phase": "0 | 1 (optional)" },
     {
@@ -151,17 +209,17 @@
     },
     {
       "op": "analyzeRule",
-      "rule": "optional number[16] (defaults to active rule); returns cycle decomposition, permutation order, parity, fixedPoints, meanHammingDistance"
+      "rule": "optional number[16] (defaults to active rule); returns cycle decomposition, permutation order, parity, fixedPoints, meanHammingDistance, meanAbsPopcountDelta"
     },
     {
       "op": "measureObservables",
-      "note": "Non-mutating readout of Shannon entropy, 2x2 block histogram & block entropy, active perimeter edges, pair correlation, toroidal center of mass, and 1-step activity."
+      "note": "Non-mutating readout of shannonEntropyBits, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, neighborPairCovariance, neighborPairCorrelation, toroidalCenterOfMass, and nextStepActivity."
     },
     {
       "op": "measureTrajectory",
       "steps": "integer 1..2000 (default 50)",
       "sampleEvery": "integer 1..steps (default 1)",
-      "restore": "boolean (default true; restores initial state after sweep)"
+      "restore": "boolean (default true; restores initial state when true, leaves stepped state when false)"
     },
     {
       "op": "setView",

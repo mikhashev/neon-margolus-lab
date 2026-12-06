@@ -76,7 +76,7 @@ export function analyzeRule(rule: readonly number[]): RuleAlgebraAnalysis {
       imageSize: outputSet.size,
       meanHammingDistance: round6(hammingSum / 16),
       maxAbsPopcountDelta,
-      meanPopcountDelta: round6(absPopDeltaSum / 16),
+      meanAbsPopcountDelta: round6(absPopDeltaSum / 16),
       validation,
     };
   }
@@ -114,7 +114,7 @@ export function analyzeRule(rule: readonly number[]): RuleAlgebraAnalysis {
     imageSize: 16,
     meanHammingDistance: round6(hammingSum / 16),
     maxAbsPopcountDelta,
-    meanPopcountDelta: round6(absPopDeltaSum / 16),
+    meanAbsPopcountDelta: round6(absPopDeltaSum / 16),
     validation,
   };
 }
@@ -202,7 +202,11 @@ export function measureFieldObservables(engine: MargolusEngine): FieldObservable
   const { activePerimeterEdges, adjacentLivePairs } = computeEdgeStats(cells, width, height);
 
   const totalEdges = 2 * totalCells;
-  const neighborPairCorrelation = round6(adjacentLivePairs / totalEdges - density * density);
+  const rawCovariance = adjacentLivePairs / totalEdges - density * density;
+  const neighborPairCovariance = round6(rawCovariance);
+  const variance = density * (1 - density);
+  const neighborPairCorrelation =
+    variance > 0 ? round6(rawCovariance / variance) : 0;
   const perimeterPerLiveCell = liveCells > 0 ? round6(activePerimeterEdges / liveCells) : 0;
 
   // Toroidal circular center of mass
@@ -272,6 +276,7 @@ export function measureFieldObservables(engine: MargolusEngine): FieldObservable
     blockEntropyBits,
     activePerimeterEdges,
     perimeterPerLiveCell,
+    neighborPairCovariance,
     neighborPairCorrelation,
     toroidalCenterOfMass,
     nextStepActivity: {

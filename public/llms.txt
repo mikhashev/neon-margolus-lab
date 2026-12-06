@@ -2,13 +2,18 @@
 
 > Browser lab for a reversible 2×2 Margolus block cellular automaton on a torus, with a structured JSON Agent Control Protocol, scientific observables, and reproducible snapshots.
 
+- Protocol: `neon-margolus-agent-v1` · Version: `1.2.0` · Updated: `2026-12-06` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
 - Live URL: [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
-- Machine-readable protocol manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
+- Machine-readable manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
 - Source repository: [github.com/mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab)
 - Contributing & Agent Rules: [CONTRIBUTING.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CONTRIBUTING.md) · [AGENTS.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/AGENTS.md)
 
+## Changelog (Summary)
+- `1.2.0`: Added MIT `LICENSE`; strict `E_ARGS_CONFLICT` when top-level fields conflict with `args`; distinct error codes (`E_JSON_SYNTAX`, `E_UNSUPPORTED_FORMAT_VERSION`, `E_INVALID_SNAPSHOT`, `E_FETCH_FAILED`, `E_AGENT_DISABLED`); `allowNonReversible` on `importJson`/`loadExperiment`; non-empty `seed` validation; `meanAbsPopcountDelta` + split `neighborPairCovariance` / normalized `neighborPairCorrelation`; unknown URL params added to `urlWarnings`; `?agent=0` also disables the DOM console.
+- `1.1.0`: Strict input validation with English error codes, `args` wrapper, `analyzeRule` / `measureObservables` / `measureTrajectory`, `urlWarnings`, `?agent=0`, and Issue/PR contribution rules.
+
 ## 1. JavaScript API (`window.NEON_AGENT`)
-`window.NEON_AGENT` (protocol `neon-margolus-agent-v1`, version `1.1.0`) is mounted on page load (unless `?agent=0` is set):
+`window.NEON_AGENT` is mounted on page load (unless `?agent=0` is set):
 - `window.NEON_AGENT.help()` -> returns full schema and supported operations
 - `window.NEON_AGENT.describe()` -> returns `{ schema, state }`
 - `window.NEON_AGENT.getState()` -> returns full telemetry, rule flags, and `urlWarnings`
@@ -20,30 +25,61 @@ Result shape & validation:
 - `execute` -> `{ ok, op, data?, code?, error?, state }`
 - `batch` -> `{ ok, results: [...], state }`
 - **Important:** `ok: true` means "the command ran", NOT "the test passed". For `testReversibility`, always read `data.passed`. On a non-reversible rule, `testReversibility` returns `ok: true` with `data.passed: false` and `mismatchedCells: null`.
-- Validation errors always return `ok: false`, a stable English `code` (e.g. `E_INVALID_PRESET`, `E_RULE_NOT_REVERSIBLE`), an English `error` message, and never mutate simulation state.
-- Arguments are top-level fields on the command object; an optional `{ op, args: { ... } }` wrapper is also accepted.
-- Full list of 26 operations and limits (`step.count: 1..10000`, `testReversibility.steps: 1..20000`, `measureTrajectory.steps: 1..2000`, `setSpeed: 1..240`, `density: 0..1`): see [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json).
+- Validation errors always return `ok: false`, a stable English `code` (e.g. `E_INVALID_PRESET`, `E_ARGS_CONFLICT`, `E_RULE_NOT_REVERSIBLE`, `E_JSON_SYNTAX`, `E_UNSUPPORTED_FORMAT_VERSION`, `E_INVALID_SNAPSHOT`, `E_FETCH_FAILED`), an English `error` message, and never mutate simulation state.
+- Arguments are top-level fields on the command object; an optional `{ op, args: { ... } }` wrapper is accepted, and conflicting values between top-level and `args` return `E_ARGS_CONFLICT`.
 
-Notable semantics:
-- `setRule`: rejects non-permutations by default (`E_RULE_NOT_REVERSIBLE`); pass `allowNonReversible: true` to test broken/non-bijective rules intentionally.
-- `swapRuleOutput`: `{ input, output }` sets `rule[input] = output` and moves the old `rule[input]` to whichever input previously mapped to `output` (preserving bijection).
-- `setLanguage`: defaults `persist` to `false` for API calls so agent runs do not overwrite user `localStorage`.
+All 26 supported operations:
+| Operation | Arguments & Notes |
+| --- | --- |
+| `help` | Returns protocol schema and state |
+| `getState` | Returns `AgentStateSnapshot` including `urlWarnings` |
+| `getCells` | `{ format?: "liveCoords" \| "array" \| "binary" }` (default `"liveCoords"`: `[[x,y],...]`) |
+| `exportSnapshot` | Returns `formatVersion: 1` snapshot JSON |
+| `exportConfig` | Returns rule config JSON |
+| `importJson` | `{ json: string \| object, allowNonReversible?: boolean }` |
+| `loadExperiment` | `{ path: string, allowNonReversible?: boolean }` (e.g. `"experiments/collision-base.json"`) |
+| `play` / `pause` | Starts or pauses continuous simulation loop |
+| `step` | `{ count?: 1..10000 (default 1), direction?: 1 \| -1 }` |
+| `setDirection` | `{ direction: 1 \| -1 }` |
+| `setSpeed` | `{ stepsPerSec: 1..240 }` |
+| `reset` | Resets field to current preset, seed, and density |
+| `setField` | `{ size?: 64\|128\|256\|512, preset?: "single"\|"colliding"\|"cluster"\|"random"\|"empty", seed?: non-empty string\|number, density?: 0..1 }` |
+| `setCells` | `{ cells: [{ x, y, value: 0\|1 }] }` (atomic: rejects all if any cell is out of bounds) |
+| `clear` | Sets all cells to `0` |
+| `setRule` | `{ rule: number[16], allowNonReversible?: boolean }` |
+| `swapRuleOutput` | `{ input: 0..15, output: 0..15 }` (assigns `rule[input]=output` and swaps old `rule[input]` to preserve bijection) |
+| `generateRule` | `{ mode?: "conservative" \| "experimental", seed?: non-empty string\|number }` |
+| `inspectBlock` | `{ x, y, phase?: 0\|1 }` |
+| `testReversibility` | `{ steps?: 1..20000 (default 1000) }` (read `data.passed`) |
+| `analyzeRule` | `{ rule?: number[16] }` (cycle decomposition, order, parity, `meanAbsPopcountDelta`, etc.) |
+| `measureObservables` | `{}` (non-mutating macroscopic state readout; see §2) |
+| `measureTrajectory` | `{ steps?: 1..2000 (default 50), sampleEvery?: 1..steps (default 1), restore?: boolean (default true) }` |
+| `setView` | `{ camera?: "flat"\|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }` |
+| `setLanguage` | `{ locale: "en"\|"ru"\|"zh", persist?: boolean (default false) }` |
 
 ## 2. Scientific Observables & Rule Algebra
-Use these built-in non-mutating commands for rigorous experiments:
-- `analyzeRule`: `{ rule?: number[16] }` -> cycle decomposition, permutation `order`, `parity`, `fixedPoints`, `meanHammingDistance`, popcount delta stats.
-- `measureObservables`: `{}` -> Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active perimeter edges, nearest-neighbor pair correlation, toroidal circular center of mass, and 1-step forward lookahead activity.
-- `measureTrajectory`: `{ steps: 1..2000, sampleEvery?: 1..steps, restore?: true }` -> records macroscopic observables over time and detects exact `(cells, nextPhase)` recurrence (`firstRecurrenceStep`).
+Block encoding: a 2×2 block `[[a, b], [c, d]]` maps to `code = a + 2*b + 4*c + 8*d` (`a=1, b=2, c=4, d=8`).
+- `analyzeRule`: cycle decomposition, permutation `order`, `parity`, `fixedPoints`, `meanHammingDistance`, and `meanAbsPopcountDelta` = `(1/16) * sum |popcount(rule[i]) - popcount(i)|`.
+- `measureObservables`:
+  - `shannonEntropyBits`: binary Shannon entropy `H_1(rho)` in `[0, 1]`.
+  - `blockHistogram` & `blockEntropyBits`: 16-bin histogram of 2×2 blocks evaluated on the active `nextPhase` partition (`bits a=1,b=2,c=4,d=8`), and Shannon entropy `H_{2x2}` in `[0, 4]`.
+  - `activePerimeterEdges`: count of orthogonal torus edges between `0` and `1` cells.
+  - `neighborPairCovariance`: `P(1,1) - rho^2` over all `2*width*height` torus edges.
+  - `neighborPairCorrelation`: Pearson correlation `(P(1,1) - rho^2) / (rho*(1-rho))` (`0` when `rho` is `0` or `1`).
+  - `toroidalCenterOfMass`: circular mean `(x, y)` on the torus and resultant `concentrationR`.
+  - `nextStepActivity`: non-mutating 1-step forward lookahead count and fraction of changed cells.
+- `measureTrajectory`: samples observables over `steps` iterations and tracks exact `(cells, nextPhase)` recurrence (`firstRecurrenceStep`). When `restore: true` (default), restores the exact initial state afterward; when `restore: false`, leaves the field in the final stepped state.
 
 ## 3. DOM-Only Agent Console (No JS Eval Needed)
 1. Click `button[data-tab="agent"]` (Agent API tab).
 2. Enter a JSON command or array into `#agent-cmd-input`.
 3. Click `#btn-agent-exec`.
 4. Read the JSON response from `#agent-cmd-output`.
+(Note: `?agent=0` disables the DOM console alongside `window.NEON_AGENT` and `postMessage`.)
 
 ## 4. Cross-Window / Iframe `postMessage`
 Send `{ type: "NEON_AGENT_CMD", id: "1", command: { op: "getState" } }` (or `commands: [...]`; if both are present, `commands` takes precedence).
-The app replies to `"*"` (origin unrestricted) with `{ type: "NEON_AGENT_RES", id: "1", ...response }` (`id` is `null` if omitted).
+The app replies to `"*"` (origin unrestricted) with flat fields `{ type: "NEON_AGENT_RES", id: "1", ok, op?, code?, data?, error?, results?, state }` (`id` is `null` if omitted).
 
 ## 5. URL Parameters (Zero-Code Reproduction)
 Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
@@ -69,17 +105,17 @@ Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
 Notes:
 - `experiment` overrides `size`, `preset`, `seed`, and `density`.
 - Non-bijective `rule` in URL is ignored unless `allowNonReversible=1` is also set.
-- Any invalid, failed, or overridden URL parameter is recorded in `state.urlWarnings`.
+- Any invalid, failed, overridden, or unknown URL parameter is recorded in `state.urlWarnings`.
 
 ## 6. Contributing Bugs, Findings & Hypotheses (For AI Agents)
 External agents that discover bugs, reversibility anomalies, protocol edge cases, or interesting Margolus rules / hypotheses are encouraged to open a GitHub Issue or Pull Request directly on [mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab):
 
 1. **Report a Bug:**
-   - Use template: [Bug Report Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=bug_report.yml) (or `gh issue create --repo mikhashev/neon-margolus-lab ...`).
+   - Use template: [Bug Report Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=bug_report.yml).
    - Include: exact `NEON_AGENT` command sequence or URL query string, `exportSnapshot()` or `getState()` output, expected vs actual behavior, and error `code`.
 2. **Submit a Scientific Hypothesis or New Experiment:**
    - Use template: [Hypothesis / Experiment Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=hypothesis_experiment.yml).
-   - Include: falsifiable claim, exact 16-entry `rule` table, `analyzeRule()` invariants (cycle lengths, order, parity), `measureObservables()` / `measureTrajectory()` data, and a `formatVersion: 1` snapshot or reproduction URL.
+   - Include: falsifiable claim, exact 16-entry `rule` table, `analyzeRule()` invariants, `measureObservables()` / `measureTrajectory()` data, and a `formatVersion: 1` snapshot (`importJson` supports `allowNonReversible: true` for non-bijective rules) or reproduction URL.
 3. **Open a Pull Request:**
    - Read [AGENTS.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/AGENTS.md) and [CONTRIBUTING.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CONTRIBUTING.md) first.
    - Keep `src/core/` pure (zero DOM/Three.js imports), keep all repo docs/code/comments in English, keep EN/RU/ZH UI dictionary parity in `src/i18n/translations.ts`, add Vitest coverage in `tests/`, and ensure `npm test && npm run build` passes before opening the PR.

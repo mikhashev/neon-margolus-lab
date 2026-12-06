@@ -12,6 +12,16 @@ import type {
 
 const VALID_PRESETS = new Set<PresetId>(['single', 'colliding', 'cluster', 'random', 'empty']);
 
+export class ImportValidationError extends Error {
+  public readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+    this.name = 'ImportValidationError';
+  }
+}
+
 function msg(
   locale: Locale,
   en: string,
@@ -63,9 +73,14 @@ export interface ParsedImport {
   ruleValidation: RuleValidationResult;
 }
 
+export interface ParseImportOptions {
+  allowNonReversible?: boolean;
+}
+
 function assertPlainObject(val: unknown, label: string, locale: Locale): Record<string, unknown> {
   if (typeof val !== 'object' || val === null || Array.isArray(val)) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         `${label} must be a JSON object.`,
@@ -79,7 +94,8 @@ function assertPlainObject(val: unknown, label: string, locale: Locale): Record<
 
 function assertEvenDimension(val: unknown, name: string, locale: Locale): number {
   if (typeof val !== 'number' || !Number.isInteger(val) || val < 2 || val > 2048 || val % 2 !== 0) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         `Field "${name}" must be an even integer from 2 to 2048 (got: ${String(val)}).`,
@@ -91,13 +107,18 @@ function assertEvenDimension(val: unknown, name: string, locale: Locale): number
   return val;
 }
 
-export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): ParsedImport {
+export function parseAndValidateImport(
+  rawJson: string,
+  locale: Locale = 'en',
+  options?: ParseImportOptions,
+): ParsedImport {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(
+    throw new ImportValidationError(
+      'E_JSON_SYNTAX',
       msg(
         locale,
         `JSON syntax error: ${detail}`,
@@ -114,7 +135,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
   );
 
   if (obj.formatVersion !== 1) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_UNSUPPORTED_FORMAT_VERSION',
       msg(
         locale,
         `Unsupported formatVersion: expected 1, got ${String(obj.formatVersion)}.`,
@@ -128,7 +150,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
   const height = assertEvenDimension(obj.height, 'height', locale);
 
   if (obj.states !== 2) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         `Field "states" must equal 2 (got: ${String(obj.states)}).`,
@@ -144,7 +167,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
     obj.block[0] !== 2 ||
     obj.block[1] !== 2
   ) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         'Field "block" must equal [2, 2].',
@@ -155,7 +179,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
   }
 
   if (obj.boundary !== 'wrap') {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         `Field "boundary" must be "wrap" (got: ${String(obj.boundary)}).`,
@@ -175,7 +200,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
     obj.offsets[1][0] !== 1 ||
     obj.offsets[1][1] !== 1
   ) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         'Field "offsets" must equal [[0, 0], [1, 1]].',
@@ -186,18 +212,29 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
   }
 
   const ruleValidation = validateRule(obj.rule);
-  if (!ruleValidation.validStructure || !ruleValidation.isReversible) {
-    if (locale === 'en') {
-      throw new Error(
+  if (!ruleValidation.validStructure) {
+    throw new ImportValidationError(
+      'E_RULE_INVALID',
+      msg(
+        locale,
+        ruleValidation.errors[0] ?? 'Field "rule" must be an array of 16 integers 0..15.',
+        'Поле "rule" должно быть массивом из 16 целых чисел от 0 до 15.',
+        '字段 "rule" 必须是 16 个 0..15 整数的数组。',
+      ),
+    );
+  }
+
+  const allowNonReversible = Boolean(options?.allowNonReversible);
+  if (!ruleValidation.isReversible && !allowNonReversible) {
+    throw new ImportValidationError(
+      'E_RULE_NOT_REVERSIBLE',
+      msg(
+        locale,
         `Invalid rule table: must be a permutation of integers 0..15 (duplicates: [${ruleValidation.duplicateOutputs.join(', ')}], missing: [${ruleValidation.missingOutputs.join(', ')}]).`,
-      );
-    }
-    if (locale === 'zh') {
-      throw new Error(
+        `Таблица правил не является перестановкой 0..15: дублируются [${ruleValidation.duplicateOutputs.join(', ')}], отсутствуют [${ruleValidation.missingOutputs.join(', ')}].`,
         `规则表无效：必须是 0..15 整数的双射置换（重复: [${ruleValidation.duplicateOutputs.join(', ')}]，缺失: [${ruleValidation.missingOutputs.join(', ')}]）。`,
-      );
-    }
-    throw new Error(ruleValidation.errors.join(' '));
+      ),
+    );
   }
 
   const config: MargolusConfig = {
@@ -227,7 +264,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
 
   if (Array.isArray(obj.cells)) {
     if (obj.cells.length !== expectedLen) {
-      throw new Error(
+      throw new ImportValidationError(
+        'E_INVALID_SNAPSHOT',
         msg(
           locale,
           `cells array length (${obj.cells.length}) does not match width×height (${expectedLen}).`,
@@ -240,7 +278,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
     for (let i = 0; i < expectedLen; i += 1) {
       const v = obj.cells[i];
       if (v !== 0 && v !== 1) {
-        throw new Error(
+        throw new ImportValidationError(
+          'E_INVALID_SNAPSHOT',
           msg(
             locale,
             `Invalid cell value cells[${i}]=${String(v)}: only 0 or 1 allowed.`,
@@ -253,7 +292,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
     }
   } else if (typeof obj.cells === 'string') {
     if (obj.cells.length !== expectedLen) {
-      throw new Error(
+      throw new ImportValidationError(
+        'E_INVALID_SNAPSHOT',
         msg(
           locale,
           `cells string length (${obj.cells.length}) does not match width×height (${expectedLen}).`,
@@ -266,7 +306,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
     for (let i = 0; i < expectedLen; i += 1) {
       const ch = obj.cells[i];
       if (ch !== '0' && ch !== '1') {
-        throw new Error(
+        throw new ImportValidationError(
+          'E_INVALID_SNAPSHOT',
           msg(
             locale,
             `Invalid character in cells[${i}]='${ch}': expected '0' or '1'.`,
@@ -278,7 +319,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
       normalizedCells[i] = ch === '1' ? 1 : 0;
     }
   } else {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         'Field "cells" must be an array of 0/1 or a binary string of "0"/"1".',
@@ -289,7 +331,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
   }
 
   if (obj.nextPhase !== 0 && obj.nextPhase !== 1) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         `Field "nextPhase" must be 0 or 1 (got: ${String(obj.nextPhase)}).`,
@@ -300,7 +343,8 @@ export function parseAndValidateImport(rawJson: string, locale: Locale = 'en'): 
   }
 
   if (typeof obj.stepCount !== 'number' || !Number.isInteger(obj.stepCount)) {
-    throw new Error(
+    throw new ImportValidationError(
+      'E_INVALID_SNAPSHOT',
       msg(
         locale,
         `Field "stepCount" must be an integer (got: ${String(obj.stepCount)}).`,

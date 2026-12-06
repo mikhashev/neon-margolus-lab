@@ -103,7 +103,7 @@ export interface RuleAlgebraAnalysis {
   imageSize: number;
   meanHammingDistance: number;
   maxAbsPopcountDelta: number;
-  meanPopcountDelta: number;
+  meanAbsPopcountDelta: number;
   validation: RuleValidationResult;
 }
 
@@ -120,6 +120,7 @@ export interface FieldObservables {
   blockEntropyBits: number;
   activePerimeterEdges: number;
   perimeterPerLiveCell: number;
+  neighborPairCovariance: number;
   neighborPairCorrelation: number;
   toroidalCenterOfMass: {
     x: number | null;

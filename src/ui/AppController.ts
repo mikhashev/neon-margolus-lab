@@ -63,6 +63,7 @@ export class AppController {
   private lastPaintCell: { x: number; y: number } | null = null;
   private baselineNumber = 0;
   private urlWarnings: string[] = [];
+  private agentDisabled = false;
 
   private params: SnapshotParams = {
     seed: 'neon-2026',
@@ -181,10 +182,13 @@ export class AppController {
 
     const { config: bootCfg, warnings } = parseUrlBootstrapConfig(window.location.search);
     this.urlWarnings = warnings;
+    this.agentDisabled = Boolean(bootCfg.agentDisabled);
 
     this.agentBridge = new AgentBridge(this.createAgentHost());
-    if (!bootCfg.agentDisabled) {
+    if (!this.agentDisabled) {
       this.agentBridge.installBrowserGlobals();
+    } else {
+      this.disableAgentDomConsole();
     }
 
     this.bindEvents();
@@ -221,8 +225,10 @@ export class AppController {
       },
       exportSnapshot: () => exportSnapshot(this.engine, this.params),
       exportConfig: () => exportConfig(this.engine),
-      importJson: (rawJson) => this.importFromRawJsonOrThrow(rawJson, 'en'),
-      loadExperiment: (path) => this.loadBundledExperimentOrThrow(path, 'en', false),
+      importJson: (rawJson, allowNonReversible) =>
+        this.importFromRawJsonOrThrow(rawJson, 'en', allowNonReversible),
+      loadExperiment: (path, allowNonReversible) =>
+        this.loadBundledExperimentOrThrow(path, 'en', false, allowNonReversible),
       play: () => this.setRunning(true),
       pause: () => this.setRunning(false),
       step: (count, direction) => {
@@ -397,7 +403,12 @@ export class AppController {
   ): Promise<void> {
     if (cfg.experiment) {
       try {
-        await this.loadBundledExperimentOrThrow(cfg.experiment, 'en', false);
+        await this.loadBundledExperimentOrThrow(
+          cfg.experiment,
+          'en',
+          false,
+          Boolean(cfg.allowNonReversible),
+        );
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
         this.urlWarnings.push(`Failed to load URL experiment "${cfg.experiment}": ${detail}`);
@@ -648,7 +659,28 @@ export class AppController {
     });
   }
 
+  private disableAgentDomConsole(): void {
+    this.agentCmdInput.disabled = true;
+    this.btnAgentExec.disabled = true;
+    this.btnAgentEx1.disabled = true;
+    this.btnAgentEx2.disabled = true;
+    this.btnAgentEx3.disabled = true;
+    this.agentCmdOutput.textContent = JSON.stringify(
+      {
+        ok: false,
+        code: 'E_AGENT_DISABLED',
+        error: 'Agent control protocol is disabled via ?agent=0.',
+      },
+      null,
+      2,
+    );
+  }
+
   private async handleAgentConsoleExec(): Promise<void> {
+    if (this.agentDisabled) {
+      this.disableAgentDomConsole();
+      return;
+    }
     try {
       const parsed: unknown = JSON.parse(this.agentCmdInput.value);
       const res = Array.isArray(parsed)
@@ -1009,8 +1041,12 @@ export class AppController {
     this.showToast(isSnapshot ? i18n.t('toast.exportedSnap') : i18n.t('toast.exportedCfg'));
   }
 
-  private importFromRawJsonOrThrow(raw: string, validationLocale: Locale): void {
-    const parsed = parseAndValidateImport(raw, validationLocale);
+  private importFromRawJsonOrThrow(
+    raw: string,
+    validationLocale: Locale,
+    allowNonReversible = false,
+  ): void {
+    const parsed = parseAndValidateImport(raw, validationLocale, { allowNonReversible });
     this.setRunning(false);
 
     const { config, snapshot } = parsed;
@@ -1064,7 +1100,11 @@ export class AppController {
     this.importErrorEl.textContent = '';
 
     try {
-      this.importFromRawJsonOrThrow(raw, i18n.getLocale());
+      this.importFromRawJsonOrThrow(
+        raw,
+        i18n.getLocale(),
+        this.ruleEditor.getMode() === 'experimental',
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.importErrorEl.textContent = msg;
@@ -1076,14 +1116,24 @@ export class AppController {
     relativePath: string,
     validationLocale: Locale,
     populateImportBox: boolean,
+    allowNonReversible = false,
   ): Promise<void> {
     const cleanPath = relativePath.replace(/^\.?\//, '');
-    const resp = await fetch(`./${cleanPath}`);
+    let resp: Response;
+    try {
+      resp = await fetch(`./${cleanPath}`);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new AgentProtocolError('E_FETCH_FAILED', `Failed to fetch "${cleanPath}": ${detail}`);
+    }
     if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
+      throw new AgentProtocolError(
+        'E_FETCH_FAILED',
+        `Failed to fetch "${cleanPath}": HTTP ${resp.status}`,
+      );
     }
     const text = await resp.text();
-    this.importFromRawJsonOrThrow(text, validationLocale);
+    this.importFromRawJsonOrThrow(text, validationLocale, allowNonReversible);
     if (populateImportBox) {
       this.textareaImport.value = text;
     }
@@ -1093,7 +1143,7 @@ export class AppController {
     this.importErrorEl.classList.add('hidden');
     this.importErrorEl.textContent = '';
     try {
-      await this.loadBundledExperimentOrThrow(relativePath, i18n.getLocale(), true);
+      await this.loadBundledExperimentOrThrow(relativePath, i18n.getLocale(), true, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.importErrorEl.textContent = i18n.t('err.loadExp', { path: relativePath, msg });

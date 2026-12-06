@@ -2,7 +2,7 @@
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.1.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.2.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
 
 > Inspired by Zuse's digital physics and Fredkin's reversible computing models. This is a toy research laboratory: it does not claim real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -15,8 +15,8 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
   - Strict block encoding `code = a + 2*b + 4*c + 8*d`, alternating partitions `offsets = [[0, 0], [1, 1]]` (`nextPhase ∈ {0, 1}`).
   - Time-reversible forward & backward stepping without frame history (`inverse[rule[i]] = i`), including non-self-inverse rules (e.g. 90° clockwise rotation) and stepping backward into negative step counts.
 - **Scientific Observables & Rule Algebra (`src/core/observables.ts`):**
-  - `analyzeRule`: cycle decomposition, permutation order, parity, fixed points, mean Hamming distance, and popcount-delta stats.
-  - `measureFieldObservables`: Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active torus perimeter edges, nearest-neighbor pair correlation, toroidal circular center of mass, and non-mutating 1-step forward activity.
+  - `analyzeRule`: cycle decomposition, permutation order, parity, fixed points, mean Hamming distance, and `meanAbsPopcountDelta`.
+  - `measureFieldObservables`: Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active torus perimeter edges, `neighborPairCovariance` ($P(1,1)-\rho^2$) and normalized `neighborPairCorrelation` ($\frac{P(1,1)-\rho^2}{\rho(1-\rho)}$), toroidal circular center of mass, and non-mutating 1-step forward activity.
   - `measureTrajectory`: multi-step observable tracking with exact `(cells, nextPhase)` recurrence detection and automatic state restoration.
 - **Interactive Rule Editor & Validation:**
   - Separate live indicators for **Reversibility** (bijection `0..15`) and **Particle Conservation** (`popcount(in) == popcount(out)`).
@@ -32,7 +32,7 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.1.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.2.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
@@ -105,7 +105,8 @@ Measured in headless/webview Chromium on Windows (`vite preview`, viewport `1154
 
 ---
 
-## Credits
+## License & Credits
 
+- **License:** [MIT](./LICENSE)
 - **Experiment idea:** Mike Shevchenko ([`mikhashev`](https://github.com/mikhashev))
 - **Assisted by agent:** `@meatfucker_bot` from public Telegram chat [`@fuckup_chat`](https://t.me/fuckup_chat) (chat & agent owner [`@superalesha`](https://t.me/superalesha))
