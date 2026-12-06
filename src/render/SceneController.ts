@@ -30,6 +30,7 @@ export class SceneController {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x05080f, 1);
+    this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -89,6 +90,10 @@ export class SceneController {
         MIDDLE: THREE.MOUSE.DOLLY,
         RIGHT: THREE.MOUSE.PAN,
       };
+      this.controls.touches = {
+        ONE: THREE.TOUCH.PAN,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      };
       this.controls.minPolarAngle = 0;
       this.controls.maxPolarAngle = 0.02;
     } else {
@@ -98,6 +103,10 @@ export class SceneController {
         MIDDLE: THREE.MOUSE.DOLLY,
         RIGHT: THREE.MOUSE.PAN,
       };
+      this.controls.touches = {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      };
       this.controls.minPolarAngle = 0.08;
       this.controls.maxPolarAngle = Math.PI * 0.45;
     }
@@ -106,10 +115,12 @@ export class SceneController {
 
   public resetView(): void {
     this.controls.target.set(0, 0, 0);
+    const aspect = Math.max(0.55, this.camera.aspect || 1);
+    const fit = aspect < 1 ? Math.min(1.55, 1 / aspect) : 1;
     if (this.cameraMode === 'flat') {
-      this.camera.position.set(0, 148, 0.001);
+      this.camera.position.set(0, 148 * fit, 0.001);
     } else {
-      this.camera.position.set(0, 96, 108);
+      this.camera.position.set(0, 96 * fit, 108 * fit);
     }
     this.camera.lookAt(0, 0, 0);
     this.controls.update();

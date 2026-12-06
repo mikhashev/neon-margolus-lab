@@ -48,11 +48,15 @@
     "E_INVALID_SUBMISSION",
     "E_RELAY_NOT_CONFIGURED",
     "E_INVALID_URL",
-    "E_RELAY_FAILED"
+    "E_RELAY_FAILED",
+    "E_COMPUTE_LIMIT",
+    "E_ALREADY_EXISTS",
+    "E_RATE_LIMITED"
   ],
   "errorCodeNotes": {
     "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
-    "E_NOT_REVERSIBLE": "Returned when attempting backward stepping, reverse direction, or reverse playback while the active rule is non-reversible."
+    "E_NOT_REVERSIBLE": "Returned when attempting backward stepping, reverse direction, or reverse playback while the active rule is non-reversible.",
+    "E_COMPUTE_LIMIT": "Returned (HTTP 422) by the HTTP relay when width * height * (presetSteps + 2 * reversibilityCheckSteps) > 25,000,000 cell-steps (e.g. for 256x256, keep reversibilityCheckSteps <= 100 on the edge relay or submit heavier runs directly via GitHub Issue)."
   },
   "responseSchemas": {
     "executeSuccess": {
@@ -282,7 +286,7 @@
       "hypothesis": "optional string 1..2000",
       "reversibilityCheckSteps": "integer 1..2000 (default 100)",
       "relayUrl": "optional https:// (or localhost) base URL overriding relay-config.json",
-      "note": "Packages current state and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens."
+      "note": "Packages current state and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Edge replay enforces width*height*(presetSteps + 2*reversibilityCheckSteps) <= 25,000,000 cell-steps (E_COMPUTE_LIMIT; use reversibilityCheckSteps <= 100 on 256x256)."
     },
     {
       "op": "listCommunityExperiments",

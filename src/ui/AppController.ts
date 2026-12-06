@@ -106,6 +106,16 @@ export class AppController {
   private btnStepFwd = byId<HTMLButtonElement>('btn-step-fwd');
   private btnDirBack = byId<HTMLButtonElement>('btn-dir-back');
   private btnDirFwd = byId<HTMLButtonElement>('btn-dir-fwd');
+
+  private workspaceEl = byId<HTMLElement>('workspace');
+  private mobPlayPause = byId<HTMLButtonElement>('mob-play-pause');
+  private mobStepBack = byId<HTMLButtonElement>('mob-step-back');
+  private mobStepFwd = byId<HTMLButtonElement>('mob-step-fwd');
+  private mobDirToggle = byId<HTMLButtonElement>('mob-dir-toggle');
+  private mobReset = byId<HTMLButtonElement>('mob-reset');
+  private mobileTabButtons = document.querySelectorAll<HTMLButtonElement>(
+    '.mobile-pane-tabs .tab-btn[data-mobile-tab]',
+  );
   private inputSpeed = byId<HTMLInputElement>('input-speed');
   private labelSpeed = byId<HTMLElement>('label-speed');
   private throttleHint = byId<HTMLElement>('throttle-hint');
@@ -557,6 +567,15 @@ export class AppController {
     this.btnDirFwd.addEventListener('click', () => this.setDirection(1));
     this.btnDirBack.addEventListener('click', () => this.setDirection(-1));
 
+    // Mobile quickbar controls
+    this.mobPlayPause.addEventListener('click', () => this.toggleRunning());
+    this.mobReset.addEventListener('click', () => this.resetToCurrentPreset());
+    this.mobStepFwd.addEventListener('click', () => this.singleStep(1));
+    this.mobStepBack.addEventListener('click', () => this.singleStep(-1));
+    this.mobDirToggle.addEventListener('click', () =>
+      this.setDirection(this.loop.getDirection() === 1 ? -1 : 1),
+    );
+
     this.inputSpeed.addEventListener('input', () => {
       this.setTargetSpeed(Number(this.inputSpeed.value));
     });
@@ -625,13 +644,27 @@ export class AppController {
     });
 
     // Right panel tabs
-    document.querySelectorAll<HTMLButtonElement>('.tab-btn[data-tab]').forEach((btn) => {
+    document
+      .querySelectorAll<HTMLButtonElement>('.panel-right > .tabs .tab-btn[data-tab]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tabId = btn.dataset.tab;
+          if (tabId) {
+            this.activateRightTab(tabId);
+            this.activateMobileTab(tabId);
+          }
+        });
+      });
+
+    // Mobile pane tabs
+    this.mobileTabButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const tabId = btn.dataset.tab;
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-        btn.classList.add('active');
-        byId(`tab-${tabId}`).classList.add('active');
+        const mobTab = btn.dataset.mobileTab;
+        if (!mobTab) return;
+        this.activateMobileTab(mobTab);
+        if (mobTab !== 'controls') {
+          this.activateRightTab(mobTab);
+        }
       });
     });
 
@@ -782,6 +815,7 @@ export class AppController {
     });
     const running = this.loop.isRunning();
     this.btnPlayPause.textContent = running ? i18n.t('btn.pause') : i18n.t('btn.play');
+    this.mobPlayPause.textContent = running ? i18n.t('mob.pause') : i18n.t('mob.play');
     this.runBadge.textContent = running ? i18n.t('badge.running') : i18n.t('badge.paused');
     this.labelSpeed.textContent = `${this.loop.getTargetStepsPerSec()} ${i18n.t('unit.sps')}`;
     this.baselineBadge.textContent = i18n.t('inspector.baseline', { n: this.baselineNumber });
@@ -806,6 +840,11 @@ export class AppController {
     }
     this.loop.setRunning(running);
     this.btnPlayPause.textContent = running ? i18n.t('btn.pause') : i18n.t('btn.play');
+    if (this.mobPlayPause) {
+      this.mobPlayPause.textContent = running ? i18n.t('mob.pause') : i18n.t('mob.play');
+      this.mobPlayPause.classList.toggle('btn-amber', running);
+      this.mobPlayPause.classList.toggle('btn-primary', !running);
+    }
     this.runBadge.textContent = running ? i18n.t('badge.running') : i18n.t('badge.paused');
     this.runBadge.className = `badge ${running ? 'badge-running' : 'badge-paused'}`;
     this.syncOrbitLock();
@@ -813,6 +852,24 @@ export class AppController {
 
   private toggleRunning(): void {
     this.setRunning(!this.loop.isRunning());
+  }
+
+  private activateRightTab(tabId: string): void {
+    document
+      .querySelectorAll<HTMLButtonElement>('.panel-right > .tabs .tab-btn[data-tab]')
+      .forEach((b) => {
+        b.classList.toggle('active', b.dataset.tab === tabId);
+      });
+    document.querySelectorAll('.panel-right .tab-panel').forEach((p) => {
+      p.classList.toggle('active', p.id === `tab-${tabId}`);
+    });
+  }
+
+  private activateMobileTab(mobTab: string): void {
+    this.workspaceEl.dataset.mobilePane = mobTab === 'controls' ? 'controls' : 'right';
+    this.mobileTabButtons.forEach((b) => {
+      b.classList.toggle('active', b.dataset.mobileTab === mobTab);
+    });
   }
 
   private setDirection(dir: 1 | -1): void {
@@ -826,6 +883,10 @@ export class AppController {
     this.loop.setDirection(dir);
     this.btnDirFwd.classList.toggle('active', dir === 1);
     this.btnDirBack.classList.toggle('active', dir === -1);
+    if (this.mobDirToggle) {
+      this.mobDirToggle.textContent = dir === 1 ? '→' : '←';
+      this.mobDirToggle.classList.toggle('btn-amber', dir === -1);
+    }
   }
 
   private setTargetSpeed(sps: number): void {

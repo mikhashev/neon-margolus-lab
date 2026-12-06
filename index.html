@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Neon — Reversible Margolus Cellular Automaton Lab</title>
     <link rel="alternate" type="text/plain" href="./llms.txt" title="LLM Agent Guide" />
     <link rel="alternate" type="application/json" href="./agent-protocol.json" title="Agent Control Protocol" />
@@ -61,7 +61,7 @@
         </div>
       </header>
 
-      <main class="workspace">
+      <main id="workspace" class="workspace" data-mobile-pane="controls">
         <aside class="panel panel-left">
           <section class="card">
             <div class="card-header">
@@ -224,6 +224,22 @@
           </div>
           <div id="toast-banner" class="toast hidden" role="status"></div>
         </section>
+
+        <div class="mobile-quickbar">
+          <button id="mob-play-pause" type="button" class="btn btn-primary" data-i18n="mob.play">Play</button>
+          <button id="mob-step-back" type="button" class="btn btn-secondary">−1</button>
+          <button id="mob-step-fwd" type="button" class="btn btn-secondary">+1</button>
+          <button id="mob-dir-toggle" type="button" class="btn btn-secondary" data-i18n-title="mob.dirTitle" title="Toggle direction">→</button>
+          <button id="mob-reset" type="button" class="btn btn-ghost" data-i18n-title="btn.reset" title="Reset">↻</button>
+        </div>
+
+        <nav class="mobile-pane-tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-mobile-tab="controls" data-i18n="tab.controls">Controls</button>
+          <button type="button" class="tab-btn" data-mobile-tab="rule" data-i18n="tab.rule">Rule</button>
+          <button type="button" class="tab-btn" data-mobile-tab="snapshots" data-i18n="tab.snapshots">Snapshots</button>
+          <button type="button" class="tab-btn" data-mobile-tab="agent" data-i18n="tab.agent">Agent API</button>
+          <button type="button" class="tab-btn" data-mobile-tab="about" data-i18n="tab.about">About</button>
+        </nav>
 
         <aside class="panel panel-right">
           <div class="tabs four-tabs" role="tablist">

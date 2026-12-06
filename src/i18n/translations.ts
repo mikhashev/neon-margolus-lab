@@ -97,10 +97,14 @@ export const TRANSLATIONS = {
     'hud.hoverCell': 'Cell: ({x}, {y}) = {val}',
     'hud.formula': 'State → 2×2 substitution → phase shift → repeat',
 
+    'tab.controls': 'Controls',
     'tab.rule': 'Rule',
     'tab.snapshots': 'Snapshots',
     'tab.agent': 'Agent API',
     'tab.about': 'About',
+    'mob.play': 'Play',
+    'mob.pause': 'Pause',
+    'mob.dirTitle': 'Toggle direction',
 
     'rule.statusHeading': 'Rule Table Status (16 maps)',
     'rule.reversibleYes': 'Reversible: YES',
@@ -315,10 +319,14 @@ export const TRANSLATIONS = {
     'hud.hoverCell': 'Клетка: ({x}, {y}) = {val}',
     'hud.formula': 'Состояние → замена 2×2 → сдвиг фазы → повтор',
 
+    'tab.controls': 'Управление',
     'tab.rule': 'Правило',
     'tab.snapshots': 'Снимки',
     'tab.agent': 'Agent API',
     'tab.about': 'О модели',
+    'mob.play': 'Старт',
+    'mob.pause': 'Пауза',
+    'mob.dirTitle': 'Сменить направление',
 
     'rule.statusHeading': 'Статус таблицы (16 замен)',
     'rule.reversibleYes': 'Обратимость: ДА',
@@ -533,10 +541,14 @@ export const TRANSLATIONS = {
     'hud.hoverCell': '坐标: ({x}, {y}) = {val}',
     'hud.formula': '状态 → 2×2 局部替换 → 相位切换 → 循环',
 
+    'tab.controls': '控制',
     'tab.rule': '规则',
     'tab.snapshots': '快照',
     'tab.agent': 'Agent API',
     'tab.about': '关于模型',
+    'mob.play': '开始',
+    'mob.pause': '暂停',
+    'mob.dirTitle': '切换方向',
 
     'rule.statusHeading': '规则表状态（16 项映射）',
     'rule.reversibleYes': '可逆性: 是',

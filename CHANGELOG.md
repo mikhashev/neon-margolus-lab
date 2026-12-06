@@ -8,6 +8,7 @@ All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** 
 - Added standalone Cloudflare Worker HTTP submission relay in `worker/` (`GET /health`, `POST /submit`), verifying submissions on the edge against `src/core/submission.ts` (`computeStateHash` + replay + CPU cell-step guard + per-IP rate limiting + GitHub duplicate check) before opening a GitHub Issue.
 - Extracted shared `formatSubmissionIssueMarkdown` helper in `src/core/submission.ts` used by both the browser bundle builder and the Cloudflare Worker relay.
 - Upgraded Open Agent Control Protocol to **`v1.6.0`**: added `submitExperiment` operation, `?relay=` URL parameter, `public/relay-config.json`, and **Direct Submit (No GitHub Login)** UI button (`EN` / `RU` / `ZH` localized).
+- Added mobile-responsive layout (`<= 960px` / `<= 600px`) with portrait `fit` camera scaling, touch gestures (`PAN`/`ROTATE` + pinch zoom), mobile quick transport bar (`Play/Pause`, `−1`, `+1`, direction, reset), 5-tab mobile pane switcher, and documented the edge relay's `25,000,000` cell-step `E_COMPUTE_LIMIT`.
 - Added unit tests for the Cloudflare Worker relay (`tests/worker-relay.test.ts`) and `submitExperiment` protocol validation.
 
 ## [1.5.0] — 2026-12-06
