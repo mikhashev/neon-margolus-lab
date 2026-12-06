@@ -145,6 +145,12 @@ export const TRANSLATIONS = {
     'snap.submitIssueBtn': 'Submit via GitHub Issue',
     'snap.submitPrBtn': 'Open PR File',
     'snap.copySubmissionBtn': 'Copy Submission JSON',
+    'snap.submitRelayBtn': 'Direct Submit (No GitHub Login)',
+    'snap.submitRelayPending': 'Verifying and sending submission ({hash}) to relay...',
+    'snap.submitRelaySuccess': 'Submitted via relay (#{issue}): {url}',
+    'snap.submitRelayNotConfigured':
+      'Relay not configured in relay-config.json yet. Copied JSON ({hash}) to clipboard — use GitHub Issue or deploy worker/.',
+    'snap.submitRelayError': 'Relay error: {msg}',
     'snap.submitStatusReady': 'Prepared {mode} submission ({hash}). Copied JSON to clipboard.',
     'snap.submitStatusTruncated':
       'Prepared {mode} submission ({hash}). JSON exceeded URL limit and was copied to clipboard — paste it into the opened GitHub form.',
@@ -205,6 +211,9 @@ export const TRANSLATIONS = {
     'toast.submissionCopied': 'Submission JSON copied to clipboard ({hash}).',
     'toast.submissionCopiedLarge':
       'Submission too large for pre-filled URL; JSON copied to clipboard — paste it into GitHub.',
+    'toast.relaySubmitted': 'Verified and submitted via relay (Issue #{issue}).',
+    'toast.relayNotConfigured':
+      'Relay endpoint is not configured yet; copied submission JSON to clipboard.',
     'err.loadExp': 'Failed to load experiment ({path}): {msg}',
   },
 
@@ -354,6 +363,12 @@ export const TRANSLATIONS = {
     'snap.submitIssueBtn': 'Отправить через GitHub Issue',
     'snap.submitPrBtn': 'Открыть файл PR',
     'snap.copySubmissionBtn': 'Скопировать Submission JSON',
+    'snap.submitRelayBtn': 'Отправить напрямую (без логина GitHub)',
+    'snap.submitRelayPending': 'Проверяю и отправляю результат ({hash}) в релей...',
+    'snap.submitRelaySuccess': 'Отправлено через релей (Issue #{issue}): {url}',
+    'snap.submitRelayNotConfigured':
+      'Релей пока не настроен в relay-config.json. JSON ({hash}) скопирован в буфер — используйте GitHub Issue или задеплойте worker/.',
+    'snap.submitRelayError': 'Ошибка релея: {msg}',
     'snap.submitStatusReady': 'Готово ({mode}, {hash}). JSON скопирован в буфер обмена.',
     'snap.submitStatusTruncated':
       'Готово ({mode}, {hash}). JSON слишком длинный для URL, но скопирован в буфер — вставьте его в открытую форму GitHub.',
@@ -414,6 +429,9 @@ export const TRANSLATIONS = {
     'toast.submissionCopied': 'Submission JSON скопирован в буфер обмена ({hash}).',
     'toast.submissionCopiedLarge':
       'Отправка не поместилась в URL; JSON скопирован в буфер — вставьте его на GitHub.',
+    'toast.relaySubmitted': 'Проверено и отправлено через релей (Issue #{issue}).',
+    'toast.relayNotConfigured':
+      'Релей пока не подключён; Submission JSON скопирован в буфер обмена.',
     'err.loadExp': 'Не удалось загрузить опыт ({path}): {msg}',
   },
 
@@ -563,6 +581,12 @@ export const TRANSLATIONS = {
     'snap.submitIssueBtn': '通过 GitHub Issue 提交',
     'snap.submitPrBtn': '打开 PR 新建文件',
     'snap.copySubmissionBtn': '复制提交 JSON',
+    'snap.submitRelayBtn': '免登录直接提交（HTTP 中继）',
+    'snap.submitRelayPending': '正在校验并发送提交 ({hash}) 到中继服务...',
+    'snap.submitRelaySuccess': '已通过中继提交 (Issue #{issue}): {url}',
+    'snap.submitRelayNotConfigured':
+      'relay-config.json 尚未配置中继地址。JSON ({hash}) 已复制到剪贴板，请使用 GitHub Issue 提交或部署 worker/。',
+    'snap.submitRelayError': '中继提交失败: {msg}',
     'snap.submitStatusReady': '已生成 {mode} 提交 ({hash})，JSON 已复制到剪贴板。',
     'snap.submitStatusTruncated':
       '已生成 {mode} 提交 ({hash})。由于 JSON 超出 URL 长度限制，已复制到剪贴板——请在打开的 GitHub 表单中粘贴。',
@@ -623,6 +647,9 @@ export const TRANSLATIONS = {
     'toast.submissionCopied': '已将提交 JSON 复制到剪贴板 ({hash})。',
     'toast.submissionCopiedLarge':
       '数据超出预填 URL 限制，已复制到剪贴板——请在 GitHub 页面直接粘贴。',
+    'toast.relaySubmitted': '已校验并通过中继提交 (Issue #{issue})。',
+    'toast.relayNotConfigured':
+      '尚未配置中继节点；已将提交 JSON 复制到剪贴板。',
     'err.loadExp': '加载预设实验失败 ({path}): {msg}',
   },
 } as const;

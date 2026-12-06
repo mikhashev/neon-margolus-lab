@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "license": "MIT",
   "repository": "https://github.com/mikhashev/neon-margolus-lab",
@@ -45,7 +45,10 @@
     "E_INVALID_AUTHOR",
     "E_INVALID_AUTHOR_TYPE",
     "E_INVALID_HYPOTHESIS",
-    "E_INVALID_SUBMISSION"
+    "E_INVALID_SUBMISSION",
+    "E_RELAY_NOT_CONFIGURED",
+    "E_INVALID_URL",
+    "E_RELAY_FAILED"
   ],
   "errorCodeNotes": {
     "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
@@ -167,7 +170,8 @@
         "trails": true,
         "autoplay": false,
         "speed": 24,
-        "agent": true
+        "agent": true,
+        "relay": null
       },
       "precedence": "When experiment is present and valid, it overrides size, preset, seed, and density. Invalid, failed, overridden, or unknown URL parameters are recorded in state.urlWarnings.",
       "params": {
@@ -185,7 +189,8 @@
         "trails": "1 | true | 0 | false",
         "autoplay": "1 | true | 0 | false",
         "speed": "number in 1..240",
-        "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT, DOM Agent console, and makes postMessage reply E_AGENT_DISABLED)"
+        "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT, DOM Agent console, and makes postMessage reply E_AGENT_DISABLED)",
+        "relay": "https://... (or localhost http://...) anonymous HTTP submission relay base URL overriding relay-config.json"
       }
     }
   },
@@ -270,11 +275,22 @@
       "note": "Packages current field, rule, FNV-1a stateHash, observables, and pre-filled GitHub Issue/PR links into a neon-margolus-submission bundle for CI verification."
     },
     {
+      "op": "submitExperiment",
+      "title": "optional string 3..120",
+      "author": "optional string 1..64",
+      "authorType": "human | agent (default \"agent\")",
+      "hypothesis": "optional string 1..2000",
+      "reversibilityCheckSteps": "integer 1..2000 (default 100)",
+      "relayUrl": "optional https:// (or localhost) base URL overriding relay-config.json",
+      "note": "Packages current state and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens."
+    },
+    {
       "op": "listCommunityExperiments",
       "note": "Fetches experiments/community/index.json listing CI-verified community experiments stored in the live database."
     }
   ],
   "communityCatalogPath": "experiments/community/index.json",
+  "relayConfigPath": "relay-config.json",
   "bundledExperiments": [
     "experiments/collision-base.json",
     "experiments/rotation-non-self-inverse.json",

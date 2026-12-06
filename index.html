@@ -333,6 +333,9 @@
                 <label for="textarea-submit-hypothesis" data-i18n="snap.submitHypothesisLabel">Hypothesis or observation</label>
                 <textarea id="textarea-submit-hypothesis" rows="3" maxlength="2000" data-i18n-placeholder="snap.submitHypothesisPlaceholder" placeholder="State what you tested and what pattern or invariant emerged."></textarea>
               </div>
+              <button id="btn-submit-relay" type="button" class="btn btn-amber full-width" data-i18n="snap.submitRelayBtn" data-agent-id="submit-relay">
+                Direct Submit (No GitHub Login)
+              </button>
               <div class="btn-row">
                 <button id="btn-submit-issue" type="button" class="btn btn-primary" data-i18n="snap.submitIssueBtn" data-agent-id="submit-issue">
                   Submit via GitHub Issue
@@ -376,7 +379,7 @@
             <section class="card">
               <div class="card-header">
                 <h2 data-i18n="agent.heading">Open Agent Control Protocol</h2>
-                <span class="mono accent-cyan">v1.5.0</span>
+                <span class="mono accent-cyan">v1.6.0</span>
               </div>
               <p class="hint-text" data-i18n="agent.desc">
                 Any external AI agent or script can inspect and control this lab via window.NEON_AGENT, window.postMessage, URL query parameters, or this JSON command console.

@@ -21,7 +21,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.5.0';
+export const AGENT_PROTOCOL_VERSION = '1.6.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -73,6 +73,15 @@ export type AgentCommand =
       authorType?: SubmissionAuthorType;
       hypothesis?: string;
       reversibilityCheckSteps?: number;
+    }
+  | {
+      op: 'submitExperiment';
+      title?: string;
+      author?: string;
+      authorType?: SubmissionAuthorType;
+      hypothesis?: string;
+      reversibilityCheckSteps?: number;
+      relayUrl?: string;
     }
   | { op: 'listCommunityExperiments' };
 
@@ -165,6 +174,10 @@ export interface AgentLabHost {
   }): void;
   setLanguage(locale: Locale, persist: boolean): void;
   buildSubmission(input: Omit<BuildSubmissionInput, 'labVersion'>): BuiltSubmissionBundle;
+  submitExperiment(
+    input: Omit<BuildSubmissionInput, 'labVersion'>,
+    relayUrl?: string,
+  ): Promise<Record<string, unknown>>;
   listCommunityExperiments(): Promise<CommunityCatalogIndex>;
 }
 
@@ -185,7 +198,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     'window.NEON_AGENT.batch(commands, { stopOnError?: boolean, includeState?: "all" | "last" | "none" })',
     'window.postMessage({ type: "NEON_AGENT_CMD", id?, command?, commands? }, "*")',
     'DOM console: #agent-cmd-input + #btn-agent-exec -> #agent-cmd-output (disabled when ?agent=0)',
-    'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=base|rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1',
+    'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=base|rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1&relay=https://...',
   ],
   operations: {
     help: 'Returns this protocol schema and current state',
@@ -216,6 +229,8 @@ export const AGENT_PROTOCOL_SCHEMA = {
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
     buildSubmission:
       '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis?: string (1..2000), reversibilityCheckSteps?: integer (1..2000, default 100) } — packages current state + verified metrics into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
+    submitExperiment:
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis?: string (1..2000), reversibilityCheckSteps?: integer (1..2000, default 100), relayUrl?: string } — packages and POSTs verified submission directly to the anonymous HTTP relay (no GitHub login required)',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
   },
@@ -237,6 +252,7 @@ export interface UrlBootstrapConfig {
   autoplay?: boolean;
   speed?: number;
   agentDisabled?: boolean;
+  relayUrl?: string;
 }
 
 export interface UrlBootstrapParseResult {
@@ -263,7 +279,27 @@ const KNOWN_URL_PARAMS = new Set([
   'autoplay',
   'speed',
   'agent',
+  'relay',
 ]);
+
+/**
+ * Validates a relay base URL (`https://...` or localhost `http://...`) and strips trailing slashes.
+ */
+export function normalizeRelayUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalHttp =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (!isHttps && !isLocalHttp) return null;
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
 
 function parseBoolParam(raw: string): boolean | null {
   if (raw === '1' || raw === 'true') return true;
@@ -464,7 +500,85 @@ export function parseUrlBootstrapConfig(search: string): UrlBootstrapParseResult
     }
   }
 
+  const relayRaw = params.get('relay');
+  if (relayRaw !== null) {
+    const normalized = normalizeRelayUrl(relayRaw);
+    if (normalized) {
+      config.relayUrl = normalized;
+    } else {
+      warnings.push(
+        `Ignored invalid URL param relay="${relayRaw}" (expected https://... or http://localhost...).`,
+      );
+    }
+  }
+
   return { config, warnings };
+}
+
+function validateSubmissionMetaArgs(cmd: {
+  title?: unknown;
+  author?: unknown;
+  authorType?: unknown;
+  hypothesis?: unknown;
+  reversibilityCheckSteps?: unknown;
+}): Omit<BuildSubmissionInput, 'labVersion'> {
+  if (cmd.title !== undefined) {
+    if (typeof cmd.title !== 'string') {
+      throw new AgentProtocolError('E_INVALID_TYPE', 'Field "title" must be a string.');
+    }
+    const len = cmd.title.trim().length;
+    if (len < 3 || len > 120) {
+      throw new AgentProtocolError(
+        'E_INVALID_TITLE',
+        'Field "title" must be 3..120 characters after trimming.',
+      );
+    }
+  }
+  if (cmd.author !== undefined) {
+    if (typeof cmd.author !== 'string') {
+      throw new AgentProtocolError('E_INVALID_TYPE', 'Field "author" must be a string.');
+    }
+    const len = cmd.author.trim().length;
+    if (len < 1 || len > 64) {
+      throw new AgentProtocolError(
+        'E_INVALID_AUTHOR',
+        'Field "author" must be 1..64 characters after trimming.',
+      );
+    }
+  }
+  const authorType = cmd.authorType ?? 'agent';
+  if (authorType !== 'human' && authorType !== 'agent') {
+    throw new AgentProtocolError(
+      'E_INVALID_AUTHOR_TYPE',
+      `Field "authorType" must be "human" or "agent" (got: ${String(authorType)}).`,
+    );
+  }
+  if (cmd.hypothesis !== undefined) {
+    if (typeof cmd.hypothesis !== 'string') {
+      throw new AgentProtocolError('E_INVALID_TYPE', 'Field "hypothesis" must be a string.');
+    }
+    const len = cmd.hypothesis.trim().length;
+    if (len < 1 || len > 2000) {
+      throw new AgentProtocolError(
+        'E_INVALID_HYPOTHESIS',
+        'Field "hypothesis" must be 1..2000 characters after trimming.',
+      );
+    }
+  }
+  const revSteps = cmd.reversibilityCheckSteps ?? 100;
+  if (typeof revSteps !== 'number' || !Number.isInteger(revSteps) || revSteps < 1 || revSteps > 2000) {
+    throw new AgentProtocolError(
+      'E_INVALID_STEPS',
+      'Field "reversibilityCheckSteps" must be an integer between 1 and 2000.',
+    );
+  }
+  return {
+    title: cmd.title,
+    author: cmd.author,
+    authorType,
+    hypothesis: cmd.hypothesis,
+    reversibilityCheckSteps: revSteps,
+  };
 }
 
 function normalizeCommandObject(rawCmd: unknown): Record<string, unknown> {
@@ -872,64 +986,28 @@ export class AgentBridge {
           return { ok: true, op, state: this.host.getState() };
         }
         case 'buildSubmission': {
-          if (cmd.title !== undefined) {
-            if (typeof cmd.title !== 'string') {
-              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "title" must be a string.');
-            }
-            const len = cmd.title.trim().length;
-            if (len < 3 || len > 120) {
-              throw new AgentProtocolError(
-                'E_INVALID_TITLE',
-                'Field "title" must be 3..120 characters after trimming.',
-              );
-            }
-          }
-          if (cmd.author !== undefined) {
-            if (typeof cmd.author !== 'string') {
-              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "author" must be a string.');
-            }
-            const len = cmd.author.trim().length;
-            if (len < 1 || len > 64) {
-              throw new AgentProtocolError(
-                'E_INVALID_AUTHOR',
-                'Field "author" must be 1..64 characters after trimming.',
-              );
-            }
-          }
-          const authorType = cmd.authorType ?? 'agent';
-          if (authorType !== 'human' && authorType !== 'agent') {
-            throw new AgentProtocolError(
-              'E_INVALID_AUTHOR_TYPE',
-              `Field "authorType" must be "human" or "agent" (got: ${String(authorType)}).`,
-            );
-          }
-          if (cmd.hypothesis !== undefined) {
-            if (typeof cmd.hypothesis !== 'string') {
-              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "hypothesis" must be a string.');
-            }
-            const len = cmd.hypothesis.trim().length;
-            if (len < 1 || len > 2000) {
-              throw new AgentProtocolError(
-                'E_INVALID_HYPOTHESIS',
-                'Field "hypothesis" must be 1..2000 characters after trimming.',
-              );
-            }
-          }
-          const revSteps = cmd.reversibilityCheckSteps ?? 100;
-          if (typeof revSteps !== 'number' || !Number.isInteger(revSteps) || revSteps < 1 || revSteps > 2000) {
-            throw new AgentProtocolError(
-              'E_INVALID_STEPS',
-              'Field "reversibilityCheckSteps" must be an integer between 1 and 2000.',
-            );
-          }
-          const bundle = this.host.buildSubmission({
-            title: cmd.title,
-            author: cmd.author,
-            authorType,
-            hypothesis: cmd.hypothesis,
-            reversibilityCheckSteps: revSteps,
-          });
+          const meta = validateSubmissionMetaArgs(cmd);
+          const bundle = this.host.buildSubmission(meta);
           return { ok: true, op, data: bundle, state: this.host.getState() };
+        }
+        case 'submitExperiment': {
+          const meta = validateSubmissionMetaArgs(cmd);
+          let relayUrl: string | undefined;
+          if (cmd.relayUrl !== undefined) {
+            if (typeof cmd.relayUrl !== 'string') {
+              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "relayUrl" must be a string.');
+            }
+            const normalized = normalizeRelayUrl(cmd.relayUrl);
+            if (!normalized) {
+              throw new AgentProtocolError(
+                'E_INVALID_URL',
+                'Field "relayUrl" must be a valid https:// (or localhost http://) URL.',
+              );
+            }
+            relayUrl = normalized;
+          }
+          const result = await this.host.submitExperiment(meta, relayUrl);
+          return { ok: true, op, data: result, state: this.host.getState() };
         }
         case 'listCommunityExperiments': {
           const catalog = await this.host.listCommunityExperiments();

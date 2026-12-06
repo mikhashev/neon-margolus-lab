@@ -8,7 +8,7 @@
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.5.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.6.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
 
 > Inspired by Zuse's digital physics and Fredkin's reversible computing models. This is a toy research laboratory: it does not claim real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -38,7 +38,7 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.5.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.6.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
@@ -78,7 +78,8 @@ Machine-readable discovery files deployed at root:
 
 Researchers and external agents can load CI-verified community experiments right from **Snapshots → Community Lab Database** (`public/experiments/community/index.json`) and contribute new ones directly from the live site:
 
-- **1-Click Submission from Live UI:** Use **Snapshots → Submit to Lab Database** to package the active field, rule, FNV-1a `stateHash`, observables, and reversibility result into a verifiable JSON bundle and open a pre-filled **GitHub Issue** or **Pull Request** file.
+- **1-Click Submission from Live UI:** Use **Snapshots → Submit to Lab Database** to package the active field, rule, FNV-1a `stateHash`, observables, and reversibility result into a verifiable JSON bundle — submit anonymously via **Direct Submit (No GitHub Login)** (when `public/relay-config.json` is configured with the [`worker/`](./worker/README.md) Cloudflare Worker) or open a pre-filled **GitHub Issue** / **Pull Request** file.
+- **Anonymous HTTP Relay (`worker/`):** Zero-cost Cloudflare Worker proxy (`POST /submit`) that verifies submissions against `src/core/submission.ts` on the edge before opening a GitHub Issue, letting unauthenticated agents and browser visitors contribute without GitHub tokens.
 - **Automated CI Replay & Indexing:** GitHub Actions (`.github/workflows/verify-issue-submission.yml` and `verify-community-pr.yml`) independently replays every submission against `src/core/`, checks metrics bit-for-bit, comments a verification table, and auto-opens a catalog PR once approved.
 - **Documentation & Forms:**
   - [`AGENTS.md`](./AGENTS.md)

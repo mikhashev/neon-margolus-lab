@@ -1,0 +1,244 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_BODY_BYTES,
+  type RelayEnv,
+  createRateLimiter,
+  handleRelayRequest,
+} from '../worker/src/index.ts';
+
+const GOLOVA_PATH = path.resolve(
+  process.cwd(),
+  'public/experiments/community/2026-12-06-conservative-cluster-entropy-decreases-l-3e230dfe.json',
+);
+
+const BASE_ENV: RelayEnv = {
+  GITHUB_TOKEN: 'ghp_test_token_only',
+  REPO_OWNER: 'mikhashev',
+  REPO_NAME: 'neon-margolus-lab',
+  ALLOWED_ORIGIN: '*',
+  RATE_LIMIT_MAX: '5',
+  RATE_LIMIT_WINDOW_SEC: '600',
+};
+
+describe('Cloudflare Worker anonymous submission relay', () => {
+  it('handles GET /health, OPTIONS /submit CORS, and GET /submit 405', async () => {
+    const healthRes = await handleRelayRequest(
+      new Request('https://relay.example.com/health', { method: 'GET' }),
+      BASE_ENV,
+    );
+    expect(healthRes.status).toBe(200);
+    const healthJson = (await healthRes.json()) as {
+      ok: boolean;
+      configured: boolean;
+      version: string;
+    };
+    expect(healthJson.ok).toBe(true);
+    expect(healthJson.configured).toBe(true);
+    expect(healthJson.version).toBe('1.6.0');
+    expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const optRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', { method: 'OPTIONS' }),
+      BASE_ENV,
+    );
+    expect(optRes.status).toBe(204);
+    expect(optRes.headers.get('Access-Control-Allow-Methods')).toContain('POST');
+
+    const getSubmit = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', { method: 'GET' }),
+      BASE_ENV,
+    );
+    expect(getSubmit.status).toBe(405);
+  });
+
+  it('rejects unconfigured token, oversized body, invalid JSON, excessive compute, and tampered metrics', async () => {
+    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const golovaObj = JSON.parse(golovaRaw) as Record<string, unknown>;
+
+    const noToken = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', { method: 'POST', body: golovaRaw }),
+      { ...BASE_ENV, GITHUB_TOKEN: '' },
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(noToken.status).toBe(503);
+    expect(((await noToken.json()) as { code: string }).code).toBe('E_RELAY_NOT_CONFIGURED');
+
+    const tooBig = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: 'x'.repeat(MAX_BODY_BYTES + 10),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(tooBig.status).toBe(413);
+    expect(((await tooBig.json()) as { code: string }).code).toBe('E_PAYLOAD_TOO_LARGE');
+
+    const badJson = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', { method: 'POST', body: '{not-json' }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(badJson.status).toBe(400);
+    expect(((await badJson.json()) as { code: string }).code).toBe('E_JSON_SYNTAX');
+
+    const heavy = structuredClone(golovaObj) as {
+      reproduction: { width: number; height: number };
+      reversibilityCheckSteps: number;
+    };
+    heavy.reproduction.width = 512;
+    heavy.reproduction.height = 512;
+    heavy.reversibilityCheckSteps = 2000;
+    const heavyRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: JSON.stringify(heavy),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(heavyRes.status).toBe(422);
+    expect(((await heavyRes.json()) as { code: string }).code).toBe('E_COMPUTE_LIMIT');
+
+    const tampered = structuredClone(golovaObj) as { claimed: { liveCells: number } };
+    tampered.claimed.liveCells = 9999;
+    const tamperedRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: JSON.stringify(tampered),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(tamperedRes.status).toBe(422);
+    expect(((await tamperedRes.json()) as { code: string }).code).toBe('E_INVALID_SUBMISSION');
+  });
+
+  it('returns 409 when submission id already exists in community catalog', async () => {
+    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const mockFetch: typeof fetch = async () => new Response('{}', { status: 200 });
+
+    const dupRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: golovaRaw,
+        headers: { 'CF-Connecting-IP': '1.2.3.4' },
+      }),
+      BASE_ENV,
+      { fetchImpl: mockFetch, rateLimiter: createRateLimiter() },
+    );
+    expect(dupRes.status).toBe(409);
+    const body = (await dupRes.json()) as { ok: boolean; code: string };
+    expect(body.ok).toBe(false);
+    expect(body.code).toBe('E_ALREADY_EXISTS');
+  });
+
+  it('verifies Golova submission cleanly and opens GitHub Issue with expected payload', async () => {
+    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const capturedCalls: Array<{ url: string; method: string; body?: string; auth?: string | null }> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      const headers = new Headers(init?.headers);
+      capturedCalls.push({
+        url,
+        method,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+        auth: headers.get('Authorization'),
+      });
+
+      if (url.includes('/contents/')) {
+        return new Response('Not found', { status: 404 });
+      }
+      if (url.endsWith('/issues') && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            number: 42,
+            html_url: 'https://github.com/mikhashev/neon-margolus-lab/issues/42',
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response('Unexpected URL', { status: 500 });
+    };
+
+    const res = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: golovaRaw,
+        headers: { 'CF-Connecting-IP': '203.0.113.10' },
+      }),
+      BASE_ENV,
+      { fetchImpl: mockFetch, rateLimiter: createRateLimiter() },
+    );
+
+    expect(res.status).toBe(201);
+    const json = (await res.json()) as {
+      ok: boolean;
+      id: string;
+      stateHash: string;
+      issueNumber: number;
+      issueUrl: string;
+    };
+    expect(json.ok).toBe(true);
+    expect(json.id).toBe('2026-12-06-conservative-cluster-entropy-decreases-l-3e230dfe');
+    expect(json.stateHash).toBe('fnv1a64:3e230dfec8c59122');
+    expect(json.issueNumber).toBe(42);
+    expect(json.issueUrl).toBe('https://github.com/mikhashev/neon-margolus-lab/issues/42');
+
+    expect(capturedCalls).toHaveLength(2);
+    expect(capturedCalls[0].auth).toBe('Bearer ghp_test_token_only');
+    expect(capturedCalls[1].method).toBe('POST');
+    const issuePayload = JSON.parse(capturedCalls[1].body!) as {
+      title: string;
+      labels: string[];
+      body: string;
+    };
+    expect(issuePayload.title).toBe('[Submission]: Conservative cluster entropy decreases locally');
+    expect(issuePayload.labels).toEqual(['experiment', 'community-submission', 'relay-submitted']);
+    expect(issuePayload.body).toContain('```json neon-margolus-submission');
+    expect(issuePayload.body).toContain('fnv1a64:3e230dfec8c59122');
+  });
+
+  it('enforces per-IP rate limiting with 429 and Retry-After', async () => {
+    const limiter = createRateLimiter();
+    const env: RelayEnv = { ...BASE_ENV, RATE_LIMIT_MAX: '2', RATE_LIMIT_WINDOW_SEC: '120' };
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/contents/')) return new Response('Not found', { status: 404 });
+      return new Response(JSON.stringify({ number: 1, html_url: 'https://github.com/issues/1' }), {
+        status: 201,
+      });
+    };
+    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+
+    for (let i = 0; i < 2; i += 1) {
+      const ok = await handleRelayRequest(
+        new Request('https://relay.example.com/submit', {
+          method: 'POST',
+          body: golovaRaw,
+          headers: { 'CF-Connecting-IP': '198.51.100.7' },
+        }),
+        env,
+        { fetchImpl: mockFetch, rateLimiter: limiter },
+      );
+      expect(ok.status).toBe(201);
+    }
+
+    const blocked = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: golovaRaw,
+        headers: { 'CF-Connecting-IP': '198.51.100.7' },
+      }),
+      env,
+      { fetchImpl: mockFetch, rateLimiter: limiter },
+    );
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(((await blocked.json()) as { code: string }).code).toBe('E_RATE_LIMITED');
+  });
+});

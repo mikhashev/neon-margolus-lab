@@ -9,6 +9,7 @@ import {
   AgentProtocolError,
   type AgentLabHost,
   type AgentStateSnapshot,
+  normalizeRelayUrl,
   parseUrlBootstrapConfig,
 } from '../src/agent/AgentProtocol.ts';
 import { MargolusEngine } from '../src/core/engine.ts';
@@ -30,7 +31,7 @@ import { buildSubmissionFromEngine } from '../src/core/submission.ts';
 import type { FieldSize, Locale, PresetId } from '../src/core/types.ts';
 import { TRANSLATIONS } from '../src/i18n/translations.ts';
 
-function createMockHost(): AgentLabHost {
+function createMockHost(relayUrl?: string): AgentLabHost {
   let engine = new MargolusEngine({ width: 64, height: 64, rule: BASE_RULE });
   let locale: Locale = 'en';
   let preset: PresetId = 'cluster';
@@ -192,6 +193,25 @@ function createMockHost(): AgentLabHost {
         ...input,
         labVersion: AGENT_PROTOCOL_VERSION,
       }),
+    submitExperiment: async (input, overrideRelayUrl) => {
+      const target = overrideRelayUrl ?? relayUrl;
+      if (!target) {
+        throw new AgentProtocolError('E_RELAY_NOT_CONFIGURED', 'No relay configured.');
+      }
+      const bundle = buildSubmissionFromEngine(
+        engine,
+        { seed, density, preset, edited: false },
+        { ...input, labVersion: AGENT_PROTOCOL_VERSION },
+      );
+      return {
+        ok: true,
+        relay: target,
+        issueNumber: 99,
+        issueUrl: 'https://github.com/mikhashev/neon-margolus-lab/issues/99',
+        stateHash: bundle.submission.claimed.stateHash,
+        submission: bundle.submission,
+      };
+    },
     listCommunityExperiments: async () => {
       const raw = fs.readFileSync(
         path.resolve(process.cwd(), 'public/experiments/community/index.json'),
@@ -253,11 +273,11 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBe(28);
+    expect(manifest.operations.length).toBe(29);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('1.5.0');
+    expect(llms).toContain('1.6.0');
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
@@ -280,7 +300,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
 
   it('parses URL bootstrap parameters and records warnings for unknown, invalid, or overridden params', () => {
     const { config: cfg, warnings } = parseUrlBootstrapConfig(
-      '?lang=zh&size=64&preset=colliding&steps=6&camera=3d&grid=true&trails=false&rule=rotation&speed=60',
+      '?lang=zh&size=64&preset=colliding&steps=6&camera=3d&grid=true&trails=false&rule=rotation&speed=60&relay=https://relay.example.com/',
     );
     expect(warnings).toEqual([]);
     expect(cfg.locale).toBe('zh');
@@ -292,12 +312,16 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(cfg.trailsEnabled).toBe(false);
     expect(cfg.speed).toBe(60);
     expect(cfg.rule?.length).toBe(16);
+    expect(cfg.relayUrl).toBe('https://relay.example.com');
+    expect(normalizeRelayUrl('http://localhost:8787/')).toBe('http://localhost:8787');
+    expect(normalizeRelayUrl('http://evil.example.com/')).toBeNull();
 
     const bad = parseUrlBootstrapConfig(
-      '?foo=1&lang=xx&size=77&preset=nope&density=abc&steps=nope&camera=vr&experiment=experiments/collision-base.json',
+      '?foo=1&lang=xx&size=77&preset=nope&density=abc&steps=nope&camera=vr&relay=http://evil.example.com&experiment=experiments/collision-base.json',
     );
     expect(bad.warnings.some((w) => w.includes('unknown URL param "foo"'))).toBe(true);
-    expect(bad.warnings.length).toBeGreaterThanOrEqual(7);
+    expect(bad.warnings.some((w) => w.includes('invalid URL param relay='))).toBe(true);
+    expect(bad.warnings.length).toBeGreaterThanOrEqual(8);
   });
 
   it('rejects invalid inputs, args conflicts, empty seeds, and enforces distinct error codes', async () => {
@@ -426,5 +450,29 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     const badTitle = await bridge.execute({ op: 'buildSubmission', title: 'ab' });
     expect(badTitle.ok).toBe(false);
     expect(badTitle.code).toBe('E_INVALID_TITLE');
+
+    const badRelayUrl = await bridge.execute({
+      op: 'submitExperiment',
+      title: 'Relay Test Run',
+      relayUrl: 'http://insecure.example.com',
+    });
+    expect(badRelayUrl.ok).toBe(false);
+    expect(badRelayUrl.code).toBe('E_INVALID_URL');
+
+    const unconfiguredRelay = await bridge.execute({
+      op: 'submitExperiment',
+      title: 'Relay Test Run',
+    });
+    expect(unconfiguredRelay.ok).toBe(false);
+    expect(unconfiguredRelay.code).toBe('E_RELAY_NOT_CONFIGURED');
+
+    const okRelay = await bridge.execute({
+      op: 'submitExperiment',
+      title: 'Relay Test Run',
+      relayUrl: 'https://relay.example.com/',
+    });
+    expect(okRelay.ok).toBe(true);
+    expect((okRelay.data as { issueNumber: number; relay: string }).issueNumber).toBe(99);
+    expect((okRelay.data as { relay: string }).relay).toBe('https://relay.example.com');
   });
 });

@@ -1,0 +1,4 @@
+{
+  "relayUrl": null,
+  "notes": "Set relayUrl to the deployed Cloudflare Worker URL (see worker/README.md) to enable anonymous 1-click and HTTP POST submissions without GitHub login."
+}

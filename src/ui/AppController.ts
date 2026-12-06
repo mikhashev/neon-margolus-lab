@@ -5,6 +5,7 @@ import {
   AgentProtocolError,
   type AgentLabHost,
   type AgentStateSnapshot,
+  normalizeRelayUrl,
   parseUrlBootstrapConfig,
 } from '../agent/AgentProtocol.ts';
 import { SimulationLoop, type LoopMetrics } from '../app/SimulationLoop.ts';
@@ -25,6 +26,7 @@ import {
 } from '../core/rules.ts';
 import { exportConfig, exportSnapshot, parseAndValidateImport } from '../core/serialization.ts';
 import {
+  type BuildSubmissionInput,
   buildSubmissionFromEngine,
   type BuiltSubmissionBundle,
   type CommunityCatalogIndex,
@@ -72,6 +74,7 @@ export class AppController {
   private agentDisabled = false;
   private communityEntries: CommunityIndexEntry[] = [];
   private communityLoadError = false;
+  private configuredRelayUrl: string | null = null;
 
   private params: SnapshotParams = {
     seed: 'neon-2026',
@@ -156,6 +159,7 @@ export class AppController {
   private textareaSubmitHypothesis = byId<HTMLTextAreaElement>('textarea-submit-hypothesis');
   private btnSubmitIssue = byId<HTMLButtonElement>('btn-submit-issue');
   private btnSubmitPr = byId<HTMLButtonElement>('btn-submit-pr');
+  private btnSubmitRelay = byId<HTMLButtonElement>('btn-submit-relay');
   private btnCopySubmission = byId<HTMLButtonElement>('btn-copy-submission');
   private submitStatusEl = byId<HTMLElement>('submit-status');
 
@@ -223,6 +227,12 @@ export class AppController {
     this.scene.fieldRenderer.syncFromEngine(this.engine, false);
     this.scene.renderFrame();
     this.loop.start();
+
+    if (bootCfg.relayUrl) {
+      this.configuredRelayUrl = bootCfg.relayUrl;
+    } else {
+      void this.loadRelayConfig();
+    }
 
     void this.refreshCommunityCatalog();
     void this.applyBootstrapFromUrl(bootCfg);
@@ -441,6 +451,7 @@ export class AppController {
           ...input,
           labVersion: AGENT_PROTOCOL_VERSION,
         }),
+      submitExperiment: (input, relayUrl) => this.submitExperimentViaRelay(input, relayUrl),
       listCommunityExperiments: () => this.fetchCommunityCatalogOrThrow(),
     };
   }
@@ -657,6 +668,7 @@ export class AppController {
     });
 
     this.btnRefreshCommunity.addEventListener('click', () => void this.refreshCommunityCatalog());
+    this.btnSubmitRelay.addEventListener('click', () => void this.handleUiRelaySubmit());
     this.btnSubmitIssue.addEventListener('click', () => this.handleUiSubmit('issue'));
     this.btnSubmitPr.addEventListener('click', () => this.handleUiSubmit('pr'));
     this.btnCopySubmission.addEventListener('click', () => this.handleUiSubmit('copy'));
@@ -1343,6 +1355,125 @@ export class AppController {
         ? i18n.t('toast.submissionCopiedLarge')
         : i18n.t('toast.submissionOpened', { mode, hash: hashShort }),
     );
+  }
+
+  private async loadRelayConfig(): Promise<void> {
+    try {
+      const resp = await fetch('./relay-config.json');
+      if (!resp.ok) return;
+      const parsed = (await resp.json()) as { relayUrl?: unknown };
+      if (typeof parsed.relayUrl === 'string' && !this.configuredRelayUrl) {
+        const normalized = normalizeRelayUrl(parsed.relayUrl);
+        if (normalized) {
+          this.configuredRelayUrl = normalized;
+        }
+      }
+    } catch {
+      // Relay config is optional; fallback remains GitHub Issue/PR links
+    }
+  }
+
+  private async submitExperimentViaRelay(
+    input: Omit<BuildSubmissionInput, 'labVersion'>,
+    overrideRelayUrl?: string,
+  ): Promise<Record<string, unknown>> {
+    const bundle = buildSubmissionFromEngine(this.engine, this.params, {
+      ...input,
+      labVersion: AGENT_PROTOCOL_VERSION,
+    });
+    const targetRelay = overrideRelayUrl ?? this.configuredRelayUrl;
+    if (!targetRelay) {
+      throw new AgentProtocolError(
+        'E_RELAY_NOT_CONFIGURED',
+        'No anonymous submission relay is configured in relay-config.json (or pass relayUrl / ?relay=...). Deploy worker/ and set public/relay-config.json, or use buildSubmission with GitHub Issue/PR.',
+      );
+    }
+
+    const endpoint = `${targetRelay.replace(/\/+$/, '')}/submit`;
+    let resp: Response;
+    try {
+      resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: bundle.json,
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new AgentProtocolError('E_RELAY_FAILED', `Relay request failed: ${detail}`);
+    }
+
+    let payload: Record<string, unknown>;
+    try {
+      payload = (await resp.json()) as Record<string, unknown>;
+    } catch {
+      throw new AgentProtocolError(
+        'E_RELAY_FAILED',
+        `Relay returned non-JSON response (HTTP ${resp.status}).`,
+      );
+    }
+
+    if (!resp.ok || payload.ok !== true) {
+      const code =
+        typeof payload.code === 'string' && payload.code.length > 0
+          ? payload.code
+          : 'E_RELAY_FAILED';
+      const errMsg =
+        typeof payload.error === 'string' && payload.error.length > 0
+          ? payload.error
+          : `Relay submission failed (HTTP ${resp.status}).`;
+      throw new AgentProtocolError(code, errMsg);
+    }
+
+    return {
+      ...payload,
+      submission: bundle.submission,
+      stateHash: bundle.submission.claimed.stateHash,
+    };
+  }
+
+  private async handleUiRelaySubmit(): Promise<void> {
+    const revSteps = Math.min(2000, Math.max(1, Number(this.selectTestSteps.value) || 100));
+    const input: Omit<BuildSubmissionInput, 'labVersion'> = {
+      title: this.inputSubmitTitle.value,
+      author: this.inputSubmitAuthor.value,
+      authorType: 'human',
+      hypothesis: this.textareaSubmitHypothesis.value,
+      reversibilityCheckSteps: revSteps,
+    };
+    const previewBundle = buildSubmissionFromEngine(this.engine, this.params, {
+      ...input,
+      labVersion: AGENT_PROTOCOL_VERSION,
+    });
+    const hashShort = previewBundle.submission.claimed.stateHash;
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      void navigator.clipboard.writeText(previewBundle.json).catch(() => {});
+    }
+
+    this.btnSubmitRelay.disabled = true;
+    this.submitStatusEl.textContent = i18n.t('snap.submitRelayPending', { hash: hashShort });
+    this.submitStatusEl.classList.remove('hidden');
+
+    try {
+      const result = await this.submitExperimentViaRelay(input);
+      const issue = result.issueNumber !== undefined && result.issueNumber !== null ? String(result.issueNumber) : '?';
+      const url = typeof result.issueUrl === 'string' ? result.issueUrl : '';
+      this.submitStatusEl.textContent = i18n.t('snap.submitRelaySuccess', { issue, url });
+      this.showToast(i18n.t('toast.relaySubmitted', { issue }));
+    } catch (err) {
+      if (err instanceof AgentProtocolError && err.code === 'E_RELAY_NOT_CONFIGURED') {
+        this.submitStatusEl.textContent = i18n.t('snap.submitRelayNotConfigured', {
+          hash: hashShort,
+        });
+        this.showToast(i18n.t('toast.relayNotConfigured'));
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.submitStatusEl.textContent = i18n.t('snap.submitRelayError', { msg });
+        this.showToast(msg);
+      }
+    } finally {
+      this.btnSubmitRelay.disabled = false;
+    }
   }
 
   private updatePresetDescription(): void {

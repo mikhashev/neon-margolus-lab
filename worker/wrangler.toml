@@ -1,0 +1,10 @@
+name = "neon-margolus-relay"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+REPO_OWNER = "mikhashev"
+REPO_NAME = "neon-margolus-lab"
+ALLOWED_ORIGIN = "*"
+RATE_LIMIT_MAX = "10"
+RATE_LIMIT_WINDOW_SEC = "600"

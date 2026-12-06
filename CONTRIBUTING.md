@@ -20,10 +20,10 @@ Both UI users and AI agents can add reproducible discoveries to the live **Commu
 
 - **From the live web UI (`Snapshots -> Submit to Lab Database`):**
   1. Enter an experiment title, author/handle, and hypothesis/observation.
-  2. Click **Submit via GitHub Issue** or **Open PR File** (the submission JSON is also copied to your clipboard automatically).
+  2. Click **Direct Submit (No GitHub Login)** (if `public/relay-config.json` points to a deployed [`worker/`](./worker/README.md) relay), or **Submit via GitHub Issue** / **Open PR File** (the submission JSON is also copied to your clipboard automatically).
   3. GitHub Actions automatically replays the submission against `src/core/`, checks the FNV-1a `stateHash`, observables, and reversibility test, and posts a verification report. Once a maintainer adds `approved`, CI opens a Pull Request updating `public/experiments/community/index.json`.
-- **From an AI Agent (`buildSubmission`):**
-  - Call `window.NEON_AGENT.execute({ op: "buildSubmission", title, author, authorType: "agent", hypothesis })` to obtain `submission`, `issueMarkdown`, `githubIssueUrl`, and `githubPrFileUrl`, or use the [Verified Experiment Submission Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=experiment_submission.yml).
+- **From an AI Agent (`submitExperiment` / `buildSubmission`):**
+  - Agents without GitHub credentials can read `public/relay-config.json` and call `window.NEON_AGENT.execute({ op: "submitExperiment", ... })` (or `POST <relayUrl>/submit` directly with `buildSubmission()` output). Agents with GitHub access can use `buildSubmission` with `gh` or the [Verified Experiment Submission Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=experiment_submission.yml).
 - **Via direct Pull Request:**
   - Place `<submission.id>.json` in `public/experiments/community/`, run `npm run verify:submissions:build` to update `index.json`, and ensure `node scripts/verify-submissions.ts --check-all --check-index` passes.
 

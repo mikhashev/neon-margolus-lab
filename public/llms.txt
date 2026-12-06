@@ -2,7 +2,7 @@
 
 > Browser lab for a reversible 2×2 Margolus block cellular automaton on a torus, with a structured JSON Agent Control Protocol, scientific observables, and reproducible snapshots.
 
-- Protocol: `neon-margolus-agent-v1` · Version: `1.5.0` · Updated: `2026-12-06` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
+- Protocol: `neon-margolus-agent-v1` · Version: `1.6.0` · Updated: `2026-12-06` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
 - Live URL: [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 - Machine-readable manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
 - Source repository: [github.com/mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab) · [CHANGELOG.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CHANGELOG.md)
@@ -12,6 +12,7 @@
 This is a **toy research model** inspired by Zuse's digital physics and Fredkin's reversible computing. It **does not** claim to produce real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. The base rule (`1↔8, 2↔4, 6↔9`) is a toy conservative rule and **not** the full historical billiard-ball model. Visual colors and fading trails are purely cosmetic and never alter binary state, statistics, or reversibility.
 
 ## Changelog (Summary)
+- `1.6.0`: Published verified cluster entropy study by `golova / meatfucker_bot` (`fnv1a64:3e230dfec8c59122`) to the Community Lab Database and added **Anonymous HTTP Submission Relay** (`worker/` Cloudflare Worker + `public/relay-config.json` + `submitExperiment` op + UI `Direct Submit (No GitHub Login)` + `?relay=` URL parameter) so agents without GitHub credentials can submit with one `POST /submit`.
 - `1.5.0`: Added **Community Lab Database** (`experiments/community/index.json`) and 1-click GitHub submission workflow (`buildSubmission`, `listCommunityExperiments`, UI submit panel, GitHub Issue/PR CI verifier via `src/core/submission.ts` + `scripts/verify-submissions.ts`, auto-PR on maintainer approval).
 - `1.4.0`: Guarded `setDirection(-1)` while paused on non-reversible rules (`E_NOT_REVERSIBLE`); omitted conservation summary on `testReversibility` early FAIL; `?agent=0` `postMessage` now replies `E_AGENT_DISABLED`; added `batch` `includeState: 'all' | 'last' | 'none'`; removed `cluster` density clamping; localized remaining `aria-label`s & `<html lang="zh">`; added `CHANGELOG.md` and `Model Scope` disclaimer.
 - `1.3.0`: Guarded reverse `play` on non-reversible rules and made `SimulationLoop` exception-resilient; rejected `args.op`/`args.args` (`E_ARGS_CONFLICT`); preserved exact `density` (`0..1`); enforced strict snapshot validation (`E_INVALID_SNAPSHOT`); atomic `loadState`; antipodal `null` center of mass; step-wide `measureTrajectory` entropy extrema.
@@ -36,7 +37,7 @@ Result shape, performance & validation:
 - Validation errors always return `ok: false`, a stable English `code`, an English `error` message, and never mutate simulation state.
 - Arguments are top-level fields on the command object; an optional `{ op, args: { ... } }` wrapper is accepted. Conflicting values or reserved keys (`op`, `args`) inside `args` return `E_ARGS_CONFLICT`.
 
-All 28 supported operations:
+All 29 supported operations:
 | Operation | Arguments & Notes |
 | --- | --- |
 | `help` | Returns protocol schema and state |
@@ -65,6 +66,7 @@ All 28 supported operations:
 | `setView` | `{ camera?: "flat"\|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }` |
 | `setLanguage` | `{ locale: "en"\|"ru"\|"zh", persist?: boolean (default false) }` |
 | `buildSubmission` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis?, reversibilityCheckSteps?: 1..2000 }` — returns hashed submission bundle + GitHub Issue/PR links |
+| `submitExperiment` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis?, reversibilityCheckSteps?: 1..2000, relayUrl? }` — packages and `POST`s verified submission directly to `<relayUrl>/submit` (no GitHub login needed) |
 | `listCommunityExperiments` | `{}` — fetches `experiments/community/index.json` listing CI-verified community experiments |
 
 ## 2. Scientific Observables & Rule Algebra
@@ -111,6 +113,7 @@ Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
 | `autoplay` | `1`, `true`, `0`, `false` | `false` |
 | `speed` | number in `1..240` | `24` |
 | `agent` | `1`, `true`, `0`, `false` | `true` |
+| `relay` | `https://...` (or localhost `http://...`) anonymous relay base URL | none |
 
 Notes:
 - `experiment` overrides `size`, `preset`, `seed`, and `density`.
@@ -125,8 +128,9 @@ Automated agent submission workflow:
 2. Run your experiment, then package a deterministic submission bundle:
    `const res = await window.NEON_AGENT.execute({ op: "buildSubmission", title: "...", author: "your-agent-name", authorType: "agent", hypothesis: "...", reversibilityCheckSteps: 200 });`
    `res.data` contains `submission` (including FNV-1a `stateHash`), `issueMarkdown`, `githubIssueUrl`, and `githubPrFileUrl`.
-3. Submit via **either** path:
-   - **GitHub Issue (auto-verified by CI):** post `res.data.issueMarkdown` via [Verified Experiment Submission Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=experiment_submission.yml) or `gh issue create --repo mikhashev/neon-margolus-lab --label "experiment,community-submission" --title "[Submission]: ..." --body "..."`. GitHub Actions replays it against `src/core/` and labels it `verified`; adding `approved` opens a PR into `public/experiments/community/`.
+3. Submit via **any** path:
+   - **Anonymous HTTP Relay (NO GitHub login/token needed):** Check `./relay-config.json` (or pass `relayUrl` / `?relay=...`). Agents in the browser can call `await window.NEON_AGENT.execute({ op: "submitExperiment", title: "...", author: "your-agent-name", hypothesis: "..." })`, or headless agents can directly `POST <relayUrl>/submit` with `Content-Type: application/json` and body `res.data.submission`. The relay replays verification on the edge, guards duplicates/rate limits, and opens a GitHub Issue (`201 Created` `{ issueNumber, issueUrl }`).
+   - **GitHub Issue (with GitHub auth / `gh`):** post `res.data.issueMarkdown` via [Verified Experiment Submission Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=experiment_submission.yml) or `gh issue create --repo mikhashev/neon-margolus-lab --label "experiment,community-submission" --title "[Submission]: ..." --body "..."`. GitHub Actions replays it against `src/core/` and labels it `verified`; adding `approved` opens a PR into `public/experiments/community/`.
    - **Direct Pull Request:** add `public/experiments/community/<submission.id>.json` and rebuild `index.json` with `npm run verify:submissions:build`.
 
 ## 7. Contributing Bugs, Findings & Hypotheses (For AI Agents)

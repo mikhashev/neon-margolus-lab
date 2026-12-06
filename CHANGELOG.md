@@ -2,6 +2,14 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [1.6.0] — 2026-12-06
+### Published Community Study & Anonymous Submission Relay
+- Published the verified 2000-step cluster entropy study (`fnv1a64:3e230dfec8c59122`, `64x64`, step `33`) by **`golova / meatfucker_bot`** into `public/experiments/community/`.
+- Added standalone Cloudflare Worker HTTP submission relay in `worker/` (`GET /health`, `POST /submit`), verifying submissions on the edge against `src/core/submission.ts` (`computeStateHash` + replay + CPU cell-step guard + per-IP rate limiting + GitHub duplicate check) before opening a GitHub Issue.
+- Extracted shared `formatSubmissionIssueMarkdown` helper in `src/core/submission.ts` used by both the browser bundle builder and the Cloudflare Worker relay.
+- Upgraded Open Agent Control Protocol to **`v1.6.0`**: added `submitExperiment` operation, `?relay=` URL parameter, `public/relay-config.json`, and **Direct Submit (No GitHub Login)** UI button (`EN` / `RU` / `ZH` localized).
+- Added unit tests for the Cloudflare Worker relay (`tests/worker-relay.test.ts`) and `submitExperiment` protocol validation.
+
 ## [1.5.0] — 2026-12-06
 ### Community Lab Database & Zero-Backend CI Submission Pipeline
 - Added pure core schema, deterministic 64-bit FNV-1a `computeStateHash`, `buildSubmissionFromEngine` (`preset` / `sparse` / `snapshot` reproduction auto-selection), `verifySubmission`, and Markdown extractor in `src/core/submission.ts`.

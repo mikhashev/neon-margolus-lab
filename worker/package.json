@@ -1,0 +1,11 @@
+{
+  "name": "neon-margolus-relay",
+  "version": "1.6.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  }
+}

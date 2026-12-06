@@ -245,6 +245,43 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 }
 
 /**
+ * Formats a verified ExperimentSubmissionV1 bundle into a canonical GitHub Issue Markdown body
+ * containing human-readable summary metadata and the machine-parseable fenced JSON block.
+ */
+export function formatSubmissionIssueMarkdown(
+  submission: ExperimentSubmissionV1,
+  extraNote?: string,
+): string {
+  const repro = submission.reproduction;
+  const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
+  const height = repro.mode === 'snapshot' ? repro.snapshot.height : repro.height;
+  const c = submission.claimed;
+  const json = JSON.stringify(submission, null, 2);
+  const reproductionUrl = repro.mode === 'preset' ? buildPresetUrl(repro) : null;
+
+  return [
+    `## ${submission.title}`,
+    '',
+    ...(extraNote ? [`> ${extraNote}`, ''] : []),
+    `- **Submission ID:** \`${submission.id}\``,
+    `- **Author:** \`${submission.author}\` (${submission.authorType})`,
+    `- **Hypothesis:** ${submission.hypothesis}`,
+    `- **Lattice / Step:** \`${width}x${height}\`, step \`${c.stepCount}\`, live cells \`${c.liveCells}\``,
+    `- **Rule order:** \`${c.ruleOrder ?? 'N/A'}\` | Reversible: \`${c.isReversible}\` | Particle-conserving: \`${c.isParticleConserving}\``,
+    `- **Observables:** \`H_2x2 = ${c.blockEntropyBits.toFixed(6)} bits\`, perimeter \`${c.activePerimeterEdges}\`, reversibility(${submission.reversibilityCheckSteps}): \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\``,
+    `- **State Hash:** \`${c.stateHash}\``,
+    ...(reproductionUrl ? [`- **Reproduce Live:** ${reproductionUrl}`] : []),
+    '',
+    '### Submission JSON',
+    '',
+    '```json neon-margolus-submission',
+    json,
+    '```',
+    '',
+  ].join('\n');
+}
+
+/**
  * Packages the current engine state + hypothesis into a reproducible, hashed submission bundle
  * with ready-to-use GitHub Issue / PR links and Markdown body. Does not mutate the input engine.
  */
@@ -401,24 +438,7 @@ export function buildSubmissionFromEngine(
   const reproductionUrl =
     reproduction.mode === 'preset' ? buildPresetUrl(reproduction) : null;
 
-  const issueMarkdown = [
-    `## ${title}`,
-    '',
-    `- **Author:** \`${author}\` (${authorType})`,
-    `- **Hypothesis:** ${hypothesis}`,
-    `- **Lattice / Step:** \`${probe.width}x${probe.height}\`, step \`${probe.stepCount}\`, live cells \`${obs.liveCells}\``,
-    `- **Rule order:** \`${analysis.order ?? 'N/A'}\` | Reversible: \`${analysis.isReversible}\` | Particle-conserving: \`${analysis.isParticleConserving}\``,
-    `- **Observables:** \`H_2x2 = ${obs.blockEntropyBits.toFixed(6)} bits\`, perimeter \`${obs.activePerimeterEdges}\`, reversibility(${revSteps}): \`${rev.passed ? 'PASS' : 'FAIL'}\``,
-    `- **State Hash:** \`${stateHash}\``,
-    ...(reproductionUrl ? [`- **Reproduce Live:** ${reproductionUrl}`] : []),
-    '',
-    '### Submission JSON',
-    '',
-    '```json neon-margolus-submission',
-    json,
-    '```',
-    '',
-  ].join('\n');
+  const issueMarkdown = formatSubmissionIssueMarkdown(submission);
 
   const issueBase = `https://github.com/${REPO_OWNER}/${REPO_NAME}/issues/new`;
   const fullIssueParams = new URLSearchParams({
