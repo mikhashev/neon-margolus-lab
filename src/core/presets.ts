@@ -73,7 +73,7 @@ export function applyPreset(
       const size = Math.min(12, Math.max(4, (Math.min(w, h) >> 1) & ~1));
       const startX = Math.max(0, cx - (size >> 1));
       const startY = Math.max(0, cy - (size >> 1));
-      const clusterDensity = Math.max(0.25, Math.min(0.6, clampedDensity > 0 ? clampedDensity : 0.35));
+      const clusterDensity = clampedDensity;
       const rand = createPRNG(`cluster:${String(seed)}:${w}x${h}`);
       for (let dy = 0; dy < size; dy += 1) {
         for (let dx = 0; dx < size; dx += 1) {
@@ -82,8 +82,8 @@ export function applyPreset(
           }
         }
       }
-      // Guarantee a non-empty cluster even on tiny test grids
-      if (engine.getLiveCount() === 0) {
+      // Guarantee a non-empty cluster when density > 0 on tiny grids
+      if (clusterDensity > 0 && engine.getLiveCount() === 0) {
         engine.setCell(startX, startY, 1);
         engine.setCell((startX + 1) % w, (startY + 1) % h, 1);
       }

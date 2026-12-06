@@ -192,6 +192,7 @@ export class AppController {
     if (!this.agentDisabled) {
       this.agentBridge.installBrowserGlobals();
     } else {
+      this.agentBridge.installDisabledPostMessageBridge();
       this.disableAgentDomConsole();
     }
 
@@ -262,10 +263,10 @@ export class AppController {
         this.refreshStateUI(false);
       },
       setDirection: (direction) => {
-        if (direction === -1 && this.loop.isRunning() && !this.engine.inverseRule) {
+        if (direction === -1 && !this.engine.inverseRule) {
           throw new AgentProtocolError(
             'E_NOT_REVERSIBLE',
-            'Cannot switch to backward direction while running a non-reversible rule.',
+            'Cannot set backward direction: current rule table is not a reversible permutation of 0..15.',
           );
         }
         this.setDirection(direction);
@@ -771,9 +772,12 @@ export class AppController {
   }
 
   private setDirection(dir: 1 | -1): void {
-    if (dir === -1 && this.loop.isRunning() && !this.engine.inverseRule) {
-      this.setRunning(false);
+    if (dir === -1 && !this.engine.inverseRule) {
+      if (this.loop.isRunning()) {
+        this.setRunning(false);
+      }
       this.showToast(i18n.t('rule.notBijection'));
+      return;
     }
     this.loop.setDirection(dir);
     this.btnDirFwd.classList.toggle('active', dir === 1);
@@ -1007,6 +1011,9 @@ export class AppController {
       this.setRunning(false);
     }
     this.engine.setRule(newRule);
+    if (!this.engine.inverseRule && this.loop.getDirection() === -1) {
+      this.setDirection(1);
+    }
     this.bumpBaseline(reason);
     this.refreshRuleUI();
     this.refreshInspector();
@@ -1022,25 +1029,29 @@ export class AppController {
     const result = runReversibilitySelfTest(this.engine, steps, displayLocale);
 
     this.reversibilityResultEl.className = `test-result ${result.passed ? 'pass' : 'fail'}`;
-    const massLine =
-      result.minLiveCells === result.maxLiveCells
-        ? i18n.t('rev.massConst', { n: result.initialLiveCells })
-        : i18n.t('rev.massVar', {
-            init: result.initialLiveCells,
-            min: result.minLiveCells,
-            max: result.maxLiveCells,
-            end: result.finalLiveCells,
-          });
-    const mismatchLine = result.firstMismatch
-      ? i18n.t('rev.firstMismatch', {
-          x: result.firstMismatch.x,
-          y: result.firstMismatch.y,
-          expected: result.firstMismatch.expected,
-          actual: result.firstMismatch.actual,
-        })
-      : '';
+    if (result.mismatchedCells === null) {
+      this.reversibilityResultEl.textContent = result.message;
+    } else {
+      const massLine =
+        result.minLiveCells === result.maxLiveCells
+          ? i18n.t('rev.massConst', { n: result.initialLiveCells })
+          : i18n.t('rev.massVar', {
+              init: result.initialLiveCells,
+              min: result.minLiveCells,
+              max: result.maxLiveCells,
+              end: result.finalLiveCells,
+            });
+      const mismatchLine = result.firstMismatch
+        ? i18n.t('rev.firstMismatch', {
+            x: result.firstMismatch.x,
+            y: result.firstMismatch.y,
+            expected: result.firstMismatch.expected,
+            actual: result.firstMismatch.actual,
+          })
+        : '';
 
-    this.reversibilityResultEl.textContent = `${result.message} ${massLine}${mismatchLine}`;
+      this.reversibilityResultEl.textContent = `${result.message} ${massLine}${mismatchLine}`;
+    }
     this.scene.fieldRenderer.syncFromEngine(this.engine, false);
     this.refreshStateUI(false);
     return result;

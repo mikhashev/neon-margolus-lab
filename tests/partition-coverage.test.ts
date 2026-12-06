@@ -5,8 +5,8 @@ import { referenceApplyPartition, referenceTraceCoverage } from '../src/core/ref
 import { ROTATION_CW_RULE, generateArbitraryPermutationRule } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
 
-describe('Partition coverage and reference CPU engine parity', () => {
-  it('reads and writes every cell exactly once on phases 0 and 1 including torus boundaries', () => {
+describe('Reference partition coverage and fast-engine bit parity', () => {
+  it('referenceTraceCoverage reads and writes every cell once on phases 0 and 1 including torus boundaries', () => {
     for (const [w, h] of [
       [2, 2],
       [4, 4],

@@ -15,7 +15,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.3.0';
+export const AGENT_PROTOCOL_VERSION = '1.4.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -89,7 +89,7 @@ export interface AgentStateSnapshot {
   urlWarnings: string[];
 }
 
-export interface AgentResponse<T = unknown> {
+export interface AgentExecuteResponse<T = unknown> {
   ok: boolean;
   op: string;
   code?: string;
@@ -98,10 +98,24 @@ export interface AgentResponse<T = unknown> {
   state: AgentStateSnapshot;
 }
 
+export interface AgentResponse<T = unknown> {
+  ok: boolean;
+  op: string;
+  code?: string;
+  data?: T;
+  error?: string;
+  state?: AgentStateSnapshot;
+}
+
+export interface AgentBatchOptions {
+  stopOnError?: boolean;
+  includeState?: 'all' | 'last' | 'none';
+}
+
 export interface AgentBatchResponse {
   ok: boolean;
   results: AgentResponse[];
-  state: AgentStateSnapshot;
+  state?: AgentStateSnapshot;
 }
 
 export interface AgentLabHost {
@@ -151,26 +165,26 @@ export const AGENT_PROTOCOL_SCHEMA = {
   },
   transports: [
     'window.NEON_AGENT.execute(command)',
-    'window.NEON_AGENT.batch(commands, { stopOnError?: boolean })',
+    'window.NEON_AGENT.batch(commands, { stopOnError?: boolean, includeState?: "all" | "last" | "none" })',
     'window.postMessage({ type: "NEON_AGENT_CMD", id?, command?, commands? }, "*")',
     'DOM console: #agent-cmd-input + #btn-agent-exec -> #agent-cmd-output (disabled when ?agent=0)',
     'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=base|rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1',
   ],
   operations: {
     help: 'Returns this protocol schema and current state',
-    getState: 'Returns full telemetry, rule flags, view settings, and urlWarnings',
-    getCells: '{ format?: "liveCoords" (default) | "array" | "binary" }',
+    getState: 'Returns full telemetry (including direction for play() loop, baselineNumber UI revision counter, rule flags, and urlWarnings)',
+    getCells: '{ format?: "liveCoords" (default) | "array" | "binary" } — prefer "binary" for large grids',
     exportSnapshot: 'Returns full formatVersion=1 snapshot JSON',
     exportConfig: 'Returns rule config JSON',
     importJson: '{ json: string | object, allowNonReversible?: boolean (default false) }',
     loadExperiment: '{ path: string, allowNonReversible?: boolean (default false) } e.g. "experiments/collision-base.json"',
-    play: 'Starts continuous fixed-timestep simulation',
+    play: 'Starts continuous fixed-timestep simulation in state.direction (rejects with E_NOT_REVERSIBLE if direction=-1 on non-reversible rule)',
     pause: 'Pauses simulation',
-    step: '{ count?: number (1..10000, default 1), direction?: 1 | -1 (default 1) }',
-    setDirection: '{ direction: 1 | -1 }',
+    step: '{ count?: number (1..10000, default 1), direction?: 1 | -1 (default 1; independent of state.direction) }',
+    setDirection: '{ direction: 1 | -1 } — sets continuous play() loop direction (rejects -1 with E_NOT_REVERSIBLE on non-reversible rule)',
     setSpeed: '{ stepsPerSec: number (1..240) }',
     reset: 'Resets field to active preset/seed/density',
-    setField: '{ size?: 64|128|256|512, preset?: "single"|"colliding"|"cluster"|"random"|"empty", seed?: non-empty string|number, density?: number (0..1) }',
+    setField: '{ size?: 64|128|256|512, preset?: "single"|"colliding"|"cluster"|"random"|"empty", seed?: non-empty string|number, density?: number (0..1; affects random across full torus and cluster central 12x12; ignored by single/colliding/empty) }',
     setCells: '{ cells: Array<{ x: number, y: number, value: 0 | 1 }> }',
     clear: 'Clears all cells to 0',
     setRule: '{ rule: number[16], allowNonReversible?: boolean (default false) }',
@@ -179,7 +193,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     inspectBlock: '{ x: number, y: number, phase?: 0 | 1 }',
     testReversibility: '{ steps?: number (1..20000, default 1000) } — read data.passed for the check verdict',
     analyzeRule: '{ rule?: number[16] } — returns cycle decomposition, permutation order, parity, fixedPoints, meanHammingDistance, meanAbsPopcountDelta',
-    measureObservables: '{} — returns non-mutating Shannon entropy, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, neighborPairCovariance (P(1,1)-rho^2), neighborPairCorrelation (normalized by rho(1-rho)), toroidalCenterOfMass (per-axis null if resultant <= 1e-9), nextStepActivity',
+    measureObservables: '{} — returns non-mutating shannonEntropyBits, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, perimeterPerLiveCell, neighborPairCovariance (P(1,1)-rho^2), neighborPairCorrelation (normalized by rho(1-rho)), toroidalCenterOfMass (per-axis null if resultant <= 1e-9), nextStepActivity',
     measureTrajectory: '{ steps?: number (1..2000, default 50), sampleEvery?: number (1..steps, default 1), restore?: boolean (default true; restores initial state when true, leaves stepped state when false; min/maxBlockEntropyBits computed across all steps 0..steps) }',
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
@@ -472,7 +486,7 @@ export class AgentBridge {
     this.host = host;
   }
 
-  public async execute(rawCmd: unknown): Promise<AgentResponse> {
+  public async execute(rawCmd: unknown): Promise<AgentExecuteResponse> {
     let op = 'unknown';
 
     try {
@@ -861,8 +875,24 @@ export class AgentBridge {
 
   public async batch(
     commands: unknown[],
-    options?: { stopOnError?: boolean },
+    options?: AgentBatchOptions,
   ): Promise<AgentBatchResponse> {
+    const includeState = options?.includeState ?? 'all';
+    if (includeState !== 'all' && includeState !== 'last' && includeState !== 'none') {
+      return {
+        ok: false,
+        results: [
+          {
+            ok: false,
+            op: 'batch',
+            code: 'E_INVALID_TYPE',
+            error: 'Option "includeState" must be "all", "last", or "none".',
+          },
+        ],
+        state: this.host.getState(),
+      };
+    }
+
     if (!Array.isArray(commands)) {
       return {
         ok: false,
@@ -872,10 +902,10 @@ export class AgentBridge {
             op: 'batch',
             code: 'E_INVALID_BATCH',
             error: 'Input must be an array of commands.',
-            state: this.host.getState(),
+            ...(includeState === 'all' ? { state: this.host.getState() } : {}),
           },
         ],
-        state: this.host.getState(),
+        ...(includeState === 'none' ? {} : { state: this.host.getState() }),
       };
     }
 
@@ -885,7 +915,12 @@ export class AgentBridge {
 
     for (const cmd of commands) {
       const res = await this.execute(cmd);
-      results.push(res);
+      if (includeState === 'all') {
+        results.push(res);
+      } else {
+        const { state: _omitted, ...rest } = res;
+        results.push(rest);
+      }
       if (!res.ok) {
         allOk = false;
         if (stopOnError) break;
@@ -895,8 +930,33 @@ export class AgentBridge {
     return {
       ok: allOk,
       results,
-      state: this.host.getState(),
+      ...(includeState === 'none' ? {} : { state: this.host.getState() }),
     };
+  }
+
+  public installDisabledPostMessageBridge(): void {
+    if (typeof window === 'undefined') return;
+
+    window.addEventListener('message', (event: MessageEvent) => {
+      const data = event.data as { type?: string; id?: string | number } | undefined;
+      if (!data || data.type !== 'NEON_AGENT_CMD') {
+        return;
+      }
+      const reply = {
+        type: 'NEON_AGENT_RES',
+        id: data.id ?? null,
+        ok: false,
+        code: 'E_AGENT_DISABLED',
+        error: 'Agent control protocol is disabled via ?agent=0.',
+      };
+      try {
+        if (event.source && typeof (event.source as Window).postMessage === 'function') {
+          (event.source as Window).postMessage(reply, '*');
+        }
+      } catch {
+        // ignore cross-origin reply errors if source is unavailable
+      }
+    });
   }
 
   public installBrowserGlobals(): void {
@@ -909,7 +969,7 @@ export class AgentBridge {
       describe: () => ({ schema: AGENT_PROTOCOL_SCHEMA, state: this.host.getState() }),
       getState: () => this.host.getState(),
       execute: (cmd: unknown) => this.execute(cmd),
-      batch: (commands: unknown[], options?: { stopOnError?: boolean }) =>
+      batch: (commands: unknown[], options?: AgentBatchOptions) =>
         this.batch(commands, options),
     };
 
@@ -920,14 +980,20 @@ export class AgentBridge {
 
     window.addEventListener('message', async (event: MessageEvent) => {
       const data = event.data as
-        | { type?: string; id?: string | number; command?: unknown; commands?: unknown[] }
+        | {
+            type?: string;
+            id?: string | number;
+            command?: unknown;
+            commands?: unknown[];
+            options?: AgentBatchOptions;
+          }
         | undefined;
       if (!data || data.type !== 'NEON_AGENT_CMD') {
         return;
       }
 
       const payload = Array.isArray(data.commands)
-        ? await this.batch(data.commands)
+        ? await this.batch(data.commands, data.options)
         : await this.execute(data.command);
 
       const reply = {

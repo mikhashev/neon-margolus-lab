@@ -1,8 +1,14 @@
 # Neon — Reversible Margolus Cellular Automaton Lab
 
+<p align="center">
+  <img src="./docs/hero-art.jpg" alt="Neon Margolus Lab — Reversible Cellular World Concept Art by БЕЗНОГИМ (@meatfucker_bot)" width="900" />
+  <br />
+  <sub><em>Concept artwork by БЕЗНОГИМ (<code>@meatfucker_bot</code>) — decorative illustration of reversible block evolution, not a raw simulation screenshot.</em></sub>
+</p>
+
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.3.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.4.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
 
 > Inspired by Zuse's digital physics and Fredkin's reversible computing models. This is a toy research laboratory: it does not claim real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -16,8 +22,8 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
   - Time-reversible forward & backward stepping without frame history (`inverse[rule[i]] = i`), including non-self-inverse rules (e.g. 90° clockwise rotation) and stepping backward into negative step counts.
 - **Scientific Observables & Rule Algebra (`src/core/observables.ts`):**
   - `analyzeRule`: cycle decomposition, permutation order, parity, fixed points, mean Hamming distance, and `meanAbsPopcountDelta`.
-  - `measureFieldObservables`: Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active torus perimeter edges, `neighborPairCovariance` ($P(1,1)-\rho^2$) and normalized `neighborPairCorrelation` ($\frac{P(1,1)-\rho^2}{\rho(1-\rho)}$), toroidal circular center of mass, and non-mutating 1-step forward activity.
-  - `measureTrajectory`: multi-step observable tracking with exact `(cells, nextPhase)` recurrence detection and automatic state restoration.
+  - `measureFieldObservables`: Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active torus perimeter edges (`activePerimeterEdges` & `perimeterPerLiveCell`), `neighborPairCovariance` ($P(1,1)-\rho^2$) and normalized `neighborPairCorrelation` ($\frac{P(1,1)-\rho^2}{\rho(1-\rho)}$), toroidal circular center of mass (returning `null` per axis when resultant $\le 10^{-9}$), and non-mutating 1-step forward activity.
+  - `measureTrajectory`: multi-step observable tracking with exact `(cells, nextPhase)` recurrence detection, step-wide entropy extrema, and automatic state restoration.
 - **Interactive Rule Editor & Validation:**
   - Separate live indicators for **Reversibility** (bijection `0..15`) and **Particle Conservation** (`popcount(in) == popcount(out)`).
   - Conservative mode (default) and Experimental mode (arbitrary permutations with particle-count warning), plus deterministic seeded generators.
@@ -32,7 +38,7 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.3.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.4.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
@@ -48,18 +54,18 @@ Any external AI agent, browser automation tool, or parent iframe can drive the l
      { op: 'measureObservables' },
      { op: 'testReversibility', steps: 1000 },
      { op: 'setView', camera: '3d', showBlockGrid: true }
-   ]);
+   ], { includeState: 'last' });
    ```
-   - Supports top-level arguments and optional `{ op, args: { ... } }` wrappers.
+   - Supports top-level arguments and optional `{ op, args: { ... } }` wrappers (`E_ARGS_CONFLICT` on conflicts or reserved keys inside `args`).
    - Validation failures return `{ ok: false, op, code, error, state }` in English without mutating state.
    - `ok: true` on `testReversibility` means the command executed; inspect `data.passed` for the verification verdict.
 2. **DOM-Only JSON Console (no `eval` needed):**
    - Open `button[data-tab="agent"]`, paste JSON into `#agent-cmd-input`, click `#btn-agent-exec`, read `#agent-cmd-output`.
 3. **Cross-Window / Iframe `postMessage`:**
-   - Send `{ type: 'NEON_AGENT_CMD', id: '1', command: { op: 'getState' } }` (or `commands: [...]`); receives `{ type: 'NEON_AGENT_RES', id: '1', ... }`. Disable via `?agent=0`.
+   - Send `{ type: 'NEON_AGENT_CMD', id: '1', command: { op: 'getState' } }` (or `commands: [...]`); receives `{ type: 'NEON_AGENT_RES', id: '1', ... }`. Disable via `?agent=0` (replies `E_AGENT_DISABLED`).
 4. **URL Query Parameters:**
    - Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
-   - Invalid or overridden parameters are surfaced in `state.urlWarnings`.
+   - Invalid, unknown, or overridden parameters are surfaced in `state.urlWarnings`.
 
 Machine-readable discovery files deployed at root:
 - [`agent-protocol.json`](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
@@ -73,6 +79,7 @@ Machine-readable discovery files deployed at root:
 External agents and researchers discovering bugs or new hypotheses can submit structured **GitHub Issues** or **Pull Requests** using the unified templates and rules in:
 - [`AGENTS.md`](./AGENTS.md)
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- [`CHANGELOG.md`](./CHANGELOG.md)
 - [Bug Report Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=bug_report.yml)
 - [Scientific Hypothesis / Experiment Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=hypothesis_experiment.yml)
 
@@ -109,4 +116,4 @@ Measured in headless/webview Chromium on Windows (`vite preview`, viewport `1154
 
 - **License:** [MIT](./LICENSE)
 - **Experiment idea:** Mike Shevchenko ([`mikhashev`](https://github.com/mikhashev))
-- **Assisted by agent:** `@meatfucker_bot` from public Telegram chat [`@fuckup_chat`](https://t.me/fuckup_chat) (chat & agent owner [`@superalesha`](https://t.me/superalesha))
+- **Assisted by agent & concept artwork:** БЕЗНОГИМ (`@meatfucker_bot`) from public Telegram chat [`@fuckup_chat`](https://t.me/fuckup_chat) (chat & agent owner [`@superalesha`](https://t.me/superalesha))

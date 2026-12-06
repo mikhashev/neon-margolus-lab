@@ -48,12 +48,12 @@
         </div>
 
         <div class="camera-controls">
-          <div class="segmented lang-switcher" role="group" aria-label="Language" data-agent-id="lang-switcher">
+          <div class="segmented lang-switcher" role="group" aria-label="Language" data-i18n-aria="aria.language" data-agent-id="lang-switcher">
             <button id="lang-en" type="button" class="seg-btn active" data-lang="en">EN</button>
             <button id="lang-ru" type="button" class="seg-btn" data-lang="ru">RU</button>
             <button id="lang-zh" type="button" class="seg-btn" data-lang="zh">中文</button>
           </div>
-          <div class="segmented" role="group" aria-label="Camera mode">
+          <div class="segmented" role="group" aria-label="Camera mode" data-i18n-aria="aria.cameraMode">
             <button id="btn-cam-flat" type="button" class="seg-btn active" data-i18n="cam.flat">Flat view</button>
             <button id="btn-cam-3d" type="button" class="seg-btn" data-i18n="cam.3d">3D camera</button>
           </div>
@@ -201,7 +201,7 @@
               <h2 data-i18n="rev.heading">Reversibility Check</h2>
             </div>
             <div class="reversibility-row">
-              <select id="select-test-steps" aria-label="Steps to verify">
+              <select id="select-test-steps" aria-label="Steps to verify" data-i18n-aria="aria.stepsToVerify">
                 <option value="100" data-i18n="rev.steps100">100 steps</option>
                 <option value="500" data-i18n="rev.steps500">500 steps</option>
                 <option value="1000" selected data-i18n="rev.steps1000">1000 steps</option>
@@ -332,7 +332,7 @@
             <section class="card">
               <div class="card-header">
                 <h2 data-i18n="agent.heading">Open Agent Control Protocol</h2>
-                <span class="mono accent-cyan">v1.3.0</span>
+                <span class="mono accent-cyan">v1.4.0</span>
               </div>
               <p class="hint-text" data-i18n="agent.desc">
                 Any external AI agent or script can inspect and control this lab via window.NEON_AGENT, window.postMessage, URL query parameters, or this JSON command console.

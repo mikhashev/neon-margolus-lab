@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "license": "MIT",
   "repository": "https://github.com/mikhashev/neon-margolus-lab",
@@ -42,6 +42,10 @@
     "E_INVALID_LOCALE",
     "E_INVALID_TYPE"
   ],
+  "errorCodeNotes": {
+    "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
+    "E_NOT_REVERSIBLE": "Returned when attempting backward stepping, reverse direction, or reverse playback while the active rule is non-reversible."
+  },
   "responseSchemas": {
     "executeSuccess": {
       "ok": true,
@@ -58,9 +62,9 @@
     },
     "batch": {
       "ok": "boolean (true iff all executed commands returned ok: true)",
-      "results": "AgentResponse[]",
-      "state": "AgentStateSnapshot",
-      "semantics": "Stops on first error by default (options: { stopOnError: boolean }). Previously completed commands are NOT rolled back."
+      "results": "AgentResponse[] (per-item state omitted when includeState is \"last\" or \"none\")",
+      "state": "AgentStateSnapshot (omitted when includeState is \"none\")",
+      "semantics": "Options: { stopOnError?: boolean (default true, no rollback), includeState?: \"all\" | \"last\" | \"none\" (default \"all\") }."
     },
     "postMessageResponse": {
       "type": "NEON_AGENT_RES",
@@ -71,21 +75,38 @@
       "data": "optional payload (present on single command)",
       "error": "optional English string (present on error)",
       "results": "optional AgentResponse[] (present for batch)",
-      "state": "AgentStateSnapshot"
+      "state": "optional AgentStateSnapshot (omitted on E_AGENT_DISABLED or includeState=\"none\")"
     }
   },
-  "observableDefinitions": {
-    "blockEncoding": "2x2 block [[a, b], [c, d]] encoded as code = a + 2*b + 4*c + 8*d (a=1, b=2, c=4, d=8).",
+  "stateSnapshotNotes": {
+    "direction": "Continuous play() loop direction (1 or -1). Does not change the default direction of single/batch step() calls unless step.direction is passed.",
+    "baselineNumber": "Monotonically increasing UI/session revision counter incremented on manual edits, resets, imports, and rule swaps."
+  },
+  "ruleAnalysisDefinitions": {
+    "fixedPoints": "Codes i in 0..15 where rule[i] === i.",
+    "cycles": "Disjoint permutation cycle decomposition (null for non-bijective rules).",
+    "cycleLengths": "Array of lengths for each cycle (null if non-bijective).",
+    "order": "LCM of cycle lengths (null if non-bijective).",
+    "parity": "\"even\" or \"odd\" permutation parity (null if non-bijective).",
+    "imageSize": "Number of distinct output codes in 0..15.",
+    "meanHammingDistance": "(1/16) * sum_{i=0..15} popcount(i XOR rule[i]).",
+    "meanAbsPopcountDelta": "(1/16) * sum_{i=0..15} |popcount(rule[i]) - popcount(i)|."
+  },
+  "fieldObservableDefinitions": {
     "shannonEntropyBits": "Binary Shannon entropy H_1(rho) = -rho*log2(rho) - (1-rho)*log2(1-rho) in [0, 1].",
-    "blockHistogram": "16-bin count of 2x2 blocks under the current engine.nextPhase partition using bits a=1, b=2, c=4, d=8.",
+    "blockHistogram": "16-bin count of 2x2 blocks [[a, b], [c, d]] under engine.nextPhase using bits a=1, b=2, c=4, d=8.",
     "blockEntropyBits": "Shannon entropy H_{2x2} over the 16-bin blockHistogram normalized by total blocks (width*height/4), in [0, 4].",
     "activePerimeterEdges": "Count of orthogonal torus edges connecting differing cell states (0-1).",
+    "perimeterPerLiveCell": "activePerimeterEdges / liveCells (0 when liveCells === 0).",
     "neighborPairCovariance": "P(1,1) - rho^2 over all 2*width*height torus edges.",
     "neighborPairCorrelation": "Pearson correlation (P(1,1) - rho^2) / (rho*(1-rho)), returning 0 when rho=0 or rho=1.",
-    "meanAbsPopcountDelta": "(1/16) * sum_{i=0..15} |popcount(rule[i]) - popcount(i)|.",
-    "toroidalCenterOfMass": "Circular mean on each torus axis using angles 2*pi*x/width and 2*pi*y/height, with mean resultant concentrationR in [0, 1]. Returns null for any axis whose resultant magnitude <= 1e-9 (e.g. antipodal or uniform pairs).",
-    "nextStepActivity": "Non-mutating 1-step forward lookahead count and fraction of cells that flip.",
-    "measureTrajectory.restore": "When restore=true (default), restores exact initial cells, nextPhase, and stepCount after sampling; when restore=false, leaves the field in the final stepped state. minBlockEntropyBits/maxBlockEntropyBits are computed across all steps 0..steps regardless of sampleEvery."
+    "toroidalCenterOfMass": "Circular mean on each torus axis using angles 2*pi*x/width and 2*pi*y/height, with mean resultant concentrationR in [0, 1]. Returns null for any axis whose resultant magnitude <= 1e-9.",
+    "nextStepActivity": "Non-mutating 1-step forward lookahead changedCells count and activityFraction."
+  },
+  "trajectoryDefinitions": {
+    "restore": "When restore=true (default), restores exact initial cells, nextPhase, and stepCount after sampling; when restore=false, leaves the field in the final stepped state.",
+    "firstRecurrenceStep": "Earliest step s >= 1 where (cells, nextPhase) matches initial state bit-for-bit, or null.",
+    "minMaxBlockEntropyBits": "minBlockEntropyBits and maxBlockEntropyBits are computed across every step 0..steps regardless of sampleEvery."
   },
   "transports": {
     "jsApi": {
@@ -95,16 +116,17 @@
         "describe()",
         "getState()",
         "execute(command)",
-        "batch(commands, { stopOnError?: boolean })"
+        "batch(commands, { stopOnError?: boolean, includeState?: \"all\" | \"last\" | \"none\" })"
       ]
     },
     "postMessage": {
-      "originPolicy": "Accepts commands from any origin and replies with flat fields to targetOrigin \"*\". If both command and commands are provided, commands takes precedence. Disable via ?agent=0.",
+      "originPolicy": "Accepts commands from any origin and replies with flat fields to targetOrigin \"*\". If both command and commands are provided, commands takes precedence. When ?agent=0 is set, replies with { type: \"NEON_AGENT_RES\", id, ok: false, code: \"E_AGENT_DISABLED\", error: \"...\" }.",
       "request": {
         "type": "NEON_AGENT_CMD",
         "id": "optional string | number",
         "command": "{ \"op\": \"...\", ... }",
-        "commands": "[{ \"op\": \"...\", ... }]"
+        "commands": "[{ \"op\": \"...\", ... }]",
+        "options": "{ \"stopOnError\"?: boolean, \"includeState\"?: \"all\" | \"last\" | \"none\" }"
       },
       "response": {
         "type": "NEON_AGENT_RES",
@@ -115,7 +137,7 @@
         "data": "optional payload",
         "error": "optional English string",
         "results": "optional AgentResponse[] (for batch)",
-        "state": "AgentStateSnapshot"
+        "state": "optional AgentStateSnapshot"
       }
     },
     "domConsole": {
@@ -148,7 +170,7 @@
         "size": "64 | 128 | 256 | 512",
         "preset": "single | colliding | cluster | random | empty",
         "seed": "non-empty string",
-        "density": "number in 0..1",
+        "density": "number in 0..1 (fills full torus for random, central 12x12 square for cluster; ignored by single/colliding/empty)",
         "rule": "base | rotation | 16 comma-separated ints 0..15 (bijection required unless allowNonReversible=1)",
         "allowNonReversible": "1 | true | 0 | false (default false)",
         "experiment": "path to a snapshot JSON, e.g. experiments/collision-base.json",
@@ -158,14 +180,14 @@
         "trails": "1 | true | 0 | false",
         "autoplay": "1 | true | 0 | false",
         "speed": "number in 1..240",
-        "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT, postMessage bridge, and DOM Agent console)"
+        "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT, DOM Agent console, and makes postMessage reply E_AGENT_DISABLED)"
       }
     }
   },
   "operations": [
     { "op": "help" },
     { "op": "getState" },
-    { "op": "getCells", "format": "liveCoords (default, [[x,y],...]) | array | binary" },
+    { "op": "getCells", "format": "liveCoords (default, [[x,y],...]) | array | binary (recommended for large grids)" },
     { "op": "exportSnapshot" },
     { "op": "exportConfig" },
     { "op": "importJson", "json": "string | object", "allowNonReversible": "boolean (default false)" },
@@ -213,7 +235,7 @@
     },
     {
       "op": "measureObservables",
-      "note": "Non-mutating readout of shannonEntropyBits, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, neighborPairCovariance, neighborPairCorrelation, toroidalCenterOfMass, and nextStepActivity."
+      "note": "Non-mutating readout of shannonEntropyBits, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, perimeterPerLiveCell, neighborPairCovariance, neighborPairCorrelation, toroidalCenterOfMass, and nextStepActivity."
     },
     {
       "op": "measureTrajectory",

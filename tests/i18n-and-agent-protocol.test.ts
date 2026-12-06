@@ -244,7 +244,13 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('1.2.0');
+    expect(llms).toContain('1.4.0');
+    expect(llms).toContain('Model Scope');
+    expect(llms).toContain('toy research model');
+    expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
+    expect(llms).toContain('E_NOT_REVERSIBLE');
+    expect(llms).toContain('perimeterPerLiveCell');
+    expect(llms).toContain('baselineNumber');
     expect(llms).toContain('data.passed');
     expect(llms).toContain('describe()');
     expect(llms).toContain('stopOnError');
@@ -254,6 +260,9 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     for (const opName of Object.keys(AGENT_PROTOCOL_SCHEMA.operations)) {
       expect(llms).toContain(opName);
     }
+
+    expect(fs.existsSync(path.resolve(process.cwd(), 'CHANGELOG.md'))).toBe(true);
+    expect(fs.existsSync(path.resolve(process.cwd(), 'docs/hero-art.jpg'))).toBe(true);
   });
 
   it('parses URL bootstrap parameters and records warnings for unknown, invalid, or overridden params', () => {
@@ -359,11 +368,25 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     ]);
 
     expect(batchRes.ok).toBe(true);
-    expect(batchRes.state.stepCount).toBe(6);
-    expect(batchRes.state.liveCells).toBe(2);
+    expect(batchRes.state?.stepCount).toBe(6);
+    expect(batchRes.state?.liveCells).toBe(2);
     expect((batchRes.results[2].data as { order: number }).order).toBe(2);
     expect((batchRes.results[3].data as { liveCells: number }).liveCells).toBe(2);
     expect((batchRes.results[4].data as { restored: boolean }).restored).toBe(true);
     expect((batchRes.results[5].data as { passed: boolean }).passed).toBe(true);
+
+    const lastOnly = await bridge.batch(
+      [{ op: 'step', count: 1 }, { op: 'step', count: 1 }],
+      { includeState: 'last' },
+    );
+    expect(lastOnly.ok).toBe(true);
+    expect(lastOnly.results[0].state).toBeUndefined();
+    expect(lastOnly.results[1].state).toBeUndefined();
+    expect(lastOnly.state?.stepCount).toBe(8);
+
+    const noState = await bridge.batch([{ op: 'step', count: 1 }], { includeState: 'none' });
+    expect(noState.ok).toBe(true);
+    expect(noState.results[0].state).toBeUndefined();
+    expect(noState.state).toBeUndefined();
   });
 });

@@ -1,0 +1,37 @@
+# Changelog
+
+All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
+
+## [1.4.0] — 2026-12-06
+### Fixed & Hardened
+- Guarded `setDirection(-1)` in paused state too on non-reversible rules (`E_NOT_REVERSIBLE`), and auto-reset `direction` to `1` when switching to a non-reversible rule.
+- Omitted the conservation summary line in the UI when `testReversibility` exits early on a non-reversible rule (`mismatchedCells === null`), preventing misleading `"conserved"` phrasing next to `FAIL`.
+- When `?agent=0` is active, `postMessage` now replies `{ type: "NEON_AGENT_RES", id, ok: false, code: "E_AGENT_DISABLED", error: ... }` instead of staying silent.
+- Removed silent `0.25..0.6` clamping on `cluster` preset density so requested `density` (`0..1`) is honored directly.
+- Added `includeState?: 'all' | 'last' | 'none'` option to `AgentBridge.batch()` to reduce large batch payloads.
+- Localized the remaining 3 `aria-label` controls (`aria.language`, `aria.cameraMode`, `aria.stepsToVerify`) and aligned `<html lang>` (`en`, `ru`, `zh`).
+
+### Documentation & Visuals
+- Added Model Scope & Disclaimer directly into `public/llms.txt`.
+- Documented `E_RULE_NOT_REVERSIBLE` vs `E_NOT_REVERSIBLE`, `density` preset semantics, `state.direction` vs `step.direction`, `perimeterPerLiveCell`, `baselineNumber`, main-thread synchronous execution notes, and `postMessage` origin behavior.
+- Added hero concept artwork (`docs/hero-art.jpg`) by БЕЗНОГИМ (`@meatfucker_bot`) to `README.md`.
+
+## [1.3.0] — 2026-12-06 (commit `6515e10`)
+- Guarded reverse `play` on non-reversible rules (`E_NOT_REVERSIBLE`) and wrapped `SimulationLoop.tick` in `try/catch` so step exceptions pause safely without killing `requestAnimationFrame`.
+- Rejected reserved `args.op` / `args.args` keys with `E_ARGS_CONFLICT`.
+- Preserved exact `density` (`0..1`) in `AppController` and `#input-density` (`min=0, max=100`).
+- Enforced strict snapshot `kind` / missing-`cells` / safe-integer `stepCount` / `offsets` length validation (`E_INVALID_SNAPSHOT`).
+- Made `MargolusEngine.loadState` atomic before mutating `cells` or `liveCount`.
+- Returned `null` per axis on undefined antipodal `toroidalCenterOfMass`, computed `measureTrajectory` entropy from unrounded density, and evaluated `min/maxBlockEntropyBits` across every step `0..steps`.
+
+## [1.2.0] — 2026-12-06 (commit `5f442e7`)
+- Added MIT `LICENSE`.
+- Added `E_ARGS_CONFLICT` when top-level fields conflict with `args`.
+- Split error codes (`E_JSON_SYNTAX`, `E_UNSUPPORTED_FORMAT_VERSION`, `E_INVALID_SNAPSHOT`, `E_FETCH_FAILED`, `E_AGENT_DISABLED`).
+- Added `allowNonReversible` on `importJson` / `loadExperiment`, non-empty `seed` check, `meanAbsPopcountDelta`, split `neighborPairCovariance` / normalized `neighborPairCorrelation`, unknown URL parameter warnings, and `?agent=0` DOM console disabling.
+
+## [1.1.0] — 2026-12-06 (commit `5b1a92b`)
+- Added strict API validation with English error codes, `args` wrapper support, `analyzeRule`, `measureObservables`, `measureTrajectory`, `urlWarnings`, `?agent=0`, and Issue/PR contribution templates (`AGENTS.md`, `CONTRIBUTING.md`).
+
+## [1.0.0] — 2026-12-06 (commit `21895f7`)
+- Initial release: pure TypeScript 2×2 Margolus torus engine, Three.js shader renderer, EN/RU/ZH UI, 16-rule editor, 1000-step reversibility self-test, snapshot import/export, and Agent Control Protocol.

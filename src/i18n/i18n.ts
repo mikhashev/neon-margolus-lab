@@ -36,7 +36,7 @@ class I18nService {
   public setLocale(next: Locale, persist = true): void {
     this.locale = next;
     if (typeof document !== 'undefined') {
-      document.documentElement.lang = next === 'zh' ? 'zh-CN' : next;
+      document.documentElement.lang = next;
       document.title = this.t('doc.title');
       this.applyDomTranslations();
     }
@@ -88,6 +88,13 @@ class I18nService {
       const key = el.dataset.i18nPlaceholder as TranslationKey | undefined;
       if (key) {
         el.placeholder = this.t(key);
+      }
+    });
+
+    document.querySelectorAll<HTMLElement>('[data-i18n-aria]').forEach((el) => {
+      const key = el.dataset.i18nAria as TranslationKey | undefined;
+      if (key) {
+        el.setAttribute('aria-label', this.t(key));
       }
     });
   }

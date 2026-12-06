@@ -1,6 +1,9 @@
 export const TRANSLATIONS = {
   en: {
     'doc.title': 'Neon — Reversible Margolus Cellular Automaton Lab',
+    'aria.language': 'Language',
+    'aria.cameraMode': 'Camera mode',
+    'aria.stepsToVerify': 'Steps to verify',
     'brand.title': 'NEON // Reversible Margolus Lab',
     'brand.subtitle': '2D block cellular automaton on a torus · 2×2 · reversible digital physics',
 
@@ -184,6 +187,9 @@ export const TRANSLATIONS = {
 
   ru: {
     'doc.title': 'Neon — Лаборатория обратимого клеточного мира Марголуса',
+    'aria.language': 'Язык интерфейса',
+    'aria.cameraMode': 'Режим камеры',
+    'aria.stepsToVerify': 'Число шагов проверки',
     'brand.title': 'NEON // Обратимая лаборатория Марголуса',
     'brand.subtitle': 'Двумерный блочный клеточный автомат на торе · 2×2 · обратимая цифровая физика',
 
@@ -367,6 +373,9 @@ export const TRANSLATIONS = {
 
   zh: {
     'doc.title': 'Neon — 可逆 Margolus 元胞自动机实验室',
+    'aria.language': '界面语言',
+    'aria.cameraMode': '视角模式',
+    'aria.stepsToVerify': '检测步数',
     'brand.title': 'NEON // 可逆 Margolus 实验室',
     'brand.subtitle': '环面上的二维分块元胞自动机 · 2×2 · 可逆数字物理实验',
 

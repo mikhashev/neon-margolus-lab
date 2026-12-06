@@ -219,10 +219,13 @@ describe('Audit regression tests (v1.3.0 fixes for all 10 review findings)', () 
       }).createAgentHost;
 
       const bridge = new AgentBridge(createAgentHost.call(ctrl));
+      // Guard rejects reverse direction even while paused on a non-reversible rule
       const d = await bridge.execute({ op: 'setDirection', direction: -1 });
-      expect(d.ok).toBe(true);
+      expect(d.ok).toBe(false);
+      expect(d.code).toBe('E_NOT_REVERSIBLE');
 
-      // Guard rejects reverse playback on non-reversible rule before mutating isRunning
+      // Even if direction is forced internally to -1, play() rejects before mutating isRunning
+      loop.setDirection(-1);
       const playBlocked = await bridge.execute({ op: 'play' });
       expect(playBlocked.ok).toBe(false);
       expect(playBlocked.code).toBe('E_NOT_REVERSIBLE');
