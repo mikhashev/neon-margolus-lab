@@ -2,12 +2,18 @@ import {
   AGENT_PROTOCOL_ID,
   AGENT_PROTOCOL_VERSION,
   AgentBridge,
+  AgentProtocolError,
   type AgentLabHost,
   type AgentStateSnapshot,
   parseUrlBootstrapConfig,
 } from '../agent/AgentProtocol.ts';
 import { SimulationLoop, type LoopMetrics } from '../app/SimulationLoop.ts';
 import { MargolusEngine } from '../core/engine.ts';
+import {
+  analyzeRule,
+  measureFieldObservables,
+  measureTrajectory,
+} from '../core/observables.ts';
 import { applyPreset } from '../core/presets.ts';
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import {
@@ -15,6 +21,7 @@ import {
   ROTATION_CW_RULE,
   generateArbitraryPermutationRule,
   generateConservativeRule,
+  validateRule,
 } from '../core/rules.ts';
 import { exportConfig, exportSnapshot, parseAndValidateImport } from '../core/serialization.ts';
 import type {
@@ -55,6 +62,7 @@ export class AppController {
   private isPainting = false;
   private lastPaintCell: { x: number; y: number } | null = null;
   private baselineNumber = 0;
+  private urlWarnings: string[] = [];
 
   private params: SnapshotParams = {
     seed: 'neon-2026',
@@ -171,8 +179,13 @@ export class AppController {
       },
     });
 
+    const { config: bootCfg, warnings } = parseUrlBootstrapConfig(window.location.search);
+    this.urlWarnings = warnings;
+
     this.agentBridge = new AgentBridge(this.createAgentHost());
-    this.agentBridge.installBrowserGlobals();
+    if (!bootCfg.agentDisabled) {
+      this.agentBridge.installBrowserGlobals();
+    }
 
     this.bindEvents();
     this.syncLanguageUI();
@@ -183,7 +196,7 @@ export class AppController {
     this.scene.renderFrame();
     this.loop.start();
 
-    void this.applyBootstrapFromUrl();
+    void this.applyBootstrapFromUrl(bootCfg);
   }
 
   private createAgentHost(): AgentLabHost {
@@ -208,11 +221,17 @@ export class AppController {
       },
       exportSnapshot: () => exportSnapshot(this.engine, this.params),
       exportConfig: () => exportConfig(this.engine),
-      importJson: (rawJson) => this.importFromRawJsonOrThrow(rawJson),
-      loadExperiment: (path) => this.loadBundledExperimentOrThrow(path),
+      importJson: (rawJson) => this.importFromRawJsonOrThrow(rawJson, 'en'),
+      loadExperiment: (path) => this.loadBundledExperimentOrThrow(path, 'en', false),
       play: () => this.setRunning(true),
       pause: () => this.setRunning(false),
       step: (count, direction) => {
+        if (direction === -1 && !this.engine.inverseRule) {
+          throw new AgentProtocolError(
+            'E_NOT_REVERSIBLE',
+            'Backward step is impossible: current rule table is not a reversible permutation of 0..15.',
+          );
+        }
         if (this.loop.isRunning()) this.setRunning(false);
         for (let i = 0; i < count; i += 1) {
           if (direction === 1) {
@@ -225,14 +244,11 @@ export class AppController {
         this.refreshStateUI(false);
       },
       setDirection: (direction) => this.setDirection(direction),
-      setSpeed: (stepsPerSec) => this.setTargetSpeed(Math.max(1, Math.min(240, stepsPerSec))),
+      setSpeed: (stepsPerSec) => this.setTargetSpeed(stepsPerSec),
       reset: () => this.resetToCurrentPreset(),
       setField: (opts) => {
         this.setRunning(false);
         const size = opts.size ?? (this.engine.width as FieldSize);
-        if (![64, 128, 256, 512].includes(size)) {
-          throw new Error(`Unsupported size: ${String(size)}. Allowed: 64, 128, 256, 512.`);
-        }
         if (opts.preset !== undefined) {
           this.params.preset = opts.preset;
           this.selectPreset.value = opts.preset;
@@ -242,9 +258,8 @@ export class AppController {
           this.inputSeed.value = opts.seed;
         }
         if (opts.density !== undefined) {
-          const d = Math.max(0, Math.min(1, opts.density));
-          this.params.density = d;
-          const pct = Math.max(1, Math.min(90, Math.round(d * 100)));
+          this.params.density = opts.density;
+          const pct = Math.max(1, Math.min(90, Math.round(opts.density * 100)));
           this.inputDensity.value = String(pct);
           this.labelDensity.textContent = `${pct}%`;
         }
@@ -253,12 +268,17 @@ export class AppController {
         this.updatePresetDescription();
       },
       setCells: (cells) => {
+        for (const c of cells) {
+          if (c.x < 0 || c.x >= this.engine.width || c.y < 0 || c.y >= this.engine.height) {
+            throw new AgentProtocolError(
+              'E_OUT_OF_BOUNDS',
+              `Coordinates (${c.x}, ${c.y}) are out of bounds for ${this.engine.width}x${this.engine.height}.`,
+            );
+          }
+        }
         if (this.loop.isRunning()) this.setRunning(false);
         let changed = false;
         for (const c of cells) {
-          if (c.value !== 0 && c.value !== 1) {
-            throw new Error(`Cell value must be 0 or 1 (got ${String(c.value)}).`);
-          }
           if (this.engine.setCell(c.x, c.y, c.value)) {
             changed = true;
           }
@@ -283,8 +303,24 @@ export class AppController {
         this.scene.fieldRenderer.syncFromEngine(this.engine, false);
         this.refreshStateUI(true);
       },
-      setRule: (rule) => {
+      setRule: (rule, allowNonReversible) => {
+        const validation = validateRule(rule);
+        if (!validation.validStructure) {
+          throw new AgentProtocolError(
+            'E_RULE_INVALID',
+            validation.errors[0] ?? 'Field "rule" must be an array of 16 integers 0..15.',
+          );
+        }
+        if (!validation.isReversible && !allowNonReversible) {
+          throw new AgentProtocolError(
+            'E_RULE_NOT_REVERSIBLE',
+            `${validation.errors.join(' ')} Pass allowNonReversible: true to load a non-bijective rule.`,
+          );
+        }
         this.applyRuleChange(rule, i18n.t('toast.baseRuleApplied'));
+        if (!validation.isParticleConserving) {
+          this.setRuleEditorMode('experimental');
+        }
       },
       swapRuleOutput: (input, output) => {
         this.handleSwapRuleOutput(input, output);
@@ -301,6 +337,12 @@ export class AppController {
         return generated;
       },
       inspectBlock: (x, y, phase): BlockInspection => {
+        if (x < 0 || x >= this.engine.width || y < 0 || y >= this.engine.height) {
+          throw new AgentProtocolError(
+            'E_OUT_OF_BOUNDS',
+            `Coordinates (${x}, ${y}) are out of bounds for ${this.engine.width}x${this.engine.height}.`,
+          );
+        }
         this.selectedCell = { x, y };
         const info = this.engine.inspectBlockAtCell(x, y, phase ?? this.engine.nextPhase);
         this.scene.fieldRenderer.setSelectedBlock(info);
@@ -308,7 +350,30 @@ export class AppController {
         return info;
       },
       testReversibility: (steps): ReversibilityTestResult => {
-        return this.runAndDisplayReversibilityCheck(steps);
+        return this.runAndDisplayReversibilityCheck(steps, 'en');
+      },
+      analyzeRule: (rule) => {
+        const target = rule ?? Array.from(this.engine.rule);
+        const validation = validateRule(target);
+        if (!validation.validStructure) {
+          throw new AgentProtocolError(
+            'E_RULE_INVALID',
+            validation.errors[0] ?? 'Invalid rule table.',
+          );
+        }
+        return analyzeRule(target);
+      },
+      measureObservables: () => {
+        return measureFieldObservables(this.engine);
+      },
+      measureTrajectory: (steps, sampleEvery, restore) => {
+        if (this.loop.isRunning()) this.setRunning(false);
+        const res = measureTrajectory(this.engine, steps, sampleEvery, restore);
+        if (!restore) {
+          this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+          this.refreshStateUI(false);
+        }
+        return res;
       },
       setView: (opts) => {
         if (opts.camera) this.setCameraMode(opts.camera);
@@ -323,17 +388,19 @@ export class AppController {
           this.scene.fieldRenderer.syncFromEngine(this.engine, false);
         }
       },
-      setLanguage: (locale) => this.changeLanguage(locale),
+      setLanguage: (locale, persist) => this.changeLanguage(locale, persist),
     };
   }
 
-  private async applyBootstrapFromUrl(): Promise<void> {
-    const cfg = parseUrlBootstrapConfig(window.location.search);
+  private async applyBootstrapFromUrl(
+    cfg: ReturnType<typeof parseUrlBootstrapConfig>['config'],
+  ): Promise<void> {
     if (cfg.experiment) {
       try {
-        await this.loadBundledExperimentOrThrow(cfg.experiment);
-      } catch {
-        // ignore invalid bootstrap experiment URL
+        await this.loadBundledExperimentOrThrow(cfg.experiment, 'en', false);
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        this.urlWarnings.push(`Failed to load URL experiment "${cfg.experiment}": ${detail}`);
       }
     } else if (cfg.size || cfg.preset || cfg.seed || cfg.density !== undefined) {
       const size = cfg.size ?? (this.engine.width as FieldSize);
@@ -357,9 +424,16 @@ export class AppController {
     }
 
     if (cfg.rule) {
-      this.applyRuleChange(cfg.rule, i18n.t('toast.baseRuleApplied'));
-      if (!this.engine.ruleValidation.isParticleConserving) {
-        this.setRuleEditorMode('experimental');
+      const ruleVal = validateRule(cfg.rule);
+      if (!ruleVal.isReversible && !cfg.allowNonReversible) {
+        this.urlWarnings.push(
+          'Ignored non-reversible URL param "rule" (add allowNonReversible=1 to permit non-bijective rules).',
+        );
+      } else {
+        this.applyRuleChange(cfg.rule, i18n.t('toast.baseRuleApplied'));
+        if (!ruleVal.isParticleConserving) {
+          this.setRuleEditorMode('experimental');
+        }
       }
     }
     if (cfg.speed !== undefined) {
@@ -367,13 +441,17 @@ export class AppController {
     }
     if (cfg.steps !== undefined && cfg.steps !== 0) {
       const dir: 1 | -1 = cfg.steps > 0 ? 1 : -1;
-      const count = Math.abs(cfg.steps);
-      for (let i = 0; i < count; i += 1) {
-        if (dir === 1) this.engine.stepForward();
-        else this.engine.stepBackward();
+      if (dir === -1 && !this.engine.inverseRule) {
+        this.urlWarnings.push('Ignored negative URL param "steps" because active rule is not reversible.');
+      } else {
+        const count = Math.abs(cfg.steps);
+        for (let i = 0; i < count; i += 1) {
+          if (dir === 1) this.engine.stepForward();
+          else this.engine.stepBackward();
+        }
+        this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+        this.refreshStateUI(false);
       }
-      this.scene.fieldRenderer.syncFromEngine(this.engine, true);
-      this.refreshStateUI(false);
     }
     if (cfg.camera) this.setCameraMode(cfg.camera);
     if (cfg.showBlockGrid !== undefined) {
@@ -391,12 +469,12 @@ export class AppController {
   }
 
   private bindEvents(): void {
-    // Language switcher
+    // Language switcher (persists user preference to localStorage)
     this.langButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const lang = btn.dataset.lang as Locale | undefined;
         if (lang) {
-          this.changeLanguage(lang);
+          this.changeLanguage(lang, true);
         }
       });
     });
@@ -474,7 +552,7 @@ export class AppController {
     // Reversibility check
     this.btnTestReversibility.addEventListener('click', () => {
       const steps = Number(this.selectTestSteps.value) || 1000;
-      this.runAndDisplayReversibilityCheck(steps);
+      this.runAndDisplayReversibilityCheck(steps, i18n.getLocale());
     });
 
     // Right panel tabs
@@ -547,7 +625,15 @@ export class AppController {
       );
     });
     this.btnAgentEx3.addEventListener('click', () => {
-      this.agentCmdInput.value = '{"op":"getState"}';
+      this.agentCmdInput.value = JSON.stringify(
+        [
+          { op: 'analyzeRule' },
+          { op: 'measureObservables' },
+          { op: 'measureTrajectory', steps: 12, sampleEvery: 4, restore: true },
+        ],
+        null,
+        2,
+      );
     });
 
     // Canvas pointer interactions
@@ -574,7 +660,9 @@ export class AppController {
       this.agentCmdOutput.textContent = JSON.stringify(
         {
           ok: false,
+          code: 'E_JSON_SYNTAX',
           error: `JSON parse error: ${msg}`,
+          state: this.getAgentStateSnapshot(),
         },
         null,
         2,
@@ -582,8 +670,8 @@ export class AppController {
     }
   }
 
-  private changeLanguage(locale: Locale): void {
-    i18n.setLocale(locale);
+  private changeLanguage(locale: Locale, persist: boolean): void {
+    i18n.setLocale(locale, persist);
     this.syncLanguageUI();
     this.updatePresetDescription();
     this.refreshRuleUI();
@@ -644,6 +732,10 @@ export class AppController {
     if (dir === 1) {
       this.engine.stepForward();
     } else {
+      if (!this.engine.inverseRule) {
+        this.showToast(i18n.t('rule.notBijection'));
+        return;
+      }
       this.engine.stepBackward();
     }
     this.scene.fieldRenderer.syncFromEngine(this.engine, true);
@@ -809,10 +901,13 @@ export class AppController {
 
   private handleSwapRuleOutput(inputCode: number, targetOutputCode: number): void {
     if (!Number.isInteger(inputCode) || inputCode < 0 || inputCode > 15) {
-      throw new Error(`Invalid input code: ${String(inputCode)}`);
+      throw new AgentProtocolError('E_INVALID_CODE', `Invalid input code: ${String(inputCode)}`);
     }
     if (!Number.isInteger(targetOutputCode) || targetOutputCode < 0 || targetOutputCode > 15) {
-      throw new Error(`Invalid output code: ${String(targetOutputCode)}`);
+      throw new AgentProtocolError(
+        'E_INVALID_CODE',
+        `Invalid output code: ${String(targetOutputCode)}`,
+      );
     }
 
     if (this.loop.isRunning()) {
@@ -858,11 +953,14 @@ export class AppController {
     this.refreshInspector();
   }
 
-  private runAndDisplayReversibilityCheck(steps: number): ReversibilityTestResult {
+  private runAndDisplayReversibilityCheck(
+    steps: number,
+    displayLocale: Locale,
+  ): ReversibilityTestResult {
     if (this.loop.isRunning()) {
       this.setRunning(false);
     }
-    const result = runReversibilitySelfTest(this.engine, steps, i18n.getLocale());
+    const result = runReversibilitySelfTest(this.engine, steps, displayLocale);
 
     this.reversibilityResultEl.className = `test-result ${result.passed ? 'pass' : 'fail'}`;
     const massLine =
@@ -892,7 +990,7 @@ export class AppController {
   private downloadJson(isSnapshot: boolean): void {
     const payload = isSnapshot
       ? exportSnapshot(this.engine, this.params, {
-          name: `Snapshot ${this.engine.width}×${this.engine.height} (step ${this.engine.stepCount})`,
+          name: `Snapshot ${this.engine.width}x${this.engine.height} (step ${this.engine.stepCount})`,
         })
       : exportConfig(this.engine);
 
@@ -911,8 +1009,8 @@ export class AppController {
     this.showToast(isSnapshot ? i18n.t('toast.exportedSnap') : i18n.t('toast.exportedCfg'));
   }
 
-  private importFromRawJsonOrThrow(raw: string): void {
-    const parsed = parseAndValidateImport(raw, i18n.getLocale());
+  private importFromRawJsonOrThrow(raw: string, validationLocale: Locale): void {
+    const parsed = parseAndValidateImport(raw, validationLocale);
     this.setRunning(false);
 
     const { config, snapshot } = parsed;
@@ -966,7 +1064,7 @@ export class AppController {
     this.importErrorEl.textContent = '';
 
     try {
-      this.importFromRawJsonOrThrow(raw);
+      this.importFromRawJsonOrThrow(raw, i18n.getLocale());
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.importErrorEl.textContent = msg;
@@ -974,22 +1072,28 @@ export class AppController {
     }
   }
 
-  private async loadBundledExperimentOrThrow(relativePath: string): Promise<void> {
+  private async loadBundledExperimentOrThrow(
+    relativePath: string,
+    validationLocale: Locale,
+    populateImportBox: boolean,
+  ): Promise<void> {
     const cleanPath = relativePath.replace(/^\.?\//, '');
     const resp = await fetch(`./${cleanPath}`);
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
     }
     const text = await resp.text();
-    this.textareaImport.value = text;
-    this.importFromRawJsonOrThrow(text);
+    this.importFromRawJsonOrThrow(text, validationLocale);
+    if (populateImportBox) {
+      this.textareaImport.value = text;
+    }
   }
 
   private async loadBundledExperiment(relativePath: string): Promise<void> {
     this.importErrorEl.classList.add('hidden');
     this.importErrorEl.textContent = '';
     try {
-      await this.loadBundledExperimentOrThrow(relativePath);
+      await this.loadBundledExperimentOrThrow(relativePath, i18n.getLocale(), true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.importErrorEl.textContent = i18n.t('err.loadExp', { path: relativePath, msg });
@@ -1106,6 +1210,7 @@ export class AppController {
       isSelfInverse: this.engine.ruleValidation.isSelfInverse,
       rule: Array.from(this.engine.rule),
       baselineNumber: this.baselineNumber,
+      urlWarnings: [...this.urlWarnings],
     };
   }
 }

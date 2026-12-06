@@ -9,8 +9,8 @@ import {
   validateRule,
 } from '../src/core/rules.ts';
 
-describe('Кодирование блоков 2×2 и таблицы правил', () => {
-  it('кодирует и декодирует все 16 комбинаций 2×2 строго по формуле a + 2b + 4c + 8d', () => {
+describe('2x2 block encoding and rule table validation', () => {
+  it('encodes and decodes all 16 combinations strictly via a + 2b + 4c + 8d', () => {
     for (let a = 0; a <= 1; a += 1) {
       for (let b = 0; b <= 1; b += 1) {
         for (let c = 0; c <= 1; c += 1) {
@@ -29,7 +29,7 @@ describe('Кодирование блоков 2×2 и таблицы прави�
     expect(flat).toEqual(Array.from({ length: 16 }, (_, i) => i));
   });
 
-  it('базовое правило корректно меняет 1↔8, 2↔4, 6↔9, обратимо и сохраняет частицы', () => {
+  it('base rule swaps 1<->8, 2<->4, 6<->9, is reversible, self-inverse, and particle-conserving', () => {
     expect(BASE_RULE).toEqual([0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15]);
     const validation = validateRule(BASE_RULE);
     expect(validation.validStructure).toBe(true);
@@ -42,7 +42,7 @@ describe('Кодирование блоков 2×2 и таблицы прави�
     expect(Array.from(inv!)).toEqual(BASE_RULE);
   });
 
-  it('правило поворота 90° обратимо, консервативно и заведомо НЕ самообратимо', () => {
+  it('90-degree clockwise rotation rule is reversible, conservative, and non-self-inverse', () => {
     const validation = validateRule(ROTATION_CW_RULE);
     expect(validation.validStructure).toBe(true);
     expect(validation.isReversible).toBe(true);
@@ -58,8 +58,8 @@ describe('Кодирование блоков 2×2 и таблицы прави�
     }
   });
 
-  it('раздельно диагностирует необратимые таблицы и таблицы без сохранения частиц', () => {
-    // Необратимое правило с дубликатами (1 и 8 оба отображаются в 8)
+  it('diagnoses reversibility and particle conservation independently', () => {
+    // Non-reversible rule with duplicates (both 1 and 8 map to 8)
     const nonReversible = [0, 8, 4, 3, 2, 5, 9, 7, 8, 6, 10, 11, 12, 13, 14, 15];
     const v1 = validateRule(nonReversible);
     expect(v1.validStructure).toBe(true);
@@ -69,7 +69,7 @@ describe('Кодирование блоков 2×2 и таблицы прави�
     expect(v1.missingOutputs).toEqual([1]);
     expect(computeInverseRule(nonReversible)).toBeNull();
 
-    // Обратимое правило, НЕ сохраняющее число частиц (swap 0 ↔ 15)
+    // Reversible rule that does not conserve particle count (swap 0 <-> 15)
     const nonConserving = [15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0];
     const v2 = validateRule(nonConserving);
     expect(v2.validStructure).toBe(true);
@@ -79,7 +79,7 @@ describe('Кодирование блоков 2×2 и таблицы прави�
     expect(computeInverseRule(nonConserving)).not.toBeNull();
   });
 
-  it('генераторы правил детерминированы по seed', () => {
+  it('seeded rule generators are deterministic', () => {
     const c1 = generateConservativeRule('alpha-42');
     const c2 = generateConservativeRule('alpha-42');
     expect(c1).toEqual(c2);

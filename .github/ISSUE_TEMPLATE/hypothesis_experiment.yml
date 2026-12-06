@@ -1,0 +1,39 @@
+name: Scientific Hypothesis or Experiment
+description: Propose a falsifiable cellular automaton hypothesis, rule family, or new bundled experiment.
+title: "[Hypothesis]: "
+labels: ["experiment", "research"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit reproducible hypotheses, glider/collision discoveries, recurrence bounds, or new rule tables.
+        Use `analyzeRule`, `measureObservables`, and `measureTrajectory` in the Agent API to gather quantitative data.
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hypothesis & Rationale
+      description: State a clear, falsifiable claim (avoid unverified claims about real physics or cosmology).
+    validations:
+      required: true
+  - type: input
+    id: rule_table
+    attributes:
+      label: 16-Entry Rule Table
+      description: Comma-separated permutation of integers 0..15.
+      placeholder: "0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15"
+    validations:
+      required: true
+  - type: textarea
+    id: observables
+    attributes:
+      label: Quantitative Measurements (analyzeRule / measureObservables / measureTrajectory)
+      description: Paste JSON output from the Agent API or unit tests.
+    validations:
+      required: true
+  - type: textarea
+    id: snapshot_or_url
+    attributes:
+      label: Reproducible URL or formatVersion=1 Snapshot
+      placeholder: "?size=64&preset=colliding&rule=rotation&steps=12"
+    validations:
+      required: true

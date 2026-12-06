@@ -37,8 +37,8 @@
     15
   ],
   "kind": "neon-margolus-snapshot",
-  "name": "Компактный кластер 128×128",
-  "description": "Компактный кластер 12x12 на торе 128x128 с базовым консервативным правилом.",
+  "name": "Compact Cluster 128x128",
+  "description": "Seeded 12x12 compact cluster on a 128x128 torus under the base conservative rule.",
   "nextPhase": 0,
   "stepCount": 0,
   "params": {

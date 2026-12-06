@@ -10,9 +10,19 @@ import {
   parseUrlBootstrapConfig,
 } from '../src/agent/AgentProtocol.ts';
 import { MargolusEngine } from '../src/core/engine.ts';
+import {
+  analyzeRule,
+  measureFieldObservables,
+  measureTrajectory,
+} from '../src/core/observables.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
-import { BASE_RULE, generateArbitraryPermutationRule, generateConservativeRule } from '../src/core/rules.ts';
+import {
+  BASE_RULE,
+  generateArbitraryPermutationRule,
+  generateConservativeRule,
+  validateRule,
+} from '../src/core/rules.ts';
 import { exportConfig, exportSnapshot, parseAndValidateImport } from '../src/core/serialization.ts';
 import type { FieldSize, Locale, PresetId } from '../src/core/types.ts';
 import { TRANSLATIONS } from '../src/i18n/translations.ts';
@@ -58,6 +68,7 @@ function createMockHost(): AgentLabHost {
     isSelfInverse: engine.ruleValidation.isSelfInverse,
     rule: Array.from(engine.rule),
     baselineNumber,
+    urlWarnings: [],
   });
 
   return {
@@ -74,7 +85,7 @@ function createMockHost(): AgentLabHost {
     exportSnapshot: () => exportSnapshot(engine, { seed, density, preset, edited: false }),
     exportConfig: () => exportConfig(engine),
     importJson: (raw) => {
-      const parsed = parseAndValidateImport(raw, locale);
+      const parsed = parseAndValidateImport(raw, 'en');
       engine = new MargolusEngine({
         width: parsed.config.width,
         height: parsed.config.height,
@@ -129,7 +140,14 @@ function createMockHost(): AgentLabHost {
       engine.clear();
       baselineNumber += 1;
     },
-    setRule: (rule) => {
+    setRule: (rule, allowNonReversible) => {
+      const val = validateRule(rule);
+      if (!val.validStructure) {
+        throw new Error(val.errors[0] ?? 'Invalid rule.');
+      }
+      if (!val.isReversible && !allowNonReversible) {
+        throw new Error(val.errors.join(' '));
+      }
       engine.setRule(rule);
       baselineNumber += 1;
     },
@@ -151,7 +169,11 @@ function createMockHost(): AgentLabHost {
       return r;
     },
     inspectBlock: (x, y, phase) => engine.inspectBlockAtCell(x, y, phase ?? engine.nextPhase),
-    testReversibility: (steps) => runReversibilitySelfTest(engine, steps, locale),
+    testReversibility: (steps) => runReversibilitySelfTest(engine, steps, 'en'),
+    analyzeRule: (rule) => analyzeRule(rule ?? Array.from(engine.rule)),
+    measureObservables: () => measureFieldObservables(engine),
+    measureTrajectory: (steps, sampleEvery, restore) =>
+      measureTrajectory(engine, steps, sampleEvery, restore),
     setView: (opts) => {
       if (opts.camera) camera = opts.camera;
       if (opts.showBlockGrid !== undefined) showBlockGrid = opts.showBlockGrid;
@@ -163,7 +185,7 @@ function createMockHost(): AgentLabHost {
   };
 }
 
-describe('i18n dictionaries, credits, and Agent Control Protocol', () => {
+describe('i18n dictionaries, credits, and Agent Control Protocol v1.1.0', () => {
   it('en, ru, and zh dictionaries have exact 100% key parity and include required credits', () => {
     const enKeys = Object.keys(TRANSLATIONS.en).sort();
     const ruKeys = Object.keys(TRANSLATIONS.ru).sort();
@@ -182,18 +204,38 @@ describe('i18n dictionaries, credits, and Agent Control Protocol', () => {
     }
   });
 
-  it('public/agent-protocol.json is valid JSON matching protocol id and version', () => {
+  it('src/core/ contains no Cyrillic or CJK outside localized UI formatters', () => {
+    const coreDir = path.resolve(process.cwd(), 'src/core');
+    const files = fs.readdirSync(coreDir).filter((f) => f.endsWith('.ts'));
+    const allowedLocalized = new Set(['reversibilityTest.ts', 'serialization.ts']);
+
+    for (const file of files) {
+      if (allowedLocalized.has(file)) continue;
+      const content = fs.readFileSync(path.join(coreDir, file), 'utf-8');
+      expect(content).not.toMatch(/[\u0400-\u04FF\u4E00-\u9FFF]/);
+    }
+  });
+
+  it('public/agent-protocol.json and public/llms.txt match v1.1.0 contract', () => {
     const raw = fs.readFileSync(path.resolve(process.cwd(), 'public/agent-protocol.json'), 'utf-8');
     const manifest = JSON.parse(raw) as { protocol: string; version: string; operations: unknown[] };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBeGreaterThan(15);
+    expect(manifest.operations.length).toBe(26);
+
+    const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
+    expect(llms).toContain('data.passed');
+    expect(llms).toContain('describe()');
+    expect(llms).toContain('stopOnError');
+    expect(llms).toContain('bug_report.yml');
+    expect(llms).toContain('hypothesis_experiment.yml');
   });
 
-  it('parses URL bootstrap query parameters deterministically', () => {
-    const cfg = parseUrlBootstrapConfig(
-      '?lang=zh&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=0&rule=rotation&speed=60',
+  it('parses URL bootstrap parameters and records warnings for invalid or overridden params', () => {
+    const { config: cfg, warnings } = parseUrlBootstrapConfig(
+      '?lang=zh&size=64&preset=colliding&steps=6&camera=3d&grid=true&trails=false&rule=rotation&speed=60',
     );
+    expect(warnings).toEqual([]);
     expect(cfg.locale).toBe('zh');
     expect(cfg.size).toBe(64);
     expect(cfg.preset).toBe('colliding');
@@ -203,34 +245,90 @@ describe('i18n dictionaries, credits, and Agent Control Protocol', () => {
     expect(cfg.trailsEnabled).toBe(false);
     expect(cfg.speed).toBe(60);
     expect(cfg.rule?.length).toBe(16);
+
+    const bad = parseUrlBootstrapConfig(
+      '?lang=xx&size=77&preset=nope&density=abc&steps=nope&camera=vr&experiment=experiments/collision-base.json',
+    );
+    expect(bad.warnings.length).toBeGreaterThanOrEqual(6);
   });
 
-  it('AgentBridge executes single commands, batches, reversibility self-tests, and rejects invalid ops', async () => {
-    const bridge = new AgentBridge(createMockHost());
+  it('rejects all invalid inputs cleanly without mutating state and supports args wrapper', async () => {
+    const host = createMockHost();
+    const bridge = new AgentBridge(host);
+    await bridge.execute({ op: 'setLanguage', locale: 'ru' });
+    const baselineState = host.getState();
 
+    const invalidCases: Array<{ cmd: unknown; code: string }> = [
+      { cmd: { op: 'setField', preset: 'nope' }, code: 'E_INVALID_PRESET' },
+      { cmd: { op: 'setField', size: 64, preset: 'random', density: 'abc' }, code: 'E_INVALID_DENSITY' },
+      { cmd: { op: 'setField', size: 64, preset: 'random', density: 5 }, code: 'E_INVALID_DENSITY' },
+      { cmd: { op: 'setView', camera: 'vr' }, code: 'E_INVALID_CAMERA' },
+      { cmd: { op: 'setView', showBlockGrid: 'yes' }, code: 'E_INVALID_TYPE' },
+      { cmd: { op: 'getCells', format: 'xml' }, code: 'E_INVALID_FORMAT' },
+      { cmd: { op: 'generateRule', mode: 'weird' }, code: 'E_INVALID_MODE' },
+      { cmd: { op: 'inspectBlock', x: 3, y: 3, phase: 7 }, code: 'E_INVALID_PHASE' },
+      { cmd: { op: 'setSpeed', stepsPerSec: 999 }, code: 'E_INVALID_SPEED' },
+      { cmd: { op: 'setRule', rule: [0, 0, 0] }, code: 'E_RULE_INVALID' },
+      { cmd: { op: 'setRule', rule: new Array(16).fill(0) }, code: 'E_RULE_NOT_REVERSIBLE' },
+    ];
+
+    for (const { cmd, code } of invalidCases) {
+      const res = await bridge.execute(cmd);
+      expect(res.ok).toBe(false);
+      expect(res.code).toBe(code);
+      // API errors stay strictly in English even when UI locale is Russian
+      expect(res.error).not.toMatch(/[\u0400-\u04FF\u4E00-\u9FFF]/);
+      expect(res.state.liveCells).toBe(baselineState.liveCells);
+      expect(res.state.preset).toBe(baselineState.preset);
+      expect(res.state.camera).toBe(baselineState.camera);
+    }
+
+    // args wrapper executes accurately
+    const s0 = host.getState().stepCount;
+    const wrapped = await bridge.execute({ op: 'step', args: { count: 3 } });
+    expect(wrapped.ok).toBe(true);
+    expect(wrapped.state.stepCount - s0).toBe(3);
+
+    // allowNonReversible lets callers test broken rules intentionally
+    const nonRevRes = await bridge.execute({
+      op: 'setRule',
+      rule: new Array(16).fill(0),
+      allowNonReversible: true,
+    });
+    expect(nonRevRes.ok).toBe(true);
+    expect(nonRevRes.state.isReversible).toBe(false);
+
+    const revCheck = await bridge.execute({ op: 'testReversibility', steps: 50 });
+    expect(revCheck.ok).toBe(true);
+    const revData = revCheck.data as {
+      passed: boolean;
+      mismatchedCells: number | null;
+      phaseMatched: boolean | null;
+      stepCountMatched: boolean | null;
+    };
+    expect(revData.passed).toBe(false);
+    expect(revData.mismatchedCells).toBeNull();
+    expect(revData.phaseMatched).toBeNull();
+    expect(revData.stepCountMatched).toBeNull();
+  });
+
+  it('executes scientific batch operations cleanly', async () => {
+    const bridge = new AgentBridge(createMockHost());
     const batchRes = await bridge.batch([
-      { op: 'setLanguage', locale: 'ru' },
       { op: 'setField', size: 64, preset: 'colliding' },
       { op: 'step', count: 6 },
-      { op: 'inspectBlock', x: 32, y: 31 },
+      { op: 'analyzeRule' },
+      { op: 'measureObservables' },
+      { op: 'measureTrajectory', steps: 10, sampleEvery: 5, restore: true },
       { op: 'testReversibility', steps: 200 },
-      { op: 'setView', camera: '3d', showBlockGrid: true },
     ]);
 
     expect(batchRes.ok).toBe(true);
-    expect(batchRes.state.locale).toBe('ru');
-    expect(batchRes.state.width).toBe(64);
     expect(batchRes.state.stepCount).toBe(6);
     expect(batchRes.state.liveCells).toBe(2);
-    expect(batchRes.state.camera).toBe('3d');
-    expect(batchRes.state.showBlockGrid).toBe(true);
-
-    const revData = batchRes.results[4].data as { passed: boolean; steps: number };
-    expect(revData.passed).toBe(true);
-    expect(revData.steps).toBe(200);
-
-    const badRes = await bridge.execute({ op: 'doesNotExist' });
-    expect(badRes.ok).toBe(false);
-    expect(badRes.error).toMatch(/Unknown operation/i);
+    expect((batchRes.results[2].data as { order: number }).order).toBe(2);
+    expect((batchRes.results[3].data as { liveCells: number }).liveCells).toBe(2);
+    expect((batchRes.results[4].data as { restored: boolean }).restored).toBe(true);
+    expect((batchRes.results[5].data as { passed: boolean }).passed).toBe(true);
   });
 });

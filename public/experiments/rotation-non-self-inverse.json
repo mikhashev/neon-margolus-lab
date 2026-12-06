@@ -37,8 +37,8 @@
     15
   ],
   "kind": "neon-margolus-snapshot",
-  "name": "Поворот 90° (несамообратимое правило)",
-  "description": "Консервативное обратимое правило поворота блоков 2x2 по часовой стрелке; обратный ход требует отдельной inverse-таблицы.",
+  "name": "90-Degree Clockwise Rotation (Non-Self-Inverse Rule)",
+  "description": "Particle-conserving reversible 90-degree clockwise 2x2 rotation rule; backward steps require computing the separate inverse lookup table.",
   "nextPhase": 0,
   "stepCount": 0,
   "params": {

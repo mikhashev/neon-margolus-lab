@@ -37,8 +37,8 @@
     15
   ],
   "kind": "neon-margolus-snapshot",
-  "name": "Встречное столкновение (базовое правило)",
-  "description": "Две частицы сближаются и сталкиваются на 5-м шаге (код 9 -> 6), разлетаясь под 90 градусов.",
+  "name": "Head-on Collision (Base Rule)",
+  "description": "Two particles converge and collide on step 5 (block code 9 -> 6), scattering 90 degrees to NE and SW.",
   "nextPhase": 0,
   "stepCount": 0,
   "params": {

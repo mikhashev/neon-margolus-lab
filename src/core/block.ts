@@ -1,5 +1,5 @@
 /**
- * Кодирует блок 2×2:
+ * Encodes a 2x2 block:
  * a b
  * c d
  * code = a + 2*b + 4*c + 8*d
@@ -9,14 +9,14 @@ export function encodeBlock(a: number, b: number, c: number, d: number): number 
 }
 
 /**
- * Декодирует код 0..15 в кортеж [a, b, c, d].
+ * Decodes a 4-bit block code (0..15) into [a, b, c, d].
  */
 export function decodeBlock(code: number): [number, number, number, number] {
   return [code & 1, (code >> 1) & 1, (code >> 2) & 1, (code >> 3) & 1];
 }
 
 /**
- * Количество единичных клеток (popcount) в 4-битном коде блока 0..15.
+ * Returns the Hamming weight (number of 1-bits, 0..4) for a 4-bit block code.
  */
 export function popcount4(code: number): number {
   const c = code & 0xf;
@@ -24,7 +24,7 @@ export function popcount4(code: number): number {
 }
 
 /**
- * Группы кодов 0..15 по количеству частиц (popcount 0..4).
+ * Block code equivalence classes grouped by particle count (popcount 0..4).
  */
 export const POPCOUNT_GROUPS: readonly (readonly number[])[] = [
   [0],

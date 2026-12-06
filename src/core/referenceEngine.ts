@@ -2,8 +2,8 @@ import { decodeBlock, encodeBlock } from './block.ts';
 import type { Phase } from './types.ts';
 
 /**
- * Простой эталонный шаг разбиения Марголуса через явный modulo по обеим осям.
- * Используется в тестах для перекрёстной проверки оптимизированного ядра.
+ * Simple reference Margolus partition update using explicit modulo arithmetic on both axes.
+ * Used in unit tests to cross-check the optimized core engine.
  */
 export function referenceApplyPartition(
   src: Uint8Array,
@@ -40,7 +40,7 @@ export function referenceApplyPartition(
 }
 
 /**
- * Подсчитывает число обращений на чтение и запись каждой клетки при одном применении разбиения.
+ * Counts read and write accesses per cell for a single partition pass.
  */
 export function referenceTraceCoverage(
   width: number,

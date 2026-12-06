@@ -56,17 +56,18 @@ export function runReversibilitySelfTest(
   }
 
   if (!engine.inverseRule) {
+    const live = engine.getLiveCount();
     return {
       passed: false,
       steps,
-      mismatchedCells: 0,
+      mismatchedCells: null,
       firstMismatch: null,
-      phaseMatched: false,
-      stepCountMatched: false,
-      initialLiveCells: engine.getLiveCount(),
-      minLiveCells: engine.getLiveCount(),
-      maxLiveCells: engine.getLiveCount(),
-      finalLiveCells: engine.getLiveCount(),
+      phaseMatched: null,
+      stepCountMatched: null,
+      initialLiveCells: live,
+      minLiveCells: live,
+      maxLiveCells: live,
+      finalLiveCells: live,
       elapsedMs: 0,
       message: formatNotReversible(locale),
     };

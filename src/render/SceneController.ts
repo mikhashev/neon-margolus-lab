@@ -39,7 +39,7 @@ export class SceneController {
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 900);
 
-    // Освещение лабораторного стола
+    // Laboratory table lighting
     const ambient = new THREE.AmbientLight(0xdbeafe, 0.85);
     this.scene.add(ambient);
 
@@ -116,7 +116,7 @@ export class SceneController {
   }
 
   /**
-   * Вычисляет координаты клетки (x, y) по экранным координатам указателя.
+   * Converts screen pointer coordinates to discrete grid coordinates (x, y).
    */
   public pickCell(clientX: number, clientY: number): { x: number; y: number } | null {
     const rect = this.renderer.domElement.getBoundingClientRect();

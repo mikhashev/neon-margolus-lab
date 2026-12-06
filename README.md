@@ -1,8 +1,8 @@
-# Neon — Reversible Margolus Cellular World Lab
+# Neon — Reversible Margolus Cellular Automaton Lab
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. Supports **English (default)**, **Russian (RU)**, and **Simplified Chinese (中文)** UI languages plus an **open Agent Control Protocol** so any external AI agent or script can inspect, step, edit, and verify experiments directly.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.1.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
 
 > Inspired by Zuse's digital physics and Fredkin's reversible computing models. This is a toy research laboratory: it does not claim real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -10,10 +10,14 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ## Features
 
-- **Exact 2×2 Margolus Torus Engine (`src/core/`):**
-  - Double-buffered `Uint8Array` state, zero Three.js/DOM dependencies in core.
+- **Pure 2×2 Margolus Torus Engine (`src/core/`):**
+  - Double-buffered `Uint8Array` state with zero Three.js or DOM dependencies.
   - Strict block encoding `code = a + 2*b + 4*c + 8*d`, alternating partitions `offsets = [[0, 0], [1, 1]]` (`nextPhase ∈ {0, 1}`).
   - Time-reversible forward & backward stepping without frame history (`inverse[rule[i]] = i`), including non-self-inverse rules (e.g. 90° clockwise rotation) and stepping backward into negative step counts.
+- **Scientific Observables & Rule Algebra (`src/core/observables.ts`):**
+  - `analyzeRule`: cycle decomposition, permutation order, parity, fixed points, mean Hamming distance, and popcount-delta stats.
+  - `measureFieldObservables`: Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active torus perimeter edges, nearest-neighbor pair correlation, toroidal circular center of mass, and non-mutating 1-step forward activity.
+  - `measureTrajectory`: multi-step observable tracking with exact `(cells, nextPhase)` recurrence detection and automatic state restoration.
 - **Interactive Rule Editor & Validation:**
   - Separate live indicators for **Reversibility** (bijection `0..15`) and **Particle Conservation** (`popcount(in) == popcount(out)`).
   - Conservative mode (default) and Experimental mode (arbitrary permutations with particle-count warning), plus deterministic seeded generators.
@@ -28,32 +32,49 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.1.0`)
 
-Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four simple transports**:
+Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
 1. **JavaScript Global (`window.NEON_AGENT`):**
    ```js
    window.NEON_AGENT.help();
+   window.NEON_AGENT.describe();
    window.NEON_AGENT.getState();
    await window.NEON_AGENT.execute({ op: 'setField', size: 64, preset: 'colliding' });
    await window.NEON_AGENT.batch([
      { op: 'step', count: 6 },
+     { op: 'analyzeRule' },
+     { op: 'measureObservables' },
      { op: 'testReversibility', steps: 1000 },
      { op: 'setView', camera: '3d', showBlockGrid: true }
    ]);
    ```
+   - Supports top-level arguments and optional `{ op, args: { ... } }` wrappers.
+   - Validation failures return `{ ok: false, op, code, error, state }` in English without mutating state.
+   - `ok: true` on `testReversibility` means the command executed; inspect `data.passed` for the verification verdict.
 2. **DOM-Only JSON Console (no `eval` needed):**
-   - Open the `Agent API` tab (`button[data-tab="agent"]`), write a JSON command or array into `#agent-cmd-input`, click `#btn-agent-exec`, and read the JSON response from `#agent-cmd-output`.
+   - Open `button[data-tab="agent"]`, paste JSON into `#agent-cmd-input`, click `#btn-agent-exec`, read `#agent-cmd-output`.
 3. **Cross-Window / Iframe `postMessage`:**
-   - Send `{ type: 'NEON_AGENT_CMD', id: '1', command: { op: 'getState' } }` (or `commands: [...]`); receives `{ type: 'NEON_AGENT_RES', id: '1', ok: true, ... }`.
+   - Send `{ type: 'NEON_AGENT_CMD', id: '1', command: { op: 'getState' } }` (or `commands: [...]`); receives `{ type: 'NEON_AGENT_RES', id: '1', ... }`. Disable via `?agent=0`.
 4. **URL Query Parameters:**
    - Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
-   - Supported: `lang`, `size`, `preset`, `seed`, `density`, `rule` (`base` | `rotation` | 16 ints), `experiment`, `steps`, `camera`, `grid`, `trails`, `autoplay`, `speed`.
+   - Invalid or overridden parameters are surfaced in `state.urlWarnings`.
 
-Machine-readable discovery manifests deployed at root:
-- [`agent-protocol.json`](./public/agent-protocol.json)
-- [`llms.txt`](./public/llms.txt)
+Machine-readable discovery files deployed at root:
+- [`agent-protocol.json`](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
+- [`llms.txt`](https://mikhashev.github.io/neon-margolus-lab/llms.txt)
+- [`robots.txt`](https://mikhashev.github.io/neon-margolus-lab/robots.txt)
+
+---
+
+## Autonomous Agent Contributions (Issues & PRs)
+
+External agents and researchers discovering bugs or new hypotheses can submit structured **GitHub Issues** or **Pull Requests** using the unified templates and rules in:
+- [`AGENTS.md`](./AGENTS.md)
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- [Bug Report Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=bug_report.yml)
+- [Scientific Hypothesis / Experiment Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=hypothesis_experiment.yml)
 
 ---
 
@@ -63,7 +84,7 @@ Requires Node.js 20+ (verified on Node.js `v24.18.0`, npm `12.2.1`).
 
 ```bash
 npm ci
-npm test        # 6 Vitest suites (24 tests)
+npm test        # Vitest suites
 npm run build   # tsc --noEmit && vite build
 npm run dev     # Vite dev server
 npm run preview -- --port 4173 --host 127.0.0.1

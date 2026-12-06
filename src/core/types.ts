@@ -55,10 +55,10 @@ export interface RuleValidationResult {
 export interface ReversibilityTestResult {
   passed: boolean;
   steps: number;
-  mismatchedCells: number;
+  mismatchedCells: number | null;
   firstMismatch: { x: number; y: number; expected: number; actual: number } | null;
-  phaseMatched: boolean;
-  stepCountMatched: boolean;
+  phaseMatched: boolean | null;
+  stepCountMatched: boolean | null;
   initialLiveCells: number;
   minLiveCells: number;
   maxLiveCells: number;
@@ -89,4 +89,70 @@ export interface PresetMeta {
   id: PresetId;
   label: string;
   summary: string;
+}
+
+export interface RuleAlgebraAnalysis {
+  isReversible: boolean;
+  isParticleConserving: boolean;
+  isSelfInverse: boolean;
+  fixedPoints: number[];
+  cycles: number[][] | null;
+  cycleLengths: number[] | null;
+  order: number | null;
+  parity: 'even' | 'odd' | null;
+  imageSize: number;
+  meanHammingDistance: number;
+  maxAbsPopcountDelta: number;
+  meanPopcountDelta: number;
+  validation: RuleValidationResult;
+}
+
+export interface FieldObservables {
+  width: number;
+  height: number;
+  totalCells: number;
+  liveCells: number;
+  density: number;
+  stepCount: number;
+  nextPhase: Phase;
+  shannonEntropyBits: number;
+  blockHistogram: number[];
+  blockEntropyBits: number;
+  activePerimeterEdges: number;
+  perimeterPerLiveCell: number;
+  neighborPairCorrelation: number;
+  toroidalCenterOfMass: {
+    x: number | null;
+    y: number | null;
+    concentrationR: number;
+  };
+  nextStepActivity: {
+    changedCells: number;
+    activityFraction: number;
+  };
+}
+
+export interface TrajectorySample {
+  step: number;
+  stepCount: number;
+  nextPhase: Phase;
+  liveCells: number;
+  density: number;
+  shannonEntropyBits: number;
+  blockEntropyBits: number;
+  activePerimeterEdges: number;
+  hammingFromInitial: number;
+  returnedToInitial: boolean;
+}
+
+export interface TrajectoryResult {
+  stepsRequested: number;
+  sampleEvery: number;
+  restored: boolean;
+  firstRecurrenceStep: number | null;
+  minLiveCells: number;
+  maxLiveCells: number;
+  minBlockEntropyBits: number;
+  maxBlockEntropyBits: number;
+  samples: TrajectorySample[];
 }

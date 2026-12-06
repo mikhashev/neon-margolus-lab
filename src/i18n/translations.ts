@@ -1,6 +1,6 @@
 export const TRANSLATIONS = {
   en: {
-    'doc.title': 'Neon — Reversible Margolus Cellular World Lab',
+    'doc.title': 'Neon — Reversible Margolus Cellular Automaton Lab',
     'brand.title': 'NEON // Reversible Margolus Lab',
     'brand.subtitle': '2D block cellular automaton on a torus · 2×2 · reversible digital physics',
 
@@ -139,7 +139,7 @@ export const TRANSLATIONS = {
     'agent.examplesLabel': 'Quick examples',
     'agent.ex1': 'Collision + Verify',
     'agent.ex2': '90° Rule + 3D',
-    'agent.ex3': 'Get State',
+    'agent.ex3': 'Observables + Algebra',
     'agent.cmdLabel': 'JSON command or command array',
     'agent.runBtn': 'Run command',
     'agent.outLabel': 'Response JSON',
@@ -322,7 +322,7 @@ export const TRANSLATIONS = {
     'agent.examplesLabel': 'Быстрые примеры',
     'agent.ex1': 'Столкновение + тест',
     'agent.ex2': 'Поворот 90° + 3D',
-    'agent.ex3': 'Статус',
+    'agent.ex3': 'Наблюдаемые + алгебра',
     'agent.cmdLabel': 'JSON-команда или массив команд',
     'agent.runBtn': 'Выполнить команду',
     'agent.outLabel': 'Ответ JSON',
@@ -505,7 +505,7 @@ export const TRANSLATIONS = {
     'agent.examplesLabel': '快速示例',
     'agent.ex1': '对撞 + 自检',
     'agent.ex2': '90° 规则 + 3D',
-    'agent.ex3': '获取状态',
+    'agent.ex3': '可观测量 + 群代数',
     'agent.cmdLabel': 'JSON 指令或指令数组',
     'agent.runBtn': '执行指令',
     'agent.outLabel': 'JSON 响应',

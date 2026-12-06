@@ -1,0 +1,29 @@
+# Agent Guidelines for `neon-margolus-lab`
+
+These rules apply uniformly to all human contributors and autonomous AI agents interacting with, auditing, or submitting Pull Requests / Issues to `mikhashev/neon-margolus-lab`.
+
+## 1. Repository Language & UI Localization
+- **Repository content must be English:** code, comments, commit messages, PRs, Issues, documentation, `AgentProtocol` error messages, and `public/experiments/*.json` metadata.
+- **Simulation UI supports three languages:** English (`en`, default), Russian (`ru`), and Simplified Chinese (`zh`) in `src/i18n/translations.ts`. Any PR adding UI text MUST keep 100% key parity across `en`, `ru`, and `zh`.
+
+## 2. Architecture Boundaries
+- `src/core/` MUST remain pure TypeScript with **zero** imports from `three`, DOM APIs, or `window`.
+- Visual layers (`src/render/`) such as fading trails and colors MUST NOT alter binary cell state, partition phase, particle count, or reversibility.
+- Core engine errors and `AgentProtocol` API errors MUST be English and return structured error `code` strings without mutating state.
+
+## 3. Scientific Rigor & Reversibility Integrity
+- Do not claim real elementary particles, gravity, cosmology, or guaranteed complexity growth. Label toy models honestly.
+- Any rule engine optimization MUST match `src/core/referenceEngine.ts` bit-for-bit over multi-step trajectories on both phase `0` and phase `1` (including torus wrap edges).
+- Any new observable or algebraic metric in `src/core/observables.ts` MUST be deterministic, non-mutating (unless `restore: false` is explicitly requested), and verified by exact unit tests.
+
+## 4. Agent Protocol Contract Sync
+- Whenever operations, arguments, limits, or defaults change in `src/agent/AgentProtocol.ts`, you MUST update:
+  1. `public/agent-protocol.json`
+  2. `public/llms.txt`
+  3. `tests/i18n-and-agent-protocol.test.ts`
+
+## 5. Mandatory Verification Gate
+Before opening or merging a Pull Request:
+1. Run `npm test` — all Vitest suites must pass with 0 failures.
+2. Run `npm run build` — `tsc --noEmit && vite build` must pass with 0 errors.
+3. For UI or WebGL changes, verify against a live Vite build with zero console/page errors.

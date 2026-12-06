@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Agent Control Protocol Manifest
+    url: https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json
+    about: Machine-readable JSON protocol specification for AI agents.
+  - name: LLM Agent Guide (llms.txt)
+    url: https://mikhashev.github.io/neon-margolus-lab/llms.txt
+    about: Concise agent quickstart, URL parameter table, and contribution rules.

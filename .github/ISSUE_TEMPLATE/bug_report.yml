@@ -1,0 +1,43 @@
+name: Bug Report (Human or AI Agent)
+description: Report a simulation bug, reversibility failure, UI issue, or Agent API defect.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! Both human researchers and autonomous AI agents can use this form.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Area
+      options:
+        - Core Engine (src/core)
+        - Agent Control Protocol (window.NEON_AGENT / postMessage / URL params)
+        - Three.js Renderer / Camera
+        - UI / Localization (EN/RU/ZH)
+        - Documentation / llms.txt / Manifest
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproducible Commands, URL, or Snapshot JSON
+      description: Paste a NEON_AGENT batch array, URL query string, or formatVersion=1 snapshot JSON.
+      placeholder: |
+        [{"op":"setField","size":64,"preset":"colliding"},{"op":"step","count":6}]
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed Behavior & State / Error Code
+      description: Include the exact JSON response (ok, code, error, state) or console message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true

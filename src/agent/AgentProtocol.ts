@@ -1,5 +1,7 @@
+import { validateRule } from '../core/rules.ts';
 import type {
   BlockInspection,
+  FieldObservables,
   FieldSize,
   Locale,
   MargolusConfig,
@@ -7,10 +9,22 @@ import type {
   Phase,
   PresetId,
   ReversibilityTestResult,
+  RuleAlgebraAnalysis,
+  TrajectoryResult,
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.0.0';
+export const AGENT_PROTOCOL_VERSION = '1.1.0';
+
+export class AgentProtocolError extends Error {
+  public readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+    this.name = 'AgentProtocolError';
+  }
+}
 
 export type AgentCommand =
   | { op: 'help' }
@@ -29,11 +43,14 @@ export type AgentCommand =
   | { op: 'setField'; size?: FieldSize; preset?: PresetId; seed?: string; density?: number }
   | { op: 'setCells'; cells: Array<{ x: number; y: number; value: 0 | 1 }> }
   | { op: 'clear' }
-  | { op: 'setRule'; rule: number[] }
+  | { op: 'setRule'; rule: number[]; allowNonReversible?: boolean }
   | { op: 'swapRuleOutput'; input: number; output: number }
   | { op: 'generateRule'; mode?: 'conservative' | 'experimental'; seed?: string }
   | { op: 'inspectBlock'; x: number; y: number; phase?: Phase }
   | { op: 'testReversibility'; steps?: number }
+  | { op: 'analyzeRule'; rule?: number[] }
+  | { op: 'measureObservables' }
+  | { op: 'measureTrajectory'; steps?: number; sampleEvery?: number; restore?: boolean }
   | {
       op: 'setView';
       camera?: 'flat' | '3d';
@@ -41,7 +58,7 @@ export type AgentCommand =
       showBlockGrid?: boolean;
       trailsEnabled?: boolean;
     }
-  | { op: 'setLanguage'; locale: Locale };
+  | { op: 'setLanguage'; locale: Locale; persist?: boolean };
 
 export interface AgentStateSnapshot {
   protocol: string;
@@ -68,11 +85,13 @@ export interface AgentStateSnapshot {
   isSelfInverse: boolean;
   rule: number[];
   baselineNumber: number;
+  urlWarnings: string[];
 }
 
 export interface AgentResponse<T = unknown> {
   ok: boolean;
   op: string;
+  code?: string;
   data?: T;
   error?: string;
   state: AgentStateSnapshot;
@@ -100,54 +119,66 @@ export interface AgentLabHost {
   setField(opts: { size?: FieldSize; preset?: PresetId; seed?: string; density?: number }): void;
   setCells(cells: Array<{ x: number; y: number; value: 0 | 1 }>): void;
   clear(): void;
-  setRule(rule: number[]): void;
+  setRule(rule: number[], allowNonReversible: boolean): void;
   swapRuleOutput(input: number, output: number): void;
   generateRule(mode: 'conservative' | 'experimental', seed?: string): number[];
   inspectBlock(x: number, y: number, phase?: Phase): BlockInspection;
   testReversibility(steps: number): ReversibilityTestResult;
+  analyzeRule(rule?: number[]): RuleAlgebraAnalysis;
+  measureObservables(): FieldObservables;
+  measureTrajectory(steps: number, sampleEvery: number, restore: boolean): TrajectoryResult;
   setView(opts: {
     camera?: 'flat' | '3d';
     resetView?: boolean;
     showBlockGrid?: boolean;
     trailsEnabled?: boolean;
   }): void;
-  setLanguage(locale: Locale): void;
+  setLanguage(locale: Locale, persist: boolean): void;
 }
 
 export const AGENT_PROTOCOL_SCHEMA = {
   protocol: AGENT_PROTOCOL_ID,
   version: AGENT_PROTOCOL_VERSION,
+  argumentStyle: 'Arguments are top-level fields on the command object; an optional nested { op, args: {...} } wrapper is also accepted.',
+  responseShape: {
+    execute: '{ ok, op, data?, code?, error?, state }',
+    batch: '{ ok, results: AgentResponse[], state } — stops on first error by default ({ stopOnError: true }) without rollback',
+    postMessage: '{ type: "NEON_AGENT_RES", id: string|number|null, ...executeOrBatchResponse } (origin is not restricted; replies to "*")',
+  },
   transports: [
     'window.NEON_AGENT.execute(command)',
-    'window.NEON_AGENT.batch(commands)',
-    'window.postMessage({ type: "NEON_AGENT_CMD", id, command | commands }, "*")',
+    'window.NEON_AGENT.batch(commands, { stopOnError?: boolean })',
+    'window.postMessage({ type: "NEON_AGENT_CMD", id?, command?, commands? }, "*")',
     'DOM console: #agent-cmd-input + #btn-agent-exec -> #agent-cmd-output',
-    'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=base|rotation|0,8,...&experiment=experiments/collision-base.json&steps=6&camera=flat|3d&grid=0|1&trails=0|1&autoplay=0|1&speed=24',
+    'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=base|rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1',
   ],
   operations: {
-    help: 'Returns this schema and current state',
-    getState: 'Returns full telemetry, rule flags, and view settings',
-    getCells: '{ format?: "array" | "binary" | "liveCoords" }',
+    help: 'Returns this protocol schema and current state',
+    getState: 'Returns full telemetry, rule flags, view settings, and urlWarnings',
+    getCells: '{ format?: "liveCoords" (default) | "array" | "binary" }',
     exportSnapshot: 'Returns full formatVersion=1 snapshot JSON',
     exportConfig: 'Returns rule config JSON',
     importJson: '{ json: string | object }',
     loadExperiment: '{ path: string } e.g. "experiments/collision-base.json"',
     play: 'Starts continuous fixed-timestep simulation',
     pause: 'Pauses simulation',
-    step: '{ count?: number (default 1, max 10000), direction?: 1 | -1 }',
+    step: '{ count?: number (1..10000, default 1), direction?: 1 | -1 (default 1) }',
     setDirection: '{ direction: 1 | -1 }',
     setSpeed: '{ stepsPerSec: number (1..240) }',
     reset: 'Resets field to active preset/seed/density',
-    setField: '{ size?: 64|128|256|512, preset?: string, seed?: string, density?: number }',
+    setField: '{ size?: 64|128|256|512, preset?: "single"|"colliding"|"cluster"|"random"|"empty", seed?: string|number, density?: number (0..1) }',
     setCells: '{ cells: Array<{ x: number, y: number, value: 0 | 1 }> }',
     clear: 'Clears all cells to 0',
-    setRule: '{ rule: number[16] }',
-    swapRuleOutput: '{ input: 0..15, output: 0..15 }',
-    generateRule: '{ mode?: "conservative" | "experimental", seed?: string }',
+    setRule: '{ rule: number[16], allowNonReversible?: boolean (default false) }',
+    swapRuleOutput: '{ input: 0..15, output: 0..15 } — assigns rule[input]=output and moves old rule[input] to the previous owner of output to preserve bijection',
+    generateRule: '{ mode?: "conservative" (default) | "experimental", seed?: string|number }',
     inspectBlock: '{ x: number, y: number, phase?: 0 | 1 }',
-    testReversibility: '{ steps?: number (default 1000, max 20000) }',
+    testReversibility: '{ steps?: number (1..20000, default 1000) } — read data.passed for the check verdict',
+    analyzeRule: '{ rule?: number[16] } — returns cycle decomposition, permutation order, parity, fixed points, Hamming distance',
+    measureObservables: '{} — returns non-mutating Shannon entropy, 2x2 block entropy, perimeter edges, pair correlation, toroidal center of mass, next-step activity',
+    measureTrajectory: '{ steps?: number (1..2000, default 50), sampleEvery?: number (1..steps, default 1), restore?: boolean (default true) }',
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
-    setLanguage: '{ locale: "en" | "ru" | "zh" }',
+    setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
   },
 };
 
@@ -158,6 +189,7 @@ export interface UrlBootstrapConfig {
   seed?: string;
   density?: number;
   rule?: number[];
+  allowNonReversible?: boolean;
   experiment?: string;
   steps?: number;
   camera?: 'flat' | '3d';
@@ -165,95 +197,210 @@ export interface UrlBootstrapConfig {
   trailsEnabled?: boolean;
   autoplay?: boolean;
   speed?: number;
+  agentDisabled?: boolean;
+}
+
+export interface UrlBootstrapParseResult {
+  config: UrlBootstrapConfig;
+  warnings: string[];
 }
 
 const VALID_SIZES = new Set([64, 128, 256, 512]);
-const VALID_PRESETS = new Set(['single', 'colliding', 'cluster', 'random', 'empty']);
+const VALID_PRESETS = new Set<PresetId>(['single', 'colliding', 'cluster', 'random', 'empty']);
+const VALID_CELL_FORMATS = new Set(['array', 'binary', 'liveCoords']);
 
-export function parseUrlBootstrapConfig(search: string): UrlBootstrapConfig {
+function parseBoolParam(raw: string): boolean | null {
+  if (raw === '1' || raw === 'true') return true;
+  if (raw === '0' || raw === 'false') return false;
+  return null;
+}
+
+export function parseUrlBootstrapConfig(search: string): UrlBootstrapParseResult {
   const params = new URLSearchParams(search);
-  const cfg: UrlBootstrapConfig = {};
+  const config: UrlBootstrapConfig = {};
+  const warnings: string[] = [];
 
   const lang = params.get('lang');
-  if (lang === 'en' || lang === 'ru' || lang === 'zh') {
-    cfg.locale = lang;
+  if (lang !== null) {
+    if (lang === 'en' || lang === 'ru' || lang === 'zh') {
+      config.locale = lang;
+    } else {
+      warnings.push(`Ignored invalid URL param lang="${lang}" (expected en, ru, or zh).`);
+    }
   }
 
   const sizeRaw = params.get('size');
-  if (sizeRaw && VALID_SIZES.has(Number(sizeRaw))) {
-    cfg.size = Number(sizeRaw) as FieldSize;
+  if (sizeRaw !== null) {
+    const n = Number(sizeRaw);
+    if (Number.isInteger(n) && VALID_SIZES.has(n)) {
+      config.size = n as FieldSize;
+    } else {
+      warnings.push(`Ignored invalid URL param size="${sizeRaw}" (expected 64, 128, 256, or 512).`);
+    }
   }
 
   const presetRaw = params.get('preset');
-  if (presetRaw && VALID_PRESETS.has(presetRaw)) {
-    cfg.preset = presetRaw as PresetId;
+  if (presetRaw !== null) {
+    if (VALID_PRESETS.has(presetRaw as PresetId)) {
+      config.preset = presetRaw as PresetId;
+    } else {
+      warnings.push(
+        `Ignored invalid URL param preset="${presetRaw}" (expected single, colliding, cluster, random, or empty).`,
+      );
+    }
   }
 
   const seedRaw = params.get('seed');
-  if (seedRaw !== null && seedRaw.length > 0) {
-    cfg.seed = seedRaw;
+  if (seedRaw !== null) {
+    if (seedRaw.length > 0) {
+      config.seed = seedRaw;
+    } else {
+      warnings.push('Ignored empty URL param seed.');
+    }
   }
 
   const densityRaw = params.get('density');
   if (densityRaw !== null) {
     const d = Number(densityRaw);
-    if (Number.isFinite(d) && d >= 0 && d <= 1) {
-      cfg.density = d;
+    if (densityRaw.trim() !== '' && Number.isFinite(d) && d >= 0 && d <= 1) {
+      config.density = d;
+    } else {
+      warnings.push(`Ignored invalid URL param density="${densityRaw}" (expected number in 0..1).`);
+    }
+  }
+
+  const allowNonRevRaw = params.get('allowNonReversible');
+  if (allowNonRevRaw !== null) {
+    const parsed = parseBoolParam(allowNonRevRaw);
+    if (parsed !== null) {
+      config.allowNonReversible = parsed;
+    } else {
+      warnings.push(`Ignored invalid URL param allowNonReversible="${allowNonRevRaw}".`);
     }
   }
 
   const ruleRaw = params.get('rule');
-  if (ruleRaw) {
+  if (ruleRaw !== null) {
     if (ruleRaw === 'base') {
-      cfg.rule = [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15];
+      config.rule = [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15];
     } else if (ruleRaw === 'rotation') {
-      cfg.rule = [0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15];
+      config.rule = [0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15];
     } else {
       const nums = ruleRaw.split(',').map((s) => Number(s.trim()));
       if (nums.length === 16 && nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 15)) {
-        cfg.rule = nums;
+        config.rule = nums;
+      } else {
+        warnings.push(
+          `Ignored invalid URL param rule="${ruleRaw}" (expected "base", "rotation", or 16 integers 0..15).`,
+        );
       }
     }
   }
 
   const expRaw = params.get('experiment');
-  if (expRaw) {
-    cfg.experiment = expRaw;
+  if (expRaw !== null) {
+    if (expRaw.trim().length > 0) {
+      config.experiment = expRaw;
+      if (
+        config.size !== undefined ||
+        config.preset !== undefined ||
+        config.seed !== undefined ||
+        config.density !== undefined
+      ) {
+        warnings.push(
+          'URL param "experiment" takes precedence and overrides size, preset, seed, and density.',
+        );
+      }
+    } else {
+      warnings.push('Ignored empty URL param experiment.');
+    }
   }
 
   const stepsRaw = params.get('steps');
   if (stepsRaw !== null) {
     const s = Number(stepsRaw);
-    if (Number.isInteger(s) && s >= -5000 && s <= 5000) {
-      cfg.steps = s;
+    if (stepsRaw.trim() !== '' && Number.isInteger(s) && s >= -5000 && s <= 5000) {
+      config.steps = s;
+    } else {
+      warnings.push(`Ignored invalid URL param steps="${stepsRaw}" (expected integer in -5000..5000).`);
     }
   }
 
   const camRaw = params.get('camera');
-  if (camRaw === 'flat' || camRaw === '3d') {
-    cfg.camera = camRaw;
+  if (camRaw !== null) {
+    if (camRaw === 'flat' || camRaw === '3d') {
+      config.camera = camRaw;
+    } else {
+      warnings.push(`Ignored invalid URL param camera="${camRaw}" (expected flat or 3d).`);
+    }
   }
 
   const gridRaw = params.get('grid');
-  if (gridRaw === '1' || gridRaw === 'true') cfg.showBlockGrid = true;
-  if (gridRaw === '0' || gridRaw === 'false') cfg.showBlockGrid = false;
+  if (gridRaw !== null) {
+    const parsed = parseBoolParam(gridRaw);
+    if (parsed !== null) {
+      config.showBlockGrid = parsed;
+    } else {
+      warnings.push(`Ignored invalid URL param grid="${gridRaw}".`);
+    }
+  }
 
   const trailsRaw = params.get('trails');
-  if (trailsRaw === '1' || trailsRaw === 'true') cfg.trailsEnabled = true;
-  if (trailsRaw === '0' || trailsRaw === 'false') cfg.trailsEnabled = false;
+  if (trailsRaw !== null) {
+    const parsed = parseBoolParam(trailsRaw);
+    if (parsed !== null) {
+      config.trailsEnabled = parsed;
+    } else {
+      warnings.push(`Ignored invalid URL param trails="${trailsRaw}".`);
+    }
+  }
 
   const autoplayRaw = params.get('autoplay');
-  if (autoplayRaw === '1' || autoplayRaw === 'true') cfg.autoplay = true;
+  if (autoplayRaw !== null) {
+    const parsed = parseBoolParam(autoplayRaw);
+    if (parsed !== null) {
+      config.autoplay = parsed;
+    } else {
+      warnings.push(`Ignored invalid URL param autoplay="${autoplayRaw}".`);
+    }
+  }
 
   const speedRaw = params.get('speed');
   if (speedRaw !== null) {
     const sp = Number(speedRaw);
-    if (Number.isFinite(sp) && sp >= 1 && sp <= 240) {
-      cfg.speed = sp;
+    if (speedRaw.trim() !== '' && Number.isFinite(sp) && sp >= 1 && sp <= 240) {
+      config.speed = sp;
+    } else {
+      warnings.push(`Ignored invalid URL param speed="${speedRaw}" (expected number in 1..240).`);
     }
   }
 
-  return cfg;
+  const agentRaw = params.get('agent');
+  if (agentRaw !== null) {
+    const parsed = parseBoolParam(agentRaw);
+    if (parsed !== null) {
+      config.agentDisabled = !parsed;
+    } else {
+      warnings.push(`Ignored invalid URL param agent="${agentRaw}".`);
+    }
+  }
+
+  return { config, warnings };
+}
+
+function normalizeCommandObject(rawCmd: unknown): Record<string, unknown> {
+  if (typeof rawCmd !== 'object' || rawCmd === null || Array.isArray(rawCmd)) {
+    throw new AgentProtocolError('E_INVALID_COMMAND', 'Command must be a JSON object with an "op" field.');
+  }
+
+  const obj = rawCmd as Record<string, unknown>;
+  if (obj.args !== undefined) {
+    if (typeof obj.args !== 'object' || obj.args === null || Array.isArray(obj.args)) {
+      throw new AgentProtocolError('E_INVALID_ARGS', 'Optional field "args" must be a plain JSON object.');
+    }
+    return { ...obj, ...(obj.args as Record<string, unknown>) };
+  }
+  return obj;
 }
 
 export class AgentBridge {
@@ -264,19 +411,16 @@ export class AgentBridge {
   }
 
   public async execute(rawCmd: unknown): Promise<AgentResponse> {
-    if (typeof rawCmd !== 'object' || rawCmd === null || Array.isArray(rawCmd)) {
-      return {
-        ok: false,
-        op: 'unknown',
-        error: 'Command must be a JSON object with an "op" field.',
-        state: this.host.getState(),
-      };
-    }
-
-    const cmd = rawCmd as AgentCommand;
-    const op = typeof (cmd as { op?: unknown }).op === 'string' ? cmd.op : 'unknown';
+    let op = 'unknown';
 
     try {
+      const normalized = normalizeCommandObject(rawCmd);
+      if (typeof normalized.op !== 'string' || normalized.op.trim() === '') {
+        throw new AgentProtocolError('E_MISSING_OP', 'Command must contain a string "op" field.');
+      }
+      op = normalized.op;
+      const cmd = normalized as AgentCommand;
+
       switch (cmd.op) {
         case 'help': {
           return { ok: true, op, data: AGENT_PROTOCOL_SCHEMA, state: this.host.getState() };
@@ -287,6 +431,12 @@ export class AgentBridge {
         }
         case 'getCells': {
           const fmt = cmd.format ?? 'liveCoords';
+          if (typeof fmt !== 'string' || !VALID_CELL_FORMATS.has(fmt)) {
+            throw new AgentProtocolError(
+              'E_INVALID_FORMAT',
+              `Unsupported format "${String(fmt)}". Allowed: liveCoords, array, binary.`,
+            );
+          }
           const cells = this.host.getCells(fmt);
           return { ok: true, op, data: { format: fmt, cells }, state: this.host.getState() };
         }
@@ -297,13 +447,25 @@ export class AgentBridge {
           return { ok: true, op, data: this.host.exportConfig(), state: this.host.getState() };
         }
         case 'importJson': {
+          if (
+            typeof cmd.json !== 'string' &&
+            (typeof cmd.json !== 'object' || cmd.json === null || Array.isArray(cmd.json))
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_JSON',
+              'Field "json" must be a JSON string or JSON object.',
+            );
+          }
           const raw = typeof cmd.json === 'string' ? cmd.json : JSON.stringify(cmd.json);
           this.host.importJson(raw);
           return { ok: true, op, state: this.host.getState() };
         }
         case 'loadExperiment': {
-          if (typeof cmd.path !== 'string' || !cmd.path) {
-            throw new Error('Field "path" must be a non-empty string.');
+          if (typeof cmd.path !== 'string' || cmd.path.trim() === '') {
+            throw new AgentProtocolError(
+              'E_INVALID_PATH',
+              'Field "path" must be a non-empty string.',
+            );
           }
           await this.host.loadExperiment(cmd.path);
           return { ok: true, op, state: this.host.getState() };
@@ -319,25 +481,42 @@ export class AgentBridge {
         case 'step': {
           const count = cmd.count ?? 1;
           const dir = cmd.direction ?? 1;
-          if (!Number.isInteger(count) || count < 1 || count > 10000) {
-            throw new Error('Field "count" must be an integer between 1 and 10000.');
+          if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 10000) {
+            throw new AgentProtocolError(
+              'E_INVALID_COUNT',
+              'Field "count" must be an integer between 1 and 10000.',
+            );
           }
           if (dir !== 1 && dir !== -1) {
-            throw new Error('Field "direction" must be 1 or -1.');
+            throw new AgentProtocolError(
+              'E_INVALID_DIRECTION',
+              'Field "direction" must be 1 or -1.',
+            );
           }
           this.host.step(count, dir);
           return { ok: true, op, state: this.host.getState() };
         }
         case 'setDirection': {
           if (cmd.direction !== 1 && cmd.direction !== -1) {
-            throw new Error('Field "direction" must be 1 or -1.');
+            throw new AgentProtocolError(
+              'E_INVALID_DIRECTION',
+              'Field "direction" must be 1 or -1.',
+            );
           }
           this.host.setDirection(cmd.direction);
           return { ok: true, op, state: this.host.getState() };
         }
         case 'setSpeed': {
-          if (typeof cmd.stepsPerSec !== 'number' || !Number.isFinite(cmd.stepsPerSec)) {
-            throw new Error('Field "stepsPerSec" must be a finite number.');
+          if (
+            typeof cmd.stepsPerSec !== 'number' ||
+            !Number.isFinite(cmd.stepsPerSec) ||
+            cmd.stepsPerSec < 1 ||
+            cmd.stepsPerSec > 240
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SPEED',
+              'Field "stepsPerSec" must be a finite number between 1 and 240.',
+            );
           }
           this.host.setSpeed(cmd.stepsPerSec);
           return { ok: true, op, state: this.host.getState() };
@@ -347,17 +526,74 @@ export class AgentBridge {
           return { ok: true, op, state: this.host.getState() };
         }
         case 'setField': {
+          if (
+            cmd.size !== undefined &&
+            (typeof cmd.size !== 'number' || !VALID_SIZES.has(cmd.size))
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SIZE',
+              `Unsupported size "${String(cmd.size)}". Allowed: 64, 128, 256, 512.`,
+            );
+          }
+          if (
+            cmd.preset !== undefined &&
+            (typeof cmd.preset !== 'string' || !VALID_PRESETS.has(cmd.preset))
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_PRESET',
+              `Unsupported preset "${String(cmd.preset)}". Allowed: single, colliding, cluster, random, empty.`,
+            );
+          }
+          if (
+            cmd.density !== undefined &&
+            (typeof cmd.density !== 'number' ||
+              !Number.isFinite(cmd.density) ||
+              cmd.density < 0 ||
+              cmd.density > 1)
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_DENSITY',
+              'Field "density" must be a finite number between 0 and 1.',
+            );
+          }
+          if (
+            cmd.seed !== undefined &&
+            typeof cmd.seed !== 'string' &&
+            typeof cmd.seed !== 'number'
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SEED',
+              'Field "seed" must be a string or number.',
+            );
+          }
           this.host.setField({
             size: cmd.size,
             preset: cmd.preset,
-            seed: cmd.seed,
+            seed: cmd.seed !== undefined ? String(cmd.seed) : undefined,
             density: cmd.density,
           });
           return { ok: true, op, state: this.host.getState() };
         }
         case 'setCells': {
           if (!Array.isArray(cmd.cells)) {
-            throw new Error('Field "cells" must be an array of { x, y, value }.');
+            throw new AgentProtocolError(
+              'E_INVALID_CELLS',
+              'Field "cells" must be an array of { x, y, value }.',
+            );
+          }
+          for (const item of cmd.cells) {
+            if (
+              typeof item !== 'object' ||
+              item === null ||
+              !Number.isInteger(item.x) ||
+              !Number.isInteger(item.y) ||
+              (item.value !== 0 && item.value !== 1)
+            ) {
+              throw new AgentProtocolError(
+                'E_INVALID_CELLS',
+                'Each entry in "cells" must have integer x, y and value 0 or 1.',
+              );
+            }
           }
           this.host.setCells(cmd.cells);
           return { ok: true, op, state: this.host.getState() };
@@ -367,31 +603,159 @@ export class AgentBridge {
           return { ok: true, op, state: this.host.getState() };
         }
         case 'setRule': {
-          this.host.setRule(cmd.rule);
+          if (
+            cmd.allowNonReversible !== undefined &&
+            typeof cmd.allowNonReversible !== 'boolean'
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_TYPE',
+              'Field "allowNonReversible" must be a boolean.',
+            );
+          }
+          const ruleVal = validateRule(cmd.rule);
+          if (!ruleVal.validStructure) {
+            throw new AgentProtocolError(
+              'E_RULE_INVALID',
+              ruleVal.errors[0] ?? 'Field "rule" must be an array of 16 integers 0..15.',
+            );
+          }
+          if (!ruleVal.isReversible && !cmd.allowNonReversible) {
+            throw new AgentProtocolError(
+              'E_RULE_NOT_REVERSIBLE',
+              `${ruleVal.errors.join(' ')} Pass allowNonReversible: true to load a non-bijective rule.`,
+            );
+          }
+          this.host.setRule(cmd.rule, Boolean(cmd.allowNonReversible));
           return { ok: true, op, state: this.host.getState() };
         }
         case 'swapRuleOutput': {
+          if (
+            !Number.isInteger(cmd.input) ||
+            cmd.input < 0 ||
+            cmd.input > 15 ||
+            !Number.isInteger(cmd.output) ||
+            cmd.output < 0 ||
+            cmd.output > 15
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_CODE',
+              'Fields "input" and "output" must be integers between 0 and 15.',
+            );
+          }
           this.host.swapRuleOutput(cmd.input, cmd.output);
           return { ok: true, op, state: this.host.getState() };
         }
         case 'generateRule': {
           const mode = cmd.mode ?? 'conservative';
-          const generated = this.host.generateRule(mode, cmd.seed);
+          if (mode !== 'conservative' && mode !== 'experimental') {
+            throw new AgentProtocolError(
+              'E_INVALID_MODE',
+              `Unsupported mode "${String(mode)}". Allowed: conservative, experimental.`,
+            );
+          }
+          if (
+            cmd.seed !== undefined &&
+            typeof cmd.seed !== 'string' &&
+            typeof cmd.seed !== 'number'
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SEED',
+              'Field "seed" must be a string or number.',
+            );
+          }
+          const generated = this.host.generateRule(
+            mode,
+            cmd.seed !== undefined ? String(cmd.seed) : undefined,
+          );
           return { ok: true, op, data: { rule: generated }, state: this.host.getState() };
         }
         case 'inspectBlock': {
+          if (!Number.isInteger(cmd.x) || !Number.isInteger(cmd.y)) {
+            throw new AgentProtocolError(
+              'E_INVALID_COORDS',
+              'Fields "x" and "y" must be integers.',
+            );
+          }
+          if (cmd.phase !== undefined && cmd.phase !== 0 && cmd.phase !== 1) {
+            throw new AgentProtocolError(
+              'E_INVALID_PHASE',
+              `Field "phase" must be 0 or 1 (got: ${String(cmd.phase)}).`,
+            );
+          }
           const info = this.host.inspectBlock(cmd.x, cmd.y, cmd.phase);
           return { ok: true, op, data: info, state: this.host.getState() };
         }
         case 'testReversibility': {
           const steps = cmd.steps ?? 1000;
-          if (!Number.isInteger(steps) || steps < 1 || steps > 20000) {
-            throw new Error('Field "steps" must be an integer between 1 and 20000.');
+          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 20000) {
+            throw new AgentProtocolError(
+              'E_INVALID_STEPS',
+              'Field "steps" must be an integer between 1 and 20000.',
+            );
           }
           const result = this.host.testReversibility(steps);
           return { ok: true, op, data: result, state: this.host.getState() };
         }
+        case 'analyzeRule': {
+          if (cmd.rule !== undefined) {
+            const ruleVal = validateRule(cmd.rule);
+            if (!ruleVal.validStructure) {
+              throw new AgentProtocolError(
+                'E_RULE_INVALID',
+                ruleVal.errors[0] ?? 'Field "rule" must be an array of 16 integers 0..15.',
+              );
+            }
+          }
+          const analysis = this.host.analyzeRule(cmd.rule);
+          return { ok: true, op, data: analysis, state: this.host.getState() };
+        }
+        case 'measureObservables': {
+          const obs = this.host.measureObservables();
+          return { ok: true, op, data: obs, state: this.host.getState() };
+        }
+        case 'measureTrajectory': {
+          const steps = cmd.steps ?? 50;
+          const sampleEvery = cmd.sampleEvery ?? 1;
+          const restore = cmd.restore ?? true;
+          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 2000) {
+            throw new AgentProtocolError(
+              'E_INVALID_STEPS',
+              'Field "steps" must be an integer between 1 and 2000.',
+            );
+          }
+          if (
+            typeof sampleEvery !== 'number' ||
+            !Number.isInteger(sampleEvery) ||
+            sampleEvery < 1 ||
+            sampleEvery > steps
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SAMPLE_EVERY',
+              `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+            );
+          }
+          if (typeof restore !== 'boolean') {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "restore" must be a boolean.');
+          }
+          const traj = this.host.measureTrajectory(steps, sampleEvery, restore);
+          return { ok: true, op, data: traj, state: this.host.getState() };
+        }
         case 'setView': {
+          if (cmd.camera !== undefined && cmd.camera !== 'flat' && cmd.camera !== '3d') {
+            throw new AgentProtocolError(
+              'E_INVALID_CAMERA',
+              `Unsupported camera "${String(cmd.camera)}". Allowed: flat, 3d.`,
+            );
+          }
+          if (cmd.resetView !== undefined && typeof cmd.resetView !== 'boolean') {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "resetView" must be a boolean.');
+          }
+          if (cmd.showBlockGrid !== undefined && typeof cmd.showBlockGrid !== 'boolean') {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "showBlockGrid" must be a boolean.');
+          }
+          if (cmd.trailsEnabled !== undefined && typeof cmd.trailsEnabled !== 'boolean') {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "trailsEnabled" must be a boolean.');
+          }
           this.host.setView({
             camera: cmd.camera,
             resetView: cmd.resetView,
@@ -402,25 +766,32 @@ export class AgentBridge {
         }
         case 'setLanguage': {
           if (cmd.locale !== 'en' && cmd.locale !== 'ru' && cmd.locale !== 'zh') {
-            throw new Error('Field "locale" must be "en", "ru", or "zh".');
+            throw new AgentProtocolError(
+              'E_INVALID_LOCALE',
+              `Unsupported locale "${String(cmd.locale)}". Allowed: en, ru, zh.`,
+            );
           }
-          this.host.setLanguage(cmd.locale);
+          if (cmd.persist !== undefined && typeof cmd.persist !== 'boolean') {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "persist" must be a boolean.');
+          }
+          this.host.setLanguage(cmd.locale, cmd.persist ?? false);
           return { ok: true, op, state: this.host.getState() };
         }
         default: {
-          return {
-            ok: false,
-            op,
-            error: `Unknown operation "${String(op)}". Call { "op": "help" } for supported commands.`,
-            state: this.host.getState(),
-          };
+          throw new AgentProtocolError(
+            'E_UNKNOWN_OP',
+            `Unknown operation "${String(op)}". Call { "op": "help" } for supported commands.`,
+          );
         }
       }
     } catch (err) {
+      const code = err instanceof AgentProtocolError ? err.code : 'E_EXECUTION_FAILED';
+      const error = err instanceof Error ? err.message : String(err);
       return {
         ok: false,
         op,
-        error: err instanceof Error ? err.message : String(err),
+        code,
+        error,
         state: this.host.getState(),
       };
     }
@@ -437,6 +808,7 @@ export class AgentBridge {
           {
             ok: false,
             op: 'batch',
+            code: 'E_INVALID_BATCH',
             error: 'Input must be an array of commands.',
             state: this.host.getState(),
           },
@@ -481,13 +853,8 @@ export class AgentBridge {
 
     const win = window as unknown as {
       NEON_AGENT?: typeof api;
-      __NEON_LAB__?: { getState: () => AgentStateSnapshot; agent: typeof api };
     };
     win.NEON_AGENT = api;
-    win.__NEON_LAB__ = {
-      getState: () => this.host.getState(),
-      agent: api,
-    };
 
     window.addEventListener('message', async (event: MessageEvent) => {
       const data = event.data as

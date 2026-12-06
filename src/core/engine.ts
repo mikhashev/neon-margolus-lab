@@ -1,13 +1,13 @@
 import { BASE_RULE, computeInverseRule, validateRule } from './rules.ts';
 import type { BlockInspection, Phase, RuleValidationResult } from './types.ts';
 
-function applyPartitionFast(
+export function applyPartitionFast(
   src: Uint8Array,
   dst: Uint8Array,
   width: number,
   height: number,
   phase: Phase,
-  table: Uint8Array,
+  table: ArrayLike<number>,
 ): void {
   if (phase === 0) {
     for (let y = 0; y < height; y += 2) {
@@ -31,8 +31,8 @@ function applyPartitionFast(
     return;
   }
 
-  // phase === 1: внутренние блоки (1..width-2, 1..height-2) без modulo,
-  // затем граничные полосы с обёртыванием через край тора.
+  // phase === 1: interior blocks (1..width-2, 1..height-2) without modulo,
+  // followed by boundary strips wrapping around the torus edges.
   const lastX = width - 1;
   const lastY = height - 1;
 
@@ -55,7 +55,7 @@ function applyPartitionFast(
       dst[i11] = (out >> 3) & 1;
     }
 
-    // Правая граница (x = width - 1 и x = 0)
+    // Right wrap boundary (x = width - 1 and x = 0)
     {
       const i00 = row0 + lastX;
       const i01 = row0;
@@ -72,7 +72,7 @@ function applyPartitionFast(
     }
   }
 
-  // Нижняя граница (y = height - 1 и y = 0)
+  // Bottom wrap boundary (y = height - 1 and y = 0)
   const bottomRow = lastY * width;
   const topRow = 0;
 
@@ -91,7 +91,7 @@ function applyPartitionFast(
     dst[i11] = (out >> 3) & 1;
   }
 
-  // Угловой блок на пересечении обеих границ (lastX, lastY) -> (0, 0)
+  // Corner block wrapping across both axes: (lastX, lastY) -> (0, 0)
   {
     const i00 = bottomRow + lastX;
     const i01 = bottomRow;
@@ -117,8 +117,8 @@ export interface EngineOptions {
 }
 
 /**
- * Чистое детерминированное ядро блочного клеточного автомата Марголуса на 2D-торе.
- * Не зависит от Three.js, DOM или глобального состояния.
+ * Pure deterministic Margolus block cellular automaton engine on a 2D torus.
+ * Has zero Three.js, DOM, or global state dependencies.
  */
 export class MargolusEngine {
   public readonly width: number;
@@ -136,21 +136,21 @@ export class MargolusEngine {
     const { width, height, rule = BASE_RULE, nextPhase = 0, stepCount = 0 } = options;
 
     if (!Number.isInteger(width) || width < 2 || width % 2 !== 0) {
-      throw new Error(`Ширина поля должна быть чётным целым числом >= 2 (получено: ${width}).`);
+      throw new Error(`Field width must be an even integer >= 2 (got: ${width}).`);
     }
     if (!Number.isInteger(height) || height < 2 || height % 2 !== 0) {
-      throw new Error(`Высота поля должна быть чётным целым числом >= 2 (получено: ${height}).`);
+      throw new Error(`Field height must be an even integer >= 2 (got: ${height}).`);
     }
     if (nextPhase !== 0 && nextPhase !== 1) {
-      throw new Error(`Начальная фаза должна быть 0 или 1 (получено: ${String(nextPhase)}).`);
+      throw new Error(`Initial phase must be 0 or 1 (got: ${String(nextPhase)}).`);
     }
     if (!Number.isInteger(stepCount)) {
-      throw new Error(`Счётчик шага должен быть целым числом (получено: ${String(stepCount)}).`);
+      throw new Error(`Step counter must be an integer (got: ${String(stepCount)}).`);
     }
 
     const validation = validateRule(rule);
     if (!validation.validStructure) {
-      throw new Error(validation.errors[0] ?? 'Некорректная таблица правил.');
+      throw new Error(validation.errors[0] ?? 'Invalid rule table.');
     }
 
     this.width = width;
@@ -165,8 +165,8 @@ export class MargolusEngine {
   }
 
   /**
-   * Выполняет один шаг вперёд: применяет таблицу на разбиении offsets[nextPhase],
-   * затем переключает nextPhase ^= 1 и увеличивает stepCount.
+   * Advances one step forward: applies rule on partition offsets[nextPhase],
+   * flips nextPhase ^= 1, and increments stepCount.
    */
   public stepForward(): void {
     applyPartitionFast(this.cells, this.scratch, this.width, this.height, this.nextPhase, this.rule);
@@ -179,12 +179,14 @@ export class MargolusEngine {
   }
 
   /**
-   * Выполняет один шаг назад: сначала переключает nextPhase ^= 1,
-   * затем применяет обратную таблицу на этом разбиении и уменьшает stepCount.
+   * Steps one step backward: flips nextPhase ^= 1 first,
+   * then applies the inverse table on that partition and decrements stepCount.
    */
   public stepBackward(): void {
     if (!this.inverseRule) {
-      throw new Error('Обратный шаг невозможен: текущая таблица не является обратимой перестановкой 0..15.');
+      throw new Error(
+        'Backward step is impossible: current rule table is not a reversible permutation of 0..15.',
+      );
     }
     const prevPhase = (this.nextPhase ^ 1) as Phase;
     this.nextPhase = prevPhase;
@@ -229,7 +231,7 @@ export class MargolusEngine {
   public setRule(newRule: readonly number[]): RuleValidationResult {
     const validation = validateRule(newRule);
     if (!validation.validStructure) {
-      throw new Error(validation.errors[0] ?? 'Некорректная таблица правил.');
+      throw new Error(validation.errors[0] ?? 'Invalid rule table.');
     }
     this.rule = new Uint8Array(newRule);
     this.inverseRule = computeInverseRule(newRule);
@@ -244,20 +246,20 @@ export class MargolusEngine {
   public loadState(cells: ArrayLike<number>, nextPhase: Phase, stepCount: number): void {
     if (cells.length !== this.width * this.height) {
       throw new Error(
-        `Ожидалось ${this.width * this.height} элементов поля, получено ${cells.length}.`,
+        `Expected ${this.width * this.height} cell values, got ${cells.length}.`,
       );
     }
     if (nextPhase !== 0 && nextPhase !== 1) {
-      throw new Error(`Фаза должна быть 0 или 1 (получено: ${String(nextPhase)}).`);
+      throw new Error(`Phase must be 0 or 1 (got: ${String(nextPhase)}).`);
     }
     if (!Number.isInteger(stepCount)) {
-      throw new Error(`Счётчик шага должен быть целым числом (получено: ${String(stepCount)}).`);
+      throw new Error(`Step counter must be an integer (got: ${String(stepCount)}).`);
     }
     let count = 0;
     for (let i = 0; i < cells.length; i += 1) {
       const v = cells[i];
       if (v !== 0 && v !== 1) {
-        throw new Error(`Недопустимое значение клетки [${i}]=${String(v)}; допускаются только 0 и 1.`);
+        throw new Error(`Invalid cell value cells[${i}]=${String(v)}; only 0 and 1 are allowed.`);
       }
       this.cells[i] = v;
       count += v;
@@ -268,10 +270,13 @@ export class MargolusEngine {
   }
 
   /**
-   * Возвращает информацию о блоке 2×2 текущего (или указанного) разбиения, содержащем клетку (x, y).
+   * Returns details for the unique 2x2 block in the active (or specified) partition containing (x, y).
    */
   public inspectBlockAtCell(x: number, y: number, phase: Phase = this.nextPhase): BlockInspection {
     this.assertCoords(x, y);
+    if (phase !== 0 && phase !== 1) {
+      throw new Error(`Phase must be 0 or 1 (got: ${String(phase)}).`);
+    }
     const relX = (x - phase + this.width) % this.width;
     const relY = (y - phase + this.height) % this.height;
     const bx = ((Math.floor(relX / 2) * 2) + phase) % this.width;
@@ -321,7 +326,7 @@ export class MargolusEngine {
 
   private assertCoords(x: number, y: number): void {
     if (!Number.isInteger(x) || x < 0 || x >= this.width || !Number.isInteger(y) || y < 0 || y >= this.height) {
-      throw new Error(`Координаты (${x}, ${y}) вне поля ${this.width}×${this.height}.`);
+      throw new Error(`Coordinates (${x}, ${y}) are out of bounds for ${this.width}x${this.height}.`);
     }
   }
 }

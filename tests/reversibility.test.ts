@@ -10,8 +10,8 @@ import {
 } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
 
-describe('Обратимость на 1000 шагов вперёд и назад', () => {
-  it('поля 2×2, 4×4 и 32×32 при разных seeds и фазах 0/1 восстанавливаются полностью', () => {
+describe('1000-step forward + backward reversibility', () => {
+  it('restores 2x2, 4x4, and 32x32 fields across multiple seeds and initial phases', () => {
     const sizes = [2, 4, 32];
     const seeds = ['s-alpha', 's-beta', 's-gamma'];
     const phases: Phase[] = [0, 1];
@@ -38,7 +38,7 @@ describe('Обратимость на 1000 шагов вперёд и назад
     }
   });
 
-  it('работает для нескольких случайных консервативных и произвольных перестановок', () => {
+  it('works for random conservative and arbitrary permutations', () => {
     const rules = [
       generateConservativeRule('cons-1'),
       generateConservativeRule('cons-2'),
@@ -55,7 +55,7 @@ describe('Обратимость на 1000 шагов вперёд и назад
     }
   });
 
-  it('заведомо несамообратимое правило (поворот 90°) точно восстанавливается за 1000 шагов', () => {
+  it('restores non-self-inverse 90-degree rotation rule after 1000 steps', () => {
     const engine = new MargolusEngine({
       width: 32,
       height: 32,
@@ -72,7 +72,7 @@ describe('Обратимость на 1000 шагов вперёд и назад
     expect(res.phaseMatched).toBe(true);
   });
 
-  it('разрешает уходить назад за начальное состояние (отрицательные шаги) и возвращаться обратно', () => {
+  it('supports stepping backward into negative step counts and returning to 0', () => {
     const engine = new MargolusEngine({
       width: 16,
       height: 16,
@@ -92,5 +92,19 @@ describe('Обратимость на 1000 шагов вперёд и назад
     expect(engine.stepCount).toBe(0);
     expect(engine.nextPhase).toBe(0);
     expect(Array.from(engine.cells)).toEqual(Array.from(snapshot0));
+  });
+
+  it('returns null verification fields when run on a non-reversible rule', () => {
+    const engine = new MargolusEngine({
+      width: 8,
+      height: 8,
+      rule: new Array(16).fill(0),
+    });
+    const res = runReversibilitySelfTest(engine, 50, 'en');
+    expect(res.passed).toBe(false);
+    expect(res.mismatchedCells).toBeNull();
+    expect(res.phaseMatched).toBeNull();
+    expect(res.stepCountMatched).toBeNull();
+    expect(res.message).toMatch(/not a reversible permutation/i);
   });
 });

@@ -5,8 +5,8 @@ import { referenceApplyPartition, referenceTraceCoverage } from '../src/core/ref
 import { ROTATION_CW_RULE, generateArbitraryPermutationRule } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
 
-describe('Покрытие разбиения и совпадение с эталонным CPU-ядром', () => {
-  it('каждая клетка читается и пишется ровно один раз на фазах 0 и 1 (включая края тора)', () => {
+describe('Partition coverage and reference CPU engine parity', () => {
+  it('reads and writes every cell exactly once on phases 0 and 1 including torus boundaries', () => {
     for (const [w, h] of [
       [2, 2],
       [4, 4],
@@ -23,10 +23,10 @@ describe('Покрытие разбиения и совпадение с эта�
     }
   });
 
-  it('на фазе 1 угловой блок (w-1, h-1) корректно оборачивается через оба края тора', () => {
+  it('wraps corner block (w-1, h-1) across both torus edges on phase 1', () => {
     const engine = new MargolusEngine({ width: 6, height: 6, rule: ROTATION_CW_RULE, nextPhase: 1 });
-    // В фазе 1 блок от (5,5) состоит из a=(5,5), b=(0,5), c=(5,0), d=(0,0)
-    // Поворот по часовой стрелке переносит a=(5,5) -> b=(0,5)
+    // On phase 1, block at (5,5) covers a=(5,5), b=(0,5), c=(5,0), d=(0,0)
+    // Clockwise rotation moves a=(5,5) -> b=(0,5)
     engine.setCell(5, 5, 1);
     const inspected = engine.inspectBlockAtCell(0, 0, 1);
     expect(inspected.wrapsX).toBe(true);
@@ -45,7 +45,7 @@ describe('Покрытие разбиения и совпадение с эта�
     expect(engine.nextPhase).toBe(1);
   });
 
-  it('оптимизированное ядро побитово совпадает с простым эталонным ядром на 200 шагах', () => {
+  it('fast engine matches the modulo reference engine bit-for-bit over 200 steps', () => {
     const rules = [ROTATION_CW_RULE, generateArbitraryPermutationRule('ref-check')];
 
     for (const rule of rules) {

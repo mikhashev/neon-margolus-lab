@@ -10,8 +10,8 @@ export interface LoopCallbacks {
 }
 
 /**
- * Цикл симуляции с фиксированным дискретным шагом, отделённый от частоты кадров рендера.
- * Ограничивает бюджет времени на шаги за один кадр (по умолчанию 8 мс), чтобы интерфейс не зависал на 512×512.
+ * Fixed-timestep discrete simulation loop decoupled from render frame rate.
+ * Caps per-frame step budget (default 8 ms) so 512x512 grids keep the UI responsive.
  */
 export class SimulationLoop {
   private callbacks: LoopCallbacks;
@@ -95,7 +95,7 @@ export class SimulationLoop {
 
       while (this.accumulator >= 1 && stepsExecuted < this.maxStepsPerFrame) {
         if (stepsExecuted > 0 && performance.now() - stepStartMs >= this.maxStepBudgetMs) {
-          // Сбрасываем накопленный долг, чтобы сохранить отзывчивость UI на больших полях
+          // Drop accumulated time debt to keep UI responsive on large grids
           this.accumulator = 0;
           break;
         }

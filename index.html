@@ -3,7 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Neon — Reversible Margolus Cellular World Lab</title>
+    <title>Neon — Reversible Margolus Cellular Automaton Lab</title>
+    <link rel="alternate" type="text/plain" href="./llms.txt" title="LLM Agent Guide" />
+    <link rel="alternate" type="application/json" href="./agent-protocol.json" title="Agent Control Protocol" />
   </head>
   <body>
     <div id="app" class="lab-shell">
@@ -330,7 +332,7 @@
             <section class="card">
               <div class="card-header">
                 <h2 data-i18n="agent.heading">Open Agent Control Protocol</h2>
-                <span class="mono accent-cyan">v1.0.0</span>
+                <span class="mono accent-cyan">v1.1.0</span>
               </div>
               <p class="hint-text" data-i18n="agent.desc">
                 Any external AI agent or script can inspect and control this lab via window.NEON_AGENT, window.postMessage, URL query parameters, or this JSON command console.
@@ -341,7 +343,7 @@
                 <div class="chip-row">
                   <button id="btn-agent-ex1" type="button" class="chip" data-i18n="agent.ex1">Collision + Verify</button>
                   <button id="btn-agent-ex2" type="button" class="chip" data-i18n="agent.ex2">90° Rule + 3D</button>
-                  <button id="btn-agent-ex3" type="button" class="chip" data-i18n="agent.ex3">Get State</button>
+                  <button id="btn-agent-ex3" type="button" class="chip" data-i18n="agent.ex3">Observables + Algebra</button>
                 </div>
               </div>
 

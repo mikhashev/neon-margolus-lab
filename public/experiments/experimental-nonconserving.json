@@ -37,8 +37,8 @@
     2
   ],
   "kind": "neon-margolus-snapshot",
-  "name": "Экспериментальная перестановка (без сохранения частиц)",
-  "description": "Обратимая перестановка всех 16 кодов: число живых клеток меняется во времени, но вся история побитово обратима.",
+  "name": "Experimental Permutation (Non-Conserving)",
+  "description": "Reversible permutation over all 16 block codes: total live cell count varies over time while remaining bitwise reversible.",
   "nextPhase": 0,
   "stepCount": 0,
   "params": {

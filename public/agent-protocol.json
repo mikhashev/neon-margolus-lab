@@ -1,17 +1,66 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "repository": "https://github.com/mikhashev/neon-margolus-lab",
   "liveUrl": "https://mikhashev.github.io/neon-margolus-lab/",
+  "argumentStyle": "Top-level fields on the command object (e.g. { \"op\": \"step\", \"count\": 3 }). An optional nested { \"op\": \"step\", \"args\": { \"count\": 3 } } wrapper is also accepted.",
+  "responseSchemas": {
+    "executeSuccess": {
+      "ok": true,
+      "op": "string",
+      "data": "optional command payload (e.g. { passed: boolean, ... } for testReversibility)",
+      "state": "AgentStateSnapshot"
+    },
+    "executeError": {
+      "ok": false,
+      "op": "string",
+      "code": "stable English error code (e.g. E_INVALID_PRESET, E_RULE_NOT_REVERSIBLE)",
+      "error": "English error description; state is never mutated on validation errors",
+      "state": "AgentStateSnapshot"
+    },
+    "batch": {
+      "ok": "boolean (true iff all executed commands returned ok: true)",
+      "results": "AgentResponse[]",
+      "state": "AgentStateSnapshot",
+      "semantics": "Stops on first error by default (options: { stopOnError: boolean }). Previously completed commands are NOT rolled back."
+    },
+    "postMessageResponse": {
+      "type": "NEON_AGENT_RES",
+      "id": "echoed request id or null if omitted",
+      "payload": "same fields as execute or batch response"
+    }
+  },
   "transports": {
     "jsApi": {
       "global": "window.NEON_AGENT",
-      "methods": ["help()", "describe()", "getState()", "execute(command)", "batch(commands)"]
+      "methods": [
+        "help()",
+        "describe()",
+        "getState()",
+        "execute(command)",
+        "batch(commands, { stopOnError?: boolean })"
+      ]
     },
     "postMessage": {
-      "request": { "type": "NEON_AGENT_CMD", "id": "optional-id", "command": "{ op: ... }", "commands": "[...]" },
-      "response": { "type": "NEON_AGENT_RES", "id": "echoed-id", "ok": true, "state": "{...}" }
+      "originPolicy": "Accepts commands from any origin and replies to targetOrigin \"*\". If both command and commands are provided, commands takes precedence. Disable via ?agent=0.",
+      "request": {
+        "type": "NEON_AGENT_CMD",
+        "id": "optional string | number",
+        "command": "{ \"op\": \"...\", ... }",
+        "commands": "[{ \"op\": \"...\", ... }]"
+      },
+      "response": {
+        "type": "NEON_AGENT_RES",
+        "id": "echoed-id | null",
+        "ok": true,
+        "op": "optional string",
+        "code": "optional error code",
+        "data": "optional payload",
+        "error": "optional English string",
+        "results": "optional AgentResponse[] (for batch)",
+        "state": "AgentStateSnapshot"
+      }
     },
     "domConsole": {
       "tabButton": "button[data-tab='agent']",
@@ -20,45 +69,112 @@
       "output": "#agent-cmd-output"
     },
     "urlParams": {
-      "lang": "en | ru | zh",
-      "size": "64 | 128 | 256 | 512",
-      "preset": "single | colliding | cluster | random | empty",
-      "seed": "string",
-      "density": "0..1",
-      "rule": "base | rotation | 16 comma-separated ints",
-      "experiment": "experiments/collision-base.json | experiments/rotation-non-self-inverse.json | experiments/cluster-base-128.json | experiments/experimental-nonconserving.json",
-      "steps": "-5000..5000",
-      "camera": "flat | 3d",
-      "grid": "0 | 1",
-      "trails": "0 | 1",
-      "autoplay": "0 | 1",
-      "speed": "1..240"
+      "defaults": {
+        "lang": "en",
+        "size": 128,
+        "preset": "cluster",
+        "seed": "neon-2026",
+        "density": 0.35,
+        "rule": "base",
+        "steps": 0,
+        "camera": "flat",
+        "grid": false,
+        "trails": true,
+        "autoplay": false,
+        "speed": 24,
+        "agent": true
+      },
+      "precedence": "When experiment is present and valid, it overrides size, preset, seed, and density. Invalid/ignored URL parameters are recorded in state.urlWarnings.",
+      "params": {
+        "lang": "en | ru | zh (overrides localStorage for this visit without overwriting it)",
+        "size": "64 | 128 | 256 | 512",
+        "preset": "single | colliding | cluster | random | empty",
+        "seed": "non-empty string",
+        "density": "number in 0..1",
+        "rule": "base | rotation | 16 comma-separated ints 0..15 (bijection required unless allowNonReversible=1)",
+        "allowNonReversible": "1 | true | 0 | false (default false)",
+        "experiment": "path to a snapshot JSON, e.g. experiments/collision-base.json",
+        "steps": "integer in -5000..5000",
+        "camera": "flat | 3d",
+        "grid": "1 | true | 0 | false",
+        "trails": "1 | true | 0 | false",
+        "autoplay": "1 | true | 0 | false",
+        "speed": "number in 1..240",
+        "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT & postMessage bridge)"
+      }
     }
   },
   "operations": [
     { "op": "help" },
     { "op": "getState" },
-    { "op": "getCells", "args": { "format": "array | binary | liveCoords" } },
+    { "op": "getCells", "format": "liveCoords (default, [[x,y],...]) | array | binary" },
     { "op": "exportSnapshot" },
     { "op": "exportConfig" },
-    { "op": "importJson", "args": { "json": "string | object" } },
-    { "op": "loadExperiment", "args": { "path": "experiments/collision-base.json" } },
+    { "op": "importJson", "json": "string | object" },
+    { "op": "loadExperiment", "path": "experiments/collision-base.json" },
     { "op": "play" },
     { "op": "pause" },
-    { "op": "step", "args": { "count": 1, "direction": "1 | -1" } },
-    { "op": "setDirection", "args": { "direction": "1 | -1" } },
-    { "op": "setSpeed", "args": { "stepsPerSec": 24 } },
+    { "op": "step", "count": "integer 1..10000 (default 1)", "direction": "1 (default) | -1" },
+    { "op": "setDirection", "direction": "1 | -1" },
+    { "op": "setSpeed", "stepsPerSec": "number 1..240" },
     { "op": "reset" },
-    { "op": "setField", "args": { "size": 64, "preset": "colliding", "seed": "s1", "density": 0.35 } },
-    { "op": "setCells", "args": { "cells": [{ "x": 10, "y": 10, "value": 1 }] } },
+    {
+      "op": "setField",
+      "size": "64 | 128 | 256 | 512",
+      "preset": "single | colliding | cluster | random | empty",
+      "seed": "string | number",
+      "density": "number 0..1"
+    },
+    { "op": "setCells", "cells": [{ "x": 10, "y": 10, "value": 1 }] },
     { "op": "clear" },
-    { "op": "setRule", "args": { "rule": [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15] } },
-    { "op": "swapRuleOutput", "args": { "input": 1, "output": 2 } },
-    { "op": "generateRule", "args": { "mode": "conservative | experimental", "seed": "rule-7" } },
-    { "op": "inspectBlock", "args": { "x": 32, "y": 32, "phase": 0 } },
-    { "op": "testReversibility", "args": { "steps": 1000 } },
-    { "op": "setView", "args": { "camera": "flat | 3d", "resetView": true, "showBlockGrid": true, "trailsEnabled": true } },
-    { "op": "setLanguage", "args": { "locale": "en | ru | zh" } }
+    {
+      "op": "setRule",
+      "rule": "number[16] ints 0..15",
+      "allowNonReversible": "boolean (default false; rejects non-permutations unless true)"
+    },
+    {
+      "op": "swapRuleOutput",
+      "input": "0..15",
+      "output": "0..15",
+      "note": "Sets rule[input]=output and moves old rule[input] to whichever input previously mapped to output, preserving bijection."
+    },
+    {
+      "op": "generateRule",
+      "mode": "conservative (default) | experimental",
+      "seed": "string | number"
+    },
+    { "op": "inspectBlock", "x": "integer in 0..width-1", "y": "integer in 0..height-1", "phase": "0 | 1 (optional)" },
+    {
+      "op": "testReversibility",
+      "steps": "integer 1..20000 (default 1000)",
+      "note": "Read data.passed for test verdict; ok: true only indicates command execution. For non-reversible rules, mismatchedCells/phaseMatched/stepCountMatched are null."
+    },
+    {
+      "op": "analyzeRule",
+      "rule": "optional number[16] (defaults to active rule); returns cycle decomposition, permutation order, parity, fixedPoints, meanHammingDistance"
+    },
+    {
+      "op": "measureObservables",
+      "note": "Non-mutating readout of Shannon entropy, 2x2 block histogram & block entropy, active perimeter edges, pair correlation, toroidal center of mass, and 1-step activity."
+    },
+    {
+      "op": "measureTrajectory",
+      "steps": "integer 1..2000 (default 50)",
+      "sampleEvery": "integer 1..steps (default 1)",
+      "restore": "boolean (default true; restores initial state after sweep)"
+    },
+    {
+      "op": "setView",
+      "camera": "flat | 3d",
+      "resetView": "boolean",
+      "showBlockGrid": "boolean",
+      "trailsEnabled": "boolean"
+    },
+    {
+      "op": "setLanguage",
+      "locale": "en | ru | zh",
+      "persist": "boolean (default false for API calls so user localStorage is not overwritten)"
+    }
   ],
   "bundledExperiments": [
     "experiments/collision-base.json",

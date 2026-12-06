@@ -5,33 +5,33 @@ import type { PresetId, PresetMeta } from './types.ts';
 export const PRESETS_META: Record<PresetId, PresetMeta> = {
   single: {
     id: 'single',
-    label: 'Одна частица',
+    label: 'Single particle',
     summary:
-      'Одиночная клетка в чётных координатах (cx, cy). При базовом правиле и фазе 0 смещается на (+1, +1) за каждый шаг по диагонали.',
+      'A single cell at even coordinates (cx, cy). Under the base rule and phase 0 it shifts by (+1, +1) diagonally each step.',
   },
   colliding: {
     id: 'colliding',
-    label: 'Встречные частицы',
+    label: 'Colliding particles',
     summary:
-      'Две одиночные клетки в (cx−6, cy−6) и (cx+5, cy+5). При базовом правиле сближаются и на 5-м шаге сталкиваются в блоке (код 9 → 6), разлетаясь под 90° на СВ и ЮЗ.',
+      'Two single cells at (cx-6, cy-6) and (cx+5, cy+5). Under the base rule they converge and collide on step 5 (block code 9 -> 6), scattering 90 degrees to NE and SW.',
   },
   cluster: {
     id: 'cluster',
-    label: 'Компактный кластер',
+    label: 'Compact cluster',
     summary:
-      'Квадрат 12×12 в центре поля, заполненный по seed с заданной плотностью. Удобен для наблюдения локальных взаимодействий, диффузии и проверки обратимости.',
+      'A 12x12 square in the field center, seeded with the chosen density. Useful for observing local interactions, diffusion, and reversibility checks.',
   },
   random: {
     id: 'random',
-    label: 'Случайное поле',
+    label: 'Random field',
     summary:
-      'Равномерное заполнение всего тора по seed и выбранной плотности. Хорошо проверяет массовую обратимость и сохранение числа частиц.',
+      'Uniform random fill across the entire torus from seed and density. Good for bulk reversibility and mass-conservation tests.',
   },
   empty: {
     id: 'empty',
-    label: 'Пустое поле',
+    label: 'Empty field',
     summary:
-      'Все клетки равны 0. Подходит для ручного рисования на паузе и конструирования собственных конфигураций.',
+      'All cells set to 0. Ideal for manual drawing while paused and designing custom patterns.',
   },
 };
 
@@ -82,7 +82,7 @@ export function applyPreset(
           }
         }
       }
-      // Гарантируем непустой кластер даже на крошечных полях
+      // Guarantee a non-empty cluster even on tiny test grids
       if (engine.getLiveCount() === 0) {
         engine.setCell(startX, startY, 1);
         engine.setCell((startX + 1) % w, (startY + 1) % h, 1);

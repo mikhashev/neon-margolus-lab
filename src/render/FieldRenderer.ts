@@ -41,20 +41,20 @@ const FRAGMENT_SHADER = /* glsl */ `
       fract((1.0 - vUv.y) * uSize.y)
     );
 
-    // Плотность пикселей экрана на одну клетку для адаптивного антиалиасинга сетки
+    // Screen-space pixel density per cell for adaptive grid anti-aliasing
     vec2 pxPerCell = 1.0 / max(fwidth(vUv * uSize), vec2(0.0001));
     float detailFade = smoothstep(2.0, 7.0, min(pxPerCell.x, pxPerCell.y));
 
-    // Базовый тёмный цвет ячейки лаборатории
+    // Base dark laboratory cell background
     vec3 deadBg = vec3(0.032, 0.052, 0.092);
     vec3 trailColor = mix(vec3(0.32, 0.14, 0.02), vec3(0.96, 0.62, 0.07), clamp(trail * 1.15, 0.0, 1.0));
     vec3 baseColor = mix(deadBg, trailColor, clamp(trail * 0.72, 0.0, 0.72));
 
-    // Внутренний зазор между клетками при достаточном приближении
+    // Inner gap between cells when zoomed in sufficiently
     float edgeDist = min(min(cellLocal.x, 1.0 - cellLocal.x), min(cellLocal.y, 1.0 - cellLocal.y));
     float innerMask = mix(1.0, smoothstep(0.04, 0.14, edgeDist), detailFade);
 
-    // Живая бинарная клетка (1): яркий голубой неон с подсветкой ядра
+    // Live binary cell (1): bright cyan neon with subtle core glow
     vec2 centerDelta = abs(cellLocal - 0.5);
     float coreGlow = 1.0 - smoothstep(0.0, 0.62, length(centerDelta));
     vec3 liveOuter = vec3(0.08, 0.74, 0.91);
@@ -64,11 +64,11 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     vec3 color = mix(baseColor, liveColor, alive);
 
-    // Тонкая микросетка клеток на близком увеличении
+    // Subtle micro-grid at close zoom
     float microGrid = (1.0 - smoothstep(0.0, 0.06, edgeDist)) * detailFade * 0.25;
     color = mix(color, vec3(0.11, 0.18, 0.28), microGrid * (1.0 - alive));
 
-    // Слой сетки блоков Марголуса 2×2 с учётом текущей фазы разбиения (0 или 1)
+    // Margolus 2x2 block grid overlay shifted by active phase (0 or 1)
     if (uShowBlockGrid > 0.5) {
       vec2 shifted = mod(cellCoord - vec2(uPhase) + uSize, 2.0);
       float onLeft = (1.0 - step(0.5, shifted.x)) * (1.0 - smoothstep(0.0, 0.11, cellLocal.x));
@@ -76,12 +76,12 @@ const FRAGMENT_SHADER = /* glsl */ `
       float gridAlpha = max(onLeft, onTop) * mix(0.28, 0.72, detailFade);
 
       vec3 gridColor = uPhase < 0.5
-        ? vec3(0.96, 0.64, 0.12)  // Фаза 0: янтарный
-        : vec3(0.18, 0.84, 0.94); // Фаза 1: голубой
+        ? vec3(0.96, 0.64, 0.12)  // Phase 0: amber
+        : vec3(0.18, 0.84, 0.94); // Phase 1: cyan
       color = mix(color, gridColor, gridAlpha);
     }
 
-    // Подсветка выбранного блока 2×2 (включая блоки с переходом через край тора)
+    // Highlight selected 2x2 block (including torus edge-wrapping blocks)
     if (uHasSelection > 0.5) {
       float bx1 = mod(uSelOrigin.x + 1.0, uSize.x);
       float by1 = mod(uSelOrigin.y + 1.0, uSize.y);
@@ -95,7 +95,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
-    // Лёгкий маркер наведённой клетки под курсором
+    // Hover highlight for cell under cursor
     if (uHasHover > 0.5) {
       if (abs(cellCoord.x - uHoverCell.x) < 0.25 && abs(cellCoord.y - uHoverCell.y) < 0.25) {
         float hoverEdge = 1.0 - smoothstep(0.05, 0.16, edgeDist);
@@ -165,7 +165,7 @@ export class FieldRenderer {
   }
 
   private buildLabTableFrame(): void {
-    // Подложка лабораторного стола для объёмного 3D-восприятия
+    // Laboratory table slab underneath the field for 3D depth
     const slabGeo = new THREE.BoxGeometry(BOARD_WORLD_SIZE + 3.2, 1.8, BOARD_WORLD_SIZE + 3.2);
     const slabMat = new THREE.MeshStandardMaterial({
       color: 0x0b1220,
@@ -176,7 +176,7 @@ export class FieldRenderer {
     slab.position.y = -0.92;
     this.group.add(slab);
 
-    // Тонкая неоновая рамка вокруг тора: янтарные и голубые акценты по осям
+    // Subtle neon torus axis rails (amber and cyan accents)
     const half = BOARD_WORLD_SIZE / 2 + 0.5;
     const edgeThick = 0.24;
     const edgeH = 0.12;
@@ -212,7 +212,7 @@ export class FieldRenderer {
     rightStrip.position.set(half, 0.02, 0);
     this.group.add(rightStrip);
 
-    // Внешняя пространственная сетка (только декоративная сцена)
+    // Outer spatial reference grid (purely decorative stage framing)
     const spaceGrid = new THREE.GridHelper(260, 26, 0x162238, 0x0d1524);
     spaceGrid.position.y = -2.2;
     this.group.add(spaceGrid);
@@ -277,8 +277,8 @@ export class FieldRenderer {
   }
 
   /**
-   * Синхронизирует GPU-текстуру с текущим состоянием ядра.
-   * Визуальные следы обновляются только при реальном шаге и только если включены.
+   * Synchronizes the GPU DataTexture from the pure core state.
+   * Visual trails update only on actual simulation steps and only when enabled.
    */
   public syncFromEngine(engine: MargolusEngine, stepped: boolean): void {
     if (engine.width !== this.width || engine.height !== this.height) {

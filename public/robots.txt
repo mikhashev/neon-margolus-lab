@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+
+# Agent & LLM Discovery
+# https://mikhashev.github.io/neon-margolus-lab/llms.txt
+# https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json
