@@ -15,7 +15,7 @@ import {
 } from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
-import { BASE_RULE, ROTATION_CW_RULE, validateRule } from '../src/core/rules.ts';
+import { BASE_RULE, resolveRuleName, validateRule } from '../src/core/rules.ts';
 import { parseAndValidateImport } from '../src/core/serialization.ts';
 import {
   buildSubmissionFromEngine,
@@ -129,7 +129,7 @@ export function formatCliHelp(): string {
     '  --preset <name>                single|colliding|cluster|random|empty (default: cluster)',
     '  --seed <string>                Deterministic PRNG seed (default: neon-2026)',
     '  --density <0..1>               Fill density for random/cluster (default: 0.35)',
-    '  --rule <base|rotation|16ints>  Rule table preset or 16 comma-separated ints (default: base)',
+    '  --rule <name|16ints>           bbm|base|rotation_cw|critters|hpp_gas|single_rotation or 16 ints (default: base)',
     '  --allow-non-reversible         Permit non-bijective rules',
     '  --steps <int >= 0>             Forward simulation steps before measuring (default: 0)',
     '  --trajectory-steps <int >= 1>  Measure multi-step trajectory observables',
@@ -161,9 +161,10 @@ export function formatCliHelp(): string {
 }
 
 function parseRuleArg(raw: string): number[] {
+  const canonical = resolveRuleName(raw);
+  if (canonical) return [...canonical.table];
   const trimmed = raw.trim().toLowerCase();
-  if (trimmed === 'base' || trimmed === 'critters-toy') return [...BASE_RULE];
-  if (trimmed === 'rotation' || trimmed === 'rot90') return [...ROTATION_CW_RULE];
+  if (trimmed === 'critters-toy') return [...BASE_RULE];
   const parts = raw
     .split(',')
     .map((s) => s.trim())
@@ -171,7 +172,10 @@ function parseRuleArg(raw: string): number[] {
     .map((s) => Number(s));
   const check = validateRule(parts);
   if (!check.validStructure) {
-    throw new Error(check.errors[0] ?? 'Invalid --rule table (expected base, rotation, or 16 ints 0..15).');
+    throw new Error(
+      check.errors[0] ??
+        'Invalid --rule table (expected bbm/base, rotation_cw/rotation, critters, hpp_gas/hpp, single_rotation, or 16 ints 0..15).',
+    );
   }
   return parts;
 }

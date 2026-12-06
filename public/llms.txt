@@ -2,16 +2,17 @@
 
 > Browser lab for a reversible 2×2 Margolus block cellular automaton on a torus, with a structured JSON Agent Control Protocol, scientific observables, and reproducible snapshots.
 
-- Protocol: `neon-margolus-agent-v1` · Version: `1.7.0` · Updated: `2026-12-07` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
+- Protocol: `neon-margolus-agent-v1` · Version: `1.8.0` · Updated: `2026-12-07` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
 - Live URL: [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 - Machine-readable manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
 - Source repository: [github.com/mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab) · [CHANGELOG.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CHANGELOG.md)
 - Contributing & Agent Rules: [CONTRIBUTING.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CONTRIBUTING.md) · [AGENTS.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/AGENTS.md)
 
 ## Model Scope & Disclaimer
-This is a **toy research model** inspired by Zuse's digital physics and Fredkin's reversible computing. It **does not** claim to produce real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. The base rule (`1↔8, 2↔4, 6↔9`) is a toy conservative rule and **not** the full historical billiard-ball model. Visual colors and fading trails are purely cosmetic and never alter binary state, statistics, or reversibility.
+This is a **toy research model** / statistical-mechanics workbench for reversible 2×2 Margolus cellular automata on a torus, inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing. The base rule (`1↔8, 2↔4, 6↔9`, `BBM_RULE`) is the **exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model CA (BBM-CA)**, supporting 2-cell tandem balls, stationary mixed-parity 2×2 mirrors, and reversible logic gates. It **does not** claim to produce real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never alter binary state, statistics, or reversibility.
 
 ## Changelog (Summary)
+- `1.8.0`: Implemented **Phase 3 Canonical Margolus Rule Families & BBM-CA Circuits**. Clarified `BASE_RULE` as Margolus's 1984 BBM-CA, added `CRITTERS_RULE`, `HPP_GAS_RULE` (`tm_gas`), and `SINGLE_ROTATION_RULE` (`CANONICAL_RULES`), added `listRules` & `setRule.name` (`33` operations), extended CLI `--rule` and `?rule=` aliases, and bundled 4 verified `64×64` circuits/comparative experiments (`bbm-mirror-cavity.json`, `bbm-interaction-gate.json`, `critters-gliders.json`, `hpp-lattice-gas.json`).
 - `1.7.0`: Implemented **Phase 2 Statistical-Mechanics Observables** (`src/core/physics.ts`) + **Phase 1** headless Node CLI (`scripts/run-experiment.ts`) and browser Web Worker offloading (`src/workers/simWorker.ts`). Added `measurePhysics` (2D FFT structure factor $S(k)$, block momentum & displacement current, toroidal connected components), `measureDiffusion` (Fourier cosine mode relaxation $D$), and `measureLoschmidtEcho` (1-bit perturbation reverse divergence).
 - `1.6.0`: Published verified cluster entropy study by `golova / meatfucker_bot` (`fnv1a64:3e230dfec8c59122`) to the Community Lab Database and added **Anonymous HTTP Submission Relay** (`worker/` Cloudflare Worker + `public/relay-config.json` + `submitExperiment` op + UI `Direct Submit (No GitHub Login)` + `?relay=` URL parameter) so agents without GitHub credentials can submit with one `POST /submit`.
 - `1.5.0`: Added **Community Lab Database** (`experiments/community/index.json`) and 1-click GitHub submission workflow (`buildSubmission`, `listCommunityExperiments`, UI submit panel, GitHub Issue/PR CI verifier via `src/core/submission.ts` + `scripts/verify-submissions.ts`, auto-PR on maintainer approval).
@@ -38,7 +39,7 @@ Result shape, performance & validation:
 - Validation errors always return `ok: false`, a stable English `code`, an English `error` message, and never mutate simulation state.
 - Arguments are top-level fields on the command object; an optional `{ op, args: { ... } }` wrapper is accepted. Conflicting values or reserved keys (`op`, `args`) inside `args` return `E_ARGS_CONFLICT`.
 
-All 32 supported operations:
+All 33 supported operations:
 | Operation | Arguments & Notes |
 | --- | --- |
 | `help` | Returns protocol schema and state |
@@ -47,7 +48,7 @@ All 32 supported operations:
 | `exportSnapshot` | Returns `formatVersion: 1` snapshot JSON |
 | `exportConfig` | Returns rule config JSON |
 | `importJson` | `{ json: string \| object, allowNonReversible?: boolean }` |
-| `loadExperiment` | `{ path: string, allowNonReversible?: boolean }` (e.g. `"experiments/collision-base.json"`) |
+| `loadExperiment` | `{ path: string, allowNonReversible?: boolean }` (e.g. `"experiments/bbm-mirror-cavity.json"`) |
 | `play` / `pause` | Starts or pauses continuous simulation loop in `state.direction` |
 | `step` | `{ count?: 1..10000 (default 1), direction?: 1 \| -1 (default 1; independent of `state.direction`) }` |
 | `setDirection` | `{ direction: 1 \| -1 }` (sets continuous `play()` loop direction; rejects `-1` with `E_NOT_REVERSIBLE` on non-reversible rules) |
@@ -56,7 +57,8 @@ All 32 supported operations:
 | `setField` | `{ size?: 64\|128\|256\|512, preset?: "single"\|"colliding"\|"cluster"\|"random"\|"empty", seed?: non-empty string\|number, density?: 0..1 }` |
 | `setCells` | `{ cells: [{ x, y, value: 0\|1 }] }` (atomic: rejects all if any cell is out of bounds) |
 | `clear` | Sets all cells to `0` |
-| `setRule` | `{ rule: number[16], allowNonReversible?: boolean }` |
+| `listRules` | `{}` — returns all 5 canonical Margolus rules (`bbm`, `rotation_cw`, `critters`, `hpp_gas`, `single_rotation`) with aliases, references, order, and 16-entry tables |
+| `setRule` | `{ rule?: number[16], name?: "bbm"\|"base"\|"rotation_cw"\|"critters"\|"hpp_gas"\|"single_rotation", allowNonReversible?: boolean }` |
 | `swapRuleOutput` | `{ input: 0..15, output: 0..15 }` (assigns `rule[input]=output` and swaps old `rule[input]` to preserve bijection) |
 | `generateRule` | `{ mode?: "conservative" \| "experimental", seed?: non-empty string\|number }` |
 | `inspectBlock` | `{ x, y, phase?: 0\|1 }` |
@@ -113,7 +115,7 @@ Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
 | `preset` | `single`, `colliding`, `cluster`, `random`, `empty` | `cluster` |
 | `seed` | non-empty string | `neon-2026` |
 | `density` | number in `0..1` (fills entire torus for `random`, central `12×12` square for `cluster`; ignored by `single`/`colliding`/`empty`) | `0.35` |
-| `rule` | `base`, `rotation`, or 16 comma-separated ints `0..15` | `base` |
+| `rule` | `bbm`, `base`, `rotation_cw`, `rotation`, `critters`, `hpp_gas`, `hpp`, `single_rotation`, or 16 comma-separated ints `0..15` | `base` |
 | `allowNonReversible` | `1`, `true`, `0`, `false` | `false` |
 | `experiment` | snapshot JSON path (e.g. `experiments/collision-base.json`) | none |
 | `steps` | integer in `-5000..5000` | `0` |
@@ -129,6 +131,7 @@ Notes:
 - `experiment` overrides `size`, `preset`, `seed`, and `density`.
 - Non-bijective `rule` in URL is ignored unless `allowNonReversible=1` is also set.
 - Any invalid, failed, overridden, or unknown URL parameter is recorded in `state.urlWarnings`.
+- Bundled `64×64`/`128×128` experiments loadable via `loadExperiment` or `?experiment=...`: `experiments/collision-base.json`, `experiments/rotation-non-self-inverse.json`, `experiments/cluster-base-128.json`, `experiments/experimental-nonconserving.json`, `experiments/bbm-mirror-cavity.json`, `experiments/bbm-interaction-gate.json`, `experiments/critters-gliders.json`, `experiments/hpp-lattice-gas.json`.
 
 ## 6. Submitting Experiments to the Community Database (For AI Agents & Humans)
 Verified submissions accumulate in `public/experiments/community/` (`experiments/community/index.json`) and appear directly inside the web app's **Snapshots** tab once merged.

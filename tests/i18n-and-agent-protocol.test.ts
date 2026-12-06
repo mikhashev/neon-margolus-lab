@@ -27,6 +27,8 @@ import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
 import {
   BASE_RULE,
+  CRITTERS_RULE,
+  HPP_GAS_RULE,
   generateArbitraryPermutationRule,
   generateConservativeRule,
   validateRule,
@@ -296,11 +298,11 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBe(32);
+    expect(manifest.operations.length).toBe(33);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('1.7.0');
+    expect(llms).toContain('1.8.0');
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
@@ -534,5 +536,48 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     const badCoord = await bridge.execute({ op: 'measureLoschmidtEcho', x: 9999, y: 0 });
     expect(badCoord.ok).toBe(false);
     expect(badCoord.code).toBe('E_OUT_OF_BOUNDS');
+
+    // Phase 3 canonical rule catalog, name resolution, and URL aliases
+    const rulesRes = await bridge.execute({ op: 'listRules' });
+    expect(rulesRes.ok).toBe(true);
+    const rulesData = rulesRes.data as { count: number; rules: Array<{ id: string }> };
+    expect(rulesData.count).toBe(5);
+    expect(rulesData.rules.map((r) => r.id)).toEqual([
+      'bbm',
+      'rotation_cw',
+      'critters',
+      'hpp_gas',
+      'single_rotation',
+    ]);
+
+    const setCritters = await bridge.execute({ op: 'setRule', name: 'critters' });
+    expect(setCritters.ok).toBe(true);
+    expect(setCritters.state.rule).toEqual([...CRITTERS_RULE]);
+    expect(setCritters.state.isParticleConserving).toBe(false);
+
+    const setHpp = await bridge.execute({ op: 'setRule', name: 'hpp_gas' });
+    expect(setHpp.ok).toBe(true);
+    expect(setHpp.state.rule).toEqual([...HPP_GAS_RULE]);
+    expect(setHpp.state.isParticleConserving).toBe(true);
+
+    const conflictRule = await bridge.execute({
+      op: 'setRule',
+      name: 'bbm',
+      rule: [...BASE_RULE],
+    });
+    expect(conflictRule.ok).toBe(false);
+    expect(conflictRule.code).toBe('E_ARGS_CONFLICT');
+
+    const unknownRule = await bridge.execute({ op: 'setRule', name: 'unknown-rule' });
+    expect(unknownRule.ok).toBe(false);
+    expect(unknownRule.code).toBe('E_INVALID_RULE_NAME');
+
+    const bootCritters = parseUrlBootstrapConfig('?rule=critters');
+    expect(bootCritters.warnings).toEqual([]);
+    expect(bootCritters.config.rule).toEqual([...CRITTERS_RULE]);
+
+    const bootHpp = parseUrlBootstrapConfig('?rule=hpp_gas');
+    expect(bootHpp.warnings).toEqual([]);
+    expect(bootHpp.config.rule).toEqual([...HPP_GAS_RULE]);
   });
 });

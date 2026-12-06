@@ -6,7 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { parseCliArgs, runHeadlessExperiment } from '../scripts/run-experiment.ts';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { applyPreset } from '../src/core/presets.ts';
-import { BASE_RULE } from '../src/core/rules.ts';
+import {
+  BASE_RULE,
+  CRITTERS_RULE,
+  HPP_GAS_RULE,
+  SINGLE_ROTATION_RULE,
+} from '../src/core/rules.ts';
 import { verifySubmission } from '../src/core/submission.ts';
 import { SimWorkerClient } from '../src/workers/SimWorkerClient.ts';
 
@@ -242,5 +247,20 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
     expect(engine.stepCount).toBe(10);
 
     client.dispose();
+  });
+
+  it('parses Phase 3 canonical rule names in CLI and verifies bbm-mirror-cavity period-52 recurrence', async () => {
+    expect(parseCliArgs(['--rule', 'critters']).rule).toEqual([...CRITTERS_RULE]);
+    expect(parseCliArgs(['--rule', 'hpp_gas']).rule).toEqual([...HPP_GAS_RULE]);
+    expect(parseCliArgs(['--rule', 'single_rotation']).rule).toEqual([...SINGLE_ROTATION_RULE]);
+
+    const initReport = await runHeadlessExperiment(
+      parseCliArgs(['--in', 'public/experiments/bbm-mirror-cavity.json', '--quiet']),
+    );
+    const periodReport = await runHeadlessExperiment(
+      parseCliArgs(['--in', 'public/experiments/bbm-mirror-cavity.json', '--steps', '52', '--quiet']),
+    );
+    expect(periodReport.state.stateHash).toBe(initReport.state.stateHash);
+    expect(periodReport.state.liveCells).toBe(50);
   });
 });

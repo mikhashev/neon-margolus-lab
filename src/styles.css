@@ -296,6 +296,16 @@ a {
   width: 100%;
 }
 
+.rule-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.rule-preset-grid .span-two {
+  grid-column: 1 / -1;
+}
+
 .segmented {
   display: grid;
   grid-auto-flow: column;

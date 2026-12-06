@@ -17,7 +17,10 @@ import {
 import { applyPreset } from '../core/presets.ts';
 import {
   BASE_RULE,
+  CRITTERS_RULE,
+  HPP_GAS_RULE,
   ROTATION_CW_RULE,
+  SINGLE_ROTATION_RULE,
   generateArbitraryPermutationRule,
   generateConservativeRule,
   validateRule,
@@ -153,6 +156,9 @@ export class AppController {
   private btnGenRule = byId<HTMLButtonElement>('btn-gen-rule');
   private btnBaseRule = byId<HTMLButtonElement>('btn-base-rule');
   private btnRotRule = byId<HTMLButtonElement>('btn-rot-rule');
+  private btnCrittersRule = byId<HTMLButtonElement>('btn-critters-rule');
+  private btnHppRule = byId<HTMLButtonElement>('btn-hpp-rule');
+  private btnSingleRotRule = byId<HTMLButtonElement>('btn-single-rot-rule');
 
   private btnExportSnapshot = byId<HTMLButtonElement>('btn-export-snapshot');
   private btnExportConfig = byId<HTMLButtonElement>('btn-export-config');
@@ -708,6 +714,15 @@ export class AppController {
     this.btnRotRule.addEventListener('click', () =>
       this.applyRuleChange([...ROTATION_CW_RULE], i18n.t('toast.rotRuleApplied')),
     );
+    this.btnCrittersRule.addEventListener('click', () =>
+      this.applyRuleChange([...CRITTERS_RULE], i18n.t('toast.crittersRuleApplied')),
+    );
+    this.btnHppRule.addEventListener('click', () =>
+      this.applyRuleChange([...HPP_GAS_RULE], i18n.t('toast.hppRuleApplied')),
+    );
+    this.btnSingleRotRule.addEventListener('click', () =>
+      this.applyRuleChange([...SINGLE_ROTATION_RULE], i18n.t('toast.singleRotRuleApplied')),
+    );
 
     // Snapshots & bundled experiments
     this.btnExportSnapshot.addEventListener('click', () => this.downloadJson(true));
@@ -1148,6 +1163,9 @@ export class AppController {
     this.engine.setRule(newRule);
     if (!this.engine.inverseRule && this.loop.getDirection() === -1) {
       this.setDirection(1);
+    }
+    if (!this.engine.ruleValidation.isParticleConserving) {
+      this.setRuleEditorMode('experimental');
     }
     this.bumpBaseline(reason);
     this.refreshRuleUI();

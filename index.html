@@ -283,9 +283,12 @@
                 </div>
               </div>
 
-              <div class="btn-row">
-                <button id="btn-base-rule" type="button" class="btn btn-ghost" data-i18n="rule.baseBtn">Base rule</button>
-                <button id="btn-rot-rule" type="button" class="btn btn-ghost" data-i18n="rule.rotBtn">90° Rotation</button>
+              <div class="rule-preset-grid">
+                <button id="btn-base-rule" type="button" class="btn btn-ghost full-width" data-i18n="rule.baseBtn">BBM (Base)</button>
+                <button id="btn-rot-rule" type="button" class="btn btn-ghost full-width" data-i18n="rule.rotBtn">90° Rotation</button>
+                <button id="btn-critters-rule" type="button" class="btn btn-ghost full-width" data-i18n="rule.crittersBtn">Critters</button>
+                <button id="btn-hpp-rule" type="button" class="btn btn-ghost full-width" data-i18n="rule.hppBtn">HPP Gas</button>
+                <button id="btn-single-rot-rule" type="button" class="btn btn-ghost full-width span-two" data-i18n="rule.singleRotBtn">Single Rotation</button>
               </div>
             </section>
 
@@ -315,6 +318,18 @@
                 </button>
                 <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/experimental-nonconserving.json" data-i18n="snap.exp4">
                   4. Experimental Non-conserving (64×64)
+                </button>
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/bbm-mirror-cavity.json" data-i18n="snap.exp5">
+                  5. BBM-CA 90° Mirror Cavity (Period 52)
+                </button>
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/bbm-interaction-gate.json" data-i18n="snap.exp6">
+                  6. BBM-CA Reversible Interaction Gate
+                </button>
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/critters-gliders.json" data-i18n="snap.exp7">
+                  7. Critters Counter-Propagating Gliders
+                </button>
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/hpp-lattice-gas.json" data-i18n="snap.exp8">
+                  8. HPP-Margolus Acoustic Density Wave
                 </button>
               </div>
             </section>
@@ -395,7 +410,7 @@
             <section class="card">
               <div class="card-header">
                 <h2 data-i18n="agent.heading">Open Agent Control Protocol</h2>
-                <span class="mono accent-cyan">v1.7.0</span>
+                <span class="mono accent-cyan">v1.8.0</span>
               </div>
               <p class="hint-text" data-i18n="agent.desc">
                 Any external AI agent or script can inspect and control this lab via window.NEON_AGENT, window.postMessage, URL query parameters, or this JSON command console.
@@ -451,7 +466,7 @@ c  d   code = a + 2*b + 4*c + 8*d</pre>
               </p>
               <h3 data-i18n="about.limitsTitle">Model Scope</h3>
               <p data-i18n-html="about.limitsText">
-                This is a toy research model inspired by Zuse’s digital physics and Fredkin’s reversible computation. It does not claim real elementary particles, gravity, or cosmology, and the base rule (<code>1↔8, 2↔4, 6↔9</code>) is not the full historical billiard-ball model.
+                This is a discrete research workbench for reversible 2×2 Margolus automata, inspired by Zuse’s digital physics and Fredkin–Toffoli–Margolus reversible computation. The base rule (<code>1↔8, 2↔4, 6↔9</code>) is the exact lookup table of Margolus’s 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity 2×2 walls). It does not model real-world elementary particles, gravity, or cosmology.
               </p>
               <h3 data-i18n="about.creditsTitle">Credits</h3>
               <p data-i18n-html="about.creditsIdea">

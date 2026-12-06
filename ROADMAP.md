@@ -37,18 +37,16 @@ Move from pure lattice statistics (`H_1`, `H_2x2`, neighbor correlation) to exac
 
 ---
 
-## Phase 3: Canonical Margolus Rule Families & BBM-CA Circuits
+## Phase 3: Canonical Margolus Rule Families & BBM-CA Circuits *(Implemented in `v1.8.0`)*
 
-Clarify historical context and add canonical presets & comparative rules:
+Clarified historical BBM-CA identity and added canonical Margolus rule families, BBM-CA circuits, and comparative experiments:
 
-1. **Clarify Margolus BBM-CA Identity:**
-   - Our `BASE_RULE` (`1↔8, 2↔4, 6↔9`, all other 10 codes fixed) is the exact 16-entry discrete lookup table of Margolus's 1984 Billiard-Ball Cellular Automaton (BBM-CA), discretizing Fredkin–Toffoli (1982) elastic collisions via 2×2 stationary wall blocks.
-2. **BBM Mirrors & Logic Gate Presets:**
-   - Add bundled experiments and presets demonstrating 90° reflections off stationary 2×2 blocks, signal delays, and basic reversible gate gadgets built solely on `BASE_RULE`.
-3. **Classic Comparative Reversible Rules:**
-   - Add named presets/rules in the UI and Agent API for standard Margolus rule classes:
-     - **Critters** (universal invertible rule supporting gliders and complex interactions)
-     - **TM-Gas / Pair-Rotation Lattice Gases** (benchmark diffusive relaxation and equipartition)
+1. **Margolus BBM-CA Identity (`src/core/rules.ts`):** *(Done)*
+   - Clarified `BASE_RULE` (`BBM_RULE`, `1↔8, 2↔4, 6↔9`, all other 10 codes fixed) as the exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model Cellular Automaton (supporting single-cell drift, head-on collisions, 2-cell tandem balls, and stationary mixed-parity 2×2 walls).
+2. **Canonical Reversible Rule Catalog (`CANONICAL_RULES`, `resolveRuleName`):** *(Done)*
+   - Exported `CRITTERS_RULE` (order-4 universal invertible non-conserving rule with 4-cell period-2 gliders), `HPP_GAS_RULE` (particle-hole symmetric TM/HPP lattice gas supporting undamped cosine waves + nonlinear Loschmidt scrambling), and `SINGLE_ROTATION_RULE` (order-4 slow diffusive gas), wired across the Rule tab UI (`EN` / `RU` / `ZH`), `?rule=` URL param, Node CLI `--rule`, and Agent Protocol `v1.8.0` (`listRules`, `setRule.name`).
+3. **Bundled BBM-CA Circuits & Comparative Experiments (`public/experiments/`):** *(Done)*
+   - Added 4 verified snapshots: `bbm-mirror-cavity.json` (4-mirror closed optical cavity with exact period 52), `bbm-interaction-gate.json` (2-ball reversible Fredkin-Toffoli lateral-shift gate), `critters-gliders.json` (counter-propagating SE/NW period-2 gliders), and `hpp-lattice-gas.json` (mode-1 undamped acoustic standing wave).
 
 ---
 

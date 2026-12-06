@@ -1,7 +1,8 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
+  "modelScope": "Discrete statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
   "repository": "https://github.com/mikhashev/neon-margolus-lab",
   "liveUrl": "https://mikhashev.github.io/neon-margolus-lab/",
@@ -30,6 +31,7 @@
     "E_INVALID_CELLS",
     "E_OUT_OF_BOUNDS",
     "E_RULE_INVALID",
+    "E_INVALID_RULE_NAME",
     "E_RULE_NOT_REVERSIBLE",
     "E_NOT_REVERSIBLE",
     "E_INVALID_CODE",
@@ -191,7 +193,7 @@
         "preset": "single | colliding | cluster | random | empty",
         "seed": "non-empty string",
         "density": "number in 0..1 (fills full torus for random, central 12x12 square for cluster; ignored by single/colliding/empty)",
-        "rule": "base | rotation | 16 comma-separated ints 0..15 (bijection required unless allowNonReversible=1)",
+        "rule": "bbm | base | rotation_cw | rotation | critters | hpp_gas | hpp | single_rotation | 16 comma-separated ints 0..15 (bijection required unless allowNonReversible=1)",
         "allowNonReversible": "1 | true | 0 | false (default false)",
         "experiment": "path to a snapshot JSON, e.g. experiments/collision-base.json",
         "steps": "integer in -5000..5000",
@@ -229,8 +231,13 @@
     { "op": "setCells", "cells": [{ "x": 10, "y": 10, "value": 1 }] },
     { "op": "clear" },
     {
+      "op": "listRules",
+      "note": "Returns canonical Margolus rules catalog (bbm, rotation_cw, critters, hpp_gas, single_rotation) with algebraic properties and 16-entry lookup tables."
+    },
+    {
       "op": "setRule",
-      "rule": "number[16] ints 0..15",
+      "rule": "optional number[16] ints 0..15",
+      "name": "optional canonical name or alias (bbm|base|rotation_cw|rotation|critters|hpp_gas|hpp|tm_gas|single_rotation); mutually exclusive with rule (E_ARGS_CONFLICT)",
       "allowNonReversible": "boolean (default false; rejects non-permutations unless true)"
     },
     {
@@ -327,10 +334,21 @@
   ],
   "communityCatalogPath": "experiments/community/index.json",
   "relayConfigPath": "relay-config.json",
+  "canonicalRules": [
+    { "id": "bbm", "aliases": ["base", "bbm-ca"], "order": 2, "isParticleConserving": true, "isSelfInverse": true, "table": [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15] },
+    { "id": "rotation_cw", "aliases": ["rotation", "rot90"], "order": 4, "isParticleConserving": true, "isSelfInverse": false, "table": [0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15] },
+    { "id": "critters", "aliases": [], "order": 4, "isParticleConserving": false, "isSelfInverse": false, "table": [15, 7, 11, 3, 13, 5, 6, 8, 14, 9, 10, 4, 12, 2, 1, 0] },
+    { "id": "hpp_gas", "aliases": ["hpp", "tm_gas", "tm-gas"], "order": 2, "isParticleConserving": true, "isSelfInverse": true, "table": [0, 8, 4, 12, 2, 10, 9, 14, 1, 6, 5, 13, 3, 11, 7, 15] },
+    { "id": "single_rotation", "aliases": ["single_rot", "pair_rotation"], "order": 4, "isParticleConserving": true, "isSelfInverse": false, "table": [0, 2, 8, 3, 1, 5, 6, 7, 4, 9, 10, 11, 12, 13, 14, 15] }
+  ],
   "bundledExperiments": [
     "experiments/collision-base.json",
     "experiments/rotation-non-self-inverse.json",
     "experiments/cluster-base-128.json",
-    "experiments/experimental-nonconserving.json"
+    "experiments/experimental-nonconserving.json",
+    "experiments/bbm-mirror-cavity.json",
+    "experiments/bbm-interaction-gate.json",
+    "experiments/critters-gliders.json",
+    "experiments/hpp-lattice-gas.json"
   ]
 }

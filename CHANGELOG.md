@@ -2,6 +2,19 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [1.8.0] — 2026-12-07
+### Phase 3: Canonical Margolus Rule Families & BBM-CA Circuits
+- Clarified `BASE_RULE` (`BBM_RULE`, `1↔8, 2↔4, 6↔9`) as the exact 16-entry lookup table of Norman Margolus's 1984 Billiard-Ball Model Cellular Automaton (`src/core/rules.ts`, About UI, `agent-protocol.json`, `llms.txt`).
+- Added canonical reversible rule tables and metadata catalog (`CANONICAL_RULES`, `resolveRuleName`) in `src/core/rules.ts` and `src/core/types.ts`:
+  - `BBM_RULE` (`bbm` / `base`), `ROTATION_CW_RULE` (`rotation_cw`), `CRITTERS_RULE` (`critters`), `HPP_GAS_RULE` (`hpp_gas` / `tm_gas`), and `SINGLE_ROTATION_RULE` (`single_rotation`).
+- Added 4 bundled `64×64` circuits and comparative experiments in `public/experiments/`:
+  - `bbm-mirror-cavity.json` (4-mirror BBM optical cavity with exact period `52`),
+  - `bbm-interaction-gate.json` (two-input Fredkin–Toffoli BBM lateral-shift collision gate),
+  - `critters-gliders.json` (counter-propagating SE/NW period-2 gliders under Critters),
+  - `hpp-lattice-gas.json` (mode-1 cosine acoustic density wave under HPP-Margolus).
+- Upgraded Open Agent Control Protocol to **`v1.8.0`** (`33` operations): added `listRules`, `setRule.name`, `?rule=` canonical alias resolution, and CLI `--rule <name|16ints>` support.
+- Updated the Rule & Snapshots tabs (`EN` / `RU` / `ZH` 100% i18n parity) and added unit tests in `tests/canonical-rules-and-circuits.test.ts`.
+
 ## [1.7.0] — 2026-12-07
 ### Phase 2: Statistical-Mechanics Physical Observables
 - Added pure core physics module `src/core/physics.ts` and types in `src/core/types.ts`:

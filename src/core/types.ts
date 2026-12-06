@@ -6,6 +6,20 @@ export type FieldSize = 64 | 128 | 256 | 512;
 
 export type PresetId = 'single' | 'colliding' | 'cluster' | 'random' | 'empty';
 
+export type CanonicalRuleId = 'bbm' | 'rotation_cw' | 'critters' | 'hpp_gas' | 'single_rotation';
+
+export interface CanonicalRuleMeta {
+  id: CanonicalRuleId;
+  name: string;
+  aliases: readonly string[];
+  table: readonly number[];
+  reference: string;
+  summary: string;
+  order: number;
+  isParticleConserving: boolean;
+  isSelfInverse: boolean;
+}
+
 export interface MargolusConfig {
   formatVersion: 1;
   width: number;

@@ -1,4 +1,4 @@
-import { validateRule } from '../core/rules.ts';
+import { CANONICAL_RULES, resolveRuleName, validateRule } from '../core/rules.ts';
 import { ImportValidationError } from '../core/serialization.ts';
 import type {
   BuildSubmissionInput,
@@ -8,6 +8,7 @@ import type {
 } from '../core/submission.ts';
 import type {
   BlockInspection,
+  CanonicalRuleId,
   FieldObservables,
   FieldSize,
   Locale,
@@ -24,7 +25,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.7.0';
+export const AGENT_PROTOCOL_VERSION = '1.8.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -53,7 +54,8 @@ export type AgentCommand =
   | { op: 'setField'; size?: FieldSize; preset?: PresetId; seed?: string | number; density?: number }
   | { op: 'setCells'; cells: Array<{ x: number; y: number; value: 0 | 1 }> }
   | { op: 'clear' }
-  | { op: 'setRule'; rule: number[]; allowNonReversible?: boolean }
+  | { op: 'setRule'; rule?: number[]; name?: CanonicalRuleId | string; allowNonReversible?: boolean }
+  | { op: 'listRules' }
   | { op: 'swapRuleOutput'; input: number; output: number }
   | { op: 'generateRule'; mode?: 'conservative' | 'experimental'; seed?: string | number }
   | { op: 'inspectBlock'; x: number; y: number; phase?: Phase }
@@ -233,7 +235,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     'window.NEON_AGENT.batch(commands, { stopOnError?: boolean, includeState?: "all" | "last" | "none" })',
     'window.postMessage({ type: "NEON_AGENT_CMD", id?, command?, commands? }, "*")',
     'DOM console: #agent-cmd-input + #btn-agent-exec -> #agent-cmd-output (disabled when ?agent=0)',
-    'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=base|rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1&relay=https://...',
+    'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=bbm|base|rotation_cw|critters|hpp_gas|single_rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1&relay=https://...',
   ],
   operations: {
     help: 'Returns this protocol schema and current state',
@@ -252,7 +254,8 @@ export const AGENT_PROTOCOL_SCHEMA = {
     setField: '{ size?: 64|128|256|512, preset?: "single"|"colliding"|"cluster"|"random"|"empty", seed?: non-empty string|number, density?: number (0..1; affects random across full torus and cluster central 12x12; ignored by single/colliding/empty) }',
     setCells: '{ cells: Array<{ x: number, y: number, value: 0 | 1 }> }',
     clear: 'Clears all cells to 0',
-    setRule: '{ rule: number[16], allowNonReversible?: boolean (default false) }',
+    listRules: '{} — returns canonical Margolus rule catalog (bbm, rotation_cw, critters, hpp_gas, single_rotation) with algebraic metadata and lookup tables',
+    setRule: '{ rule?: number[16], name?: "bbm"|"base"|"rotation_cw"|"critters"|"hpp_gas"|"single_rotation", allowNonReversible?: boolean (default false) }',
     swapRuleOutput: '{ input: 0..15, output: 0..15 } — assigns rule[input]=output and moves old rule[input] to the previous owner of output to preserve bijection',
     generateRule: '{ mode?: "conservative" (default) | "experimental", seed?: non-empty string|number }',
     inspectBlock: '{ x: number, y: number, phase?: 0 | 1 }',
@@ -437,17 +440,16 @@ export function parseUrlBootstrapConfig(search: string): UrlBootstrapParseResult
 
   const ruleRaw = params.get('rule');
   if (ruleRaw !== null) {
-    if (ruleRaw === 'base') {
-      config.rule = [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15];
-    } else if (ruleRaw === 'rotation') {
-      config.rule = [0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15];
+    const resolvedRule = resolveRuleName(ruleRaw);
+    if (resolvedRule) {
+      config.rule = [...resolvedRule.table];
     } else {
       const nums = ruleRaw.split(',').map((s) => Number(s.trim()));
       if (nums.length === 16 && nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 15)) {
         config.rule = nums;
       } else {
         warnings.push(
-          `Ignored invalid URL param rule="${ruleRaw}" (expected "base", "rotation", or 16 integers 0..15).`,
+          `Ignored invalid URL param rule="${ruleRaw}" (expected bbm/base, rotation_cw/rotation, critters, hpp_gas/hpp, single_rotation, or 16 integers 0..15).`,
         );
       }
     }
@@ -873,7 +875,27 @@ export class AgentBridge {
               'Field "allowNonReversible" must be a boolean.',
             );
           }
-          const ruleVal = validateRule(cmd.rule);
+          if (cmd.rule !== undefined && cmd.name !== undefined) {
+            throw new AgentProtocolError(
+              'E_ARGS_CONFLICT',
+              'Specify either "rule" or "name" on setRule, not both.',
+            );
+          }
+          let ruleArray: unknown = cmd.rule;
+          if (cmd.name !== undefined) {
+            if (typeof cmd.name !== 'string') {
+              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "name" must be a string.');
+            }
+            const resolved = resolveRuleName(cmd.name);
+            if (!resolved) {
+              throw new AgentProtocolError(
+                'E_INVALID_RULE_NAME',
+                `Unknown rule name "${cmd.name}". Allowed: bbm (base), rotation_cw (rotation), critters, hpp_gas (hpp), single_rotation.`,
+              );
+            }
+            ruleArray = [...resolved.table];
+          }
+          const ruleVal = validateRule(ruleArray);
           if (!ruleVal.validStructure) {
             throw new AgentProtocolError(
               'E_RULE_INVALID',
@@ -886,8 +908,23 @@ export class AgentBridge {
               `${ruleVal.errors.join(' ')} Pass allowNonReversible: true to load a non-bijective rule.`,
             );
           }
-          this.host.setRule(cmd.rule, Boolean(cmd.allowNonReversible));
+          this.host.setRule(ruleArray as number[], Boolean(cmd.allowNonReversible));
           return { ok: true, op, state: this.host.getState() };
+        }
+        case 'listRules': {
+          return {
+            ok: true,
+            op,
+            data: {
+              count: CANONICAL_RULES.length,
+              rules: CANONICAL_RULES.map((meta) => ({
+                ...meta,
+                aliases: [...meta.aliases],
+                table: [...meta.table],
+              })),
+            },
+            state: this.host.getState(),
+          };
         }
         case 'swapRuleOutput': {
           if (

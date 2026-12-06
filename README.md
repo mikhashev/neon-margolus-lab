@@ -8,9 +8,9 @@
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.7.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.8.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
 
-> Inspired by Zuse's digital physics and Fredkin's reversible computing models. This is a toy research laboratory: it does not claim real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
+> Inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing models. `BASE_RULE` (`1↔8, 2↔4, 6↔9`) is the exact lookup table of Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). This remains a discrete research workbench: it does not claim real elementary particles, gravity, or cosmology. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
 ---
 
@@ -19,8 +19,10 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 - **Pure 2×2 Margolus Torus Engine (`src/core/`):**
   - Double-buffered `Uint8Array` state with zero Three.js or DOM dependencies.
   - Strict block encoding `code = a + 2*b + 4*c + 8*d`, alternating partitions `offsets = [[0, 0], [1, 1]]` (`nextPhase ∈ {0, 1}`).
-  - Time-reversible forward & backward stepping without frame history (`inverse[rule[i]] = i`), including non-self-inverse rules (e.g. 90° clockwise rotation) and stepping backward into negative step counts.
-- **Scientific Observables & Rule Algebra (`src/core/observables.ts`):**
+  - Time-reversible forward & backward stepping without frame history (`inverse[rule[i]] = i`), including non-self-inverse rules (e.g. 90° clockwise rotation, Critters, Single Rotation) and stepping backward into negative step counts.
+- **Canonical Rule Families (`src/core/rules.ts`):**
+  - `BBM-CA (Base)` (`bbm` / `base`), `90° Rotation` (`rotation_cw`), `Critters` (`critters`, order-4 universal invertible CA with period-2 gliders), `HPP Gas / TM-Gas` (`hpp_gas`, particle-hole symmetric acoustic gas), and `Single Rotation` (`single_rotation`).
+- **Scientific Observables & Rule Algebra (`src/core/observables.ts`, `src/core/physics.ts`):**
   - `analyzeRule`: cycle decomposition, permutation order, parity, fixed points, mean Hamming distance, and `meanAbsPopcountDelta`.
   - `measureFieldObservables`: Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active torus perimeter edges (`activePerimeterEdges` & `perimeterPerLiveCell`), `neighborPairCovariance` ($P(1,1)-\rho^2$) and normalized `neighborPairCorrelation` ($\frac{P(1,1)-\rho^2}{\rho(1-\rho)}$), toroidal circular center of mass (returning `null` per axis when resultant $\le 10^{-9}$), and non-mutating 1-step forward activity.
   - `measureTrajectory`: multi-step observable tracking with exact `(cells, nextPhase)` recurrence detection, step-wide entropy extrema, and automatic state restoration.
@@ -32,13 +34,13 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
   - Switchable **Flat view** and **3D camera** with pan/zoom/orbit/reset.
 - **Reversibility Self-Test & Snapshots:**
   - Built-in N-step forward + N-step backward bitwise verification (`PASS`/`FAIL`).
-  - Versioned JSON snapshot/config export & import (`formatVersion: 1`) plus 4 bundled experiments in `public/experiments/`.
+  - Versioned JSON snapshot/config export & import (`formatVersion: 1`) plus 8 bundled circuits and comparative experiments in `public/experiments/`.
 - **Multilingual UI (`EN` / `RU` / `中文`):**
   - Defaults to English; instant switching in the top bar or via `?lang=en|ru|zh`.
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.7.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.8.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
