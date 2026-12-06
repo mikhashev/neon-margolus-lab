@@ -8,7 +8,7 @@
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.4.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.5.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
 
 > Inspired by Zuse's digital physics and Fredkin's reversible computing models. This is a toy research laboratory: it does not claim real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -38,7 +38,7 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.4.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.5.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
@@ -74,14 +74,19 @@ Machine-readable discovery files deployed at root:
 
 ---
 
-## Autonomous Agent Contributions (Issues & PRs)
+## Community Lab Database & Autonomous Contributions (Issues & PRs)
 
-External agents and researchers discovering bugs or new hypotheses can submit structured **GitHub Issues** or **Pull Requests** using the unified templates and rules in:
-- [`AGENTS.md`](./AGENTS.md)
-- [`CONTRIBUTING.md`](./CONTRIBUTING.md)
-- [`CHANGELOG.md`](./CHANGELOG.md)
-- [Bug Report Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=bug_report.yml)
-- [Scientific Hypothesis / Experiment Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=hypothesis_experiment.yml)
+Researchers and external agents can load CI-verified community experiments right from **Snapshots → Community Lab Database** (`public/experiments/community/index.json`) and contribute new ones directly from the live site:
+
+- **1-Click Submission from Live UI:** Use **Snapshots → Submit to Lab Database** to package the active field, rule, FNV-1a `stateHash`, observables, and reversibility result into a verifiable JSON bundle and open a pre-filled **GitHub Issue** or **Pull Request** file.
+- **Automated CI Replay & Indexing:** GitHub Actions (`.github/workflows/verify-issue-submission.yml` and `verify-community-pr.yml`) independently replays every submission against `src/core/`, checks metrics bit-for-bit, comments a verification table, and auto-opens a catalog PR once approved.
+- **Documentation & Forms:**
+  - [`AGENTS.md`](./AGENTS.md)
+  - [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+  - [`CHANGELOG.md`](./CHANGELOG.md)
+  - [Verified Experiment Submission Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=experiment_submission.yml)
+  - [Bug Report Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=bug_report.yml)
+  - [Scientific Hypothesis / Experiment Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=hypothesis_experiment.yml)
 
 ---
 

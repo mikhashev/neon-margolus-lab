@@ -1,5 +1,6 @@
 import type { MargolusEngine } from './engine.ts';
 import { validateRule } from './rules.ts';
+import { submissionToSnapshot, verifySubmission } from './submission.ts';
 import type {
   Locale,
   MargolusConfig,
@@ -133,6 +134,35 @@ export function parseAndValidateImport(
     msg(locale, 'Imported document', 'Импортируемый документ', '导入文档'),
     locale,
   );
+
+  if (obj.kind === 'neon-margolus-submission') {
+    const verification = verifySubmission(obj);
+    if (!verification.valid || !verification.engine || !verification.submission) {
+      throw new ImportValidationError(
+        'E_INVALID_SUBMISSION',
+        verification.errors.join(' '),
+      );
+    }
+    const ruleValidation = verification.engine.ruleValidation;
+    if (!ruleValidation.isReversible && !Boolean(options?.allowNonReversible)) {
+      throw new ImportValidationError(
+        'E_RULE_NOT_REVERSIBLE',
+        msg(
+          locale,
+          `Invalid rule table: must be a permutation of integers 0..15 (duplicates: [${ruleValidation.duplicateOutputs.join(', ')}], missing: [${ruleValidation.missingOutputs.join(', ')}]).`,
+          `Таблица правил не является перестановкой 0..15: дублируются [${ruleValidation.duplicateOutputs.join(', ')}], отсутствуют [${ruleValidation.missingOutputs.join(', ')}].`,
+          `规则表无效：必须是 0..15 整数的双射置换（重复: [${ruleValidation.duplicateOutputs.join(', ')}]，缺失: [${ruleValidation.missingOutputs.join(', ')}]）。`,
+        ),
+      );
+    }
+    const snapshot = submissionToSnapshot(verification.submission, verification.engine);
+    return {
+      kind: 'snapshot',
+      config: exportConfig(verification.engine),
+      snapshot,
+      ruleValidation,
+    };
+  }
 
   if (obj.formatVersion !== 1) {
     throw new ImportValidationError(

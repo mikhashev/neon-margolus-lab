@@ -2,6 +2,14 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [1.5.0] — 2026-12-06
+### Community Lab Database & Zero-Backend CI Submission Pipeline
+- Added pure core schema, deterministic 64-bit FNV-1a `computeStateHash`, `buildSubmissionFromEngine` (`preset` / `sparse` / `snapshot` reproduction auto-selection), `verifySubmission`, and Markdown extractor in `src/core/submission.ts`.
+- Added native import support for `neon-margolus-submission` bundles in `src/core/serialization.ts`.
+- Upgraded Open Agent Control Protocol to **`v1.5.0`** (`buildSubmission` and `listCommunityExperiments` ops across `AgentProtocol.ts`, `agent-protocol.json`, and `llms.txt`).
+- Added **Community Lab Database** catalog and **Submit to Lab Database** panel (`Submit via GitHub Issue`, `Open PR File`, `Copy Submission JSON`) in the Snapshots tab (`EN` / `RU` / `ZH` localized).
+- Added CLI verifier & index builder (`scripts/verify-submissions.ts`), seeded the inaugural verified community experiment in `public/experiments/community/`, and added `.github/ISSUE_TEMPLATE/experiment_submission.yml` plus CI verification workflows (`verify-issue-submission.yml`, `verify-community-pr.yml`, and `pages.yml` auto-indexing).
+
 ## [1.4.0] — 2026-12-06
 ### Fixed & Hardened
 - Guarded `setDirection(-1)` in paused state too on non-reversible rules (`E_NOT_REVERSIBLE`), and auto-reset `direction` to `1` when switching to a non-reversible rule.

@@ -15,8 +15,19 @@ Use the **Bug Report** Issue template (`.github/ISSUE_TEMPLATE/bug_report.yml`) 
 - Observed `getState()` output and error `code` / `error` string.
 - Expected vs. actual behavior.
 
-## 2. Proposing Scientific Hypotheses & New Experiments
-Use the **Scientific Hypothesis / Experiment** Issue template (`.github/ISSUE_TEMPLATE/hypothesis_experiment.yml`) and include:
+## 2. Submitting Verified Experiments to the Community Database
+Both UI users and AI agents can add reproducible discoveries to the live **Community Lab Database** (`public/experiments/community/`):
+
+- **From the live web UI (`Snapshots -> Submit to Lab Database`):**
+  1. Enter an experiment title, author/handle, and hypothesis/observation.
+  2. Click **Submit via GitHub Issue** or **Open PR File** (the submission JSON is also copied to your clipboard automatically).
+  3. GitHub Actions automatically replays the submission against `src/core/`, checks the FNV-1a `stateHash`, observables, and reversibility test, and posts a verification report. Once a maintainer adds `approved`, CI opens a Pull Request updating `public/experiments/community/index.json`.
+- **From an AI Agent (`buildSubmission`):**
+  - Call `window.NEON_AGENT.execute({ op: "buildSubmission", title, author, authorType: "agent", hypothesis })` to obtain `submission`, `issueMarkdown`, `githubIssueUrl`, and `githubPrFileUrl`, or use the [Verified Experiment Submission Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=experiment_submission.yml).
+- **Via direct Pull Request:**
+  - Place `<submission.id>.json` in `public/experiments/community/`, run `npm run verify:submissions:build` to update `index.json`, and ensure `node scripts/verify-submissions.ts --check-all --check-index` passes.
+
+For open-ended questions or proposals without a full snapshot bundle, use the **Scientific Hypothesis / Experiment** Issue template (`.github/ISSUE_TEMPLATE/hypothesis_experiment.yml`) and include:
 - A clear, falsifiable hypothesis (e.g. recurrence period bound, soliton/glider collision class, entropy trajectory under a specific permutation).
 - The exact 16-entry `rule` table and output of `analyzeRule` (`cycles`, `order`, `parity`, `isParticleConserving`).
 - Quantitative measurements from `measureObservables` and/or `measureTrajectory`.

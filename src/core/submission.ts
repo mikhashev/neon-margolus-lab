@@ -1,0 +1,899 @@
+import { MargolusEngine } from './engine.ts';
+import { analyzeRule, measureFieldObservables } from './observables.ts';
+import { applyPreset } from './presets.ts';
+import { runReversibilitySelfTest } from './reversibilityTest.ts';
+import { validateRule } from './rules.ts';
+import { exportSnapshot, parseAndValidateImport } from './serialization.ts';
+import type {
+  FieldSize,
+  MargolusSnapshot,
+  Phase,
+  PresetId,
+  SnapshotParams,
+} from './types.ts';
+
+export const SUBMISSION_SCHEMA_VERSION = 1 as const;
+export const SUBMISSION_KIND = 'neon-margolus-submission' as const;
+export const REPO_OWNER = 'mikhashev';
+export const REPO_NAME = 'neon-margolus-lab';
+export const LIVE_LAB_URL = 'https://mikhashev.github.io/neon-margolus-lab/';
+export const MAX_GITHUB_URL_LENGTH = 6500;
+export const MAX_SPARSE_COORDS = 2048;
+
+const VALID_FIELD_SIZES = new Set<number>([64, 128, 256, 512]);
+const VALID_PRESETS = new Set<PresetId>(['single', 'colliding', 'cluster', 'random', 'empty']);
+const ID_REGEX = /^[a-z0-9][a-z0-9-]{2,80}$/;
+
+export type SubmissionAuthorType = 'human' | 'agent';
+
+export interface PresetReproduction {
+  mode: 'preset';
+  width: FieldSize;
+  height: FieldSize;
+  preset: PresetId;
+  seed: string;
+  density: number;
+  rule: number[];
+  allowNonReversible?: boolean;
+  steps: number;
+}
+
+export interface SparseReproduction {
+  mode: 'sparse';
+  width: number;
+  height: number;
+  nextPhase: Phase;
+  stepCount: number;
+  rule: number[];
+  allowNonReversible?: boolean;
+  liveCoords: Array<[number, number]>;
+  params: SnapshotParams;
+}
+
+export interface SnapshotReproduction {
+  mode: 'snapshot';
+  snapshot: MargolusSnapshot;
+  allowNonReversible?: boolean;
+}
+
+export type SubmissionReproduction =
+  | PresetReproduction
+  | SparseReproduction
+  | SnapshotReproduction;
+
+export interface SubmissionClaimedMetrics {
+  stepCount: number;
+  nextPhase: Phase;
+  liveCells: number;
+  stateHash: string;
+  ruleOrder: number | null;
+  isReversible: boolean;
+  isParticleConserving: boolean;
+  blockEntropyBits: number;
+  activePerimeterEdges: number;
+  reversibilityPassed: boolean;
+}
+
+export interface ExperimentSubmissionV1 {
+  schemaVersion: 1;
+  kind: 'neon-margolus-submission';
+  id: string;
+  title: string;
+  author: string;
+  authorType: SubmissionAuthorType;
+  hypothesis: string;
+  submittedAt: string;
+  labVersion: string;
+  reproduction: SubmissionReproduction;
+  reversibilityCheckSteps: number;
+  claimed: SubmissionClaimedMetrics;
+}
+
+export interface BuildSubmissionInput {
+  title?: string;
+  author?: string;
+  authorType?: SubmissionAuthorType;
+  hypothesis?: string;
+  reversibilityCheckSteps?: number;
+  labVersion: string;
+  submittedAt?: string;
+}
+
+export interface BuiltSubmissionBundle {
+  submission: ExperimentSubmissionV1;
+  json: string;
+  filename: string;
+  reproductionUrl: string | null;
+  githubIssueUrl: string;
+  githubPrFileUrl: string;
+  issueUrlTruncated: boolean;
+  prUrlTruncated: boolean;
+  issueMarkdown: string;
+}
+
+export interface SubmissionVerificationResult {
+  valid: boolean;
+  errors: string[];
+  recomputed?: SubmissionClaimedMetrics;
+  engine?: MargolusEngine;
+  submission?: ExperimentSubmissionV1;
+}
+
+export interface CommunityIndexEntry {
+  id: string;
+  title: string;
+  author: string;
+  authorType: SubmissionAuthorType;
+  hypothesis: string;
+  submittedAt: string;
+  labVersion: string;
+  path: string;
+  width: number;
+  height: number;
+  stepCount: number;
+  liveCells: number;
+  blockEntropyBits: number;
+  ruleOrder: number | null;
+  isReversible: boolean;
+  isParticleConserving: boolean;
+  reversibilityPassed: boolean;
+  stateHash: string;
+  reproductionMode: SubmissionReproduction['mode'];
+}
+
+export interface CommunityCatalogIndex {
+  schemaVersion: 1;
+  updatedAt: string;
+  count: number;
+  entries: CommunityIndexEntry[];
+}
+
+function feedUint32LE(hash: bigint, val: number): bigint {
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  const v = val >>> 0;
+  let h = hash;
+  h = ((h ^ BigInt(v & 0xff)) * prime) & mask;
+  h = ((h ^ BigInt((v >>> 8) & 0xff)) * prime) & mask;
+  h = ((h ^ BigInt((v >>> 16) & 0xff)) * prime) & mask;
+  h = ((h ^ BigInt((v >>> 24) & 0xff)) * prime) & mask;
+  return h;
+}
+
+function feedByte(hash: bigint, byte: number): bigint {
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  return ((hash ^ BigInt(byte & 0xff)) * prime) & mask;
+}
+
+/**
+ * Computes a deterministic 64-bit FNV-1a digest over lattice geometry, nextPhase,
+ * 16-entry rule table, and every cell bit.
+ */
+export function computeStateHash(
+  width: number,
+  height: number,
+  nextPhase: Phase,
+  rule: ArrayLike<number>,
+  cells: ArrayLike<number>,
+): string {
+  let h = 0xcbf29ce484222325n;
+  h = feedUint32LE(h, width);
+  h = feedUint32LE(h, height);
+  h = feedByte(h, nextPhase);
+  for (let i = 0; i < 16; i += 1) {
+    h = feedByte(h, rule[i] ?? 0);
+  }
+  const len = width * height;
+  for (let i = 0; i < len; i += 1) {
+    h = feedByte(h, cells[i] ?? 0);
+  }
+  return `fnv1a64:${h.toString(16).padStart(16, '0')}`;
+}
+
+/**
+ * Normalizes free text into a safe ASCII slug (max 40 chars, fallback "experiment").
+ */
+export function sanitizeSlug(text: string): string {
+  const cleaned = text
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return cleaned.length > 0 ? cleaned : 'experiment';
+}
+
+function normalizeRevCheckSteps(raw?: number): number {
+  if (raw === undefined) return 100;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 2000) {
+    throw new Error('Field "reversibilityCheckSteps" must be an integer between 1 and 2000.');
+  }
+  return raw;
+}
+
+function collectLiveCoords(engine: MargolusEngine): Array<[number, number]> {
+  const coords: Array<[number, number]> = [];
+  const w = engine.width;
+  const cells = engine.cells;
+  for (let i = 0; i < cells.length; i += 1) {
+    if (cells[i] === 1) {
+      coords.push([i % w, Math.floor(i / w)]);
+    }
+  }
+  return coords;
+}
+
+function buildPresetUrl(repro: PresetReproduction): string {
+  const qs = new URLSearchParams({
+    size: String(repro.width),
+    preset: repro.preset,
+    seed: repro.seed,
+    density: String(repro.density),
+    rule: repro.rule.join(','),
+    steps: String(repro.steps),
+  });
+  if (repro.allowNonReversible) {
+    qs.set('allowNonReversible', '1');
+  }
+  return `${LIVE_LAB_URL}?${qs.toString()}`;
+}
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+/**
+ * Packages the current engine state + hypothesis into a reproducible, hashed submission bundle
+ * with ready-to-use GitHub Issue / PR links and Markdown body. Does not mutate the input engine.
+ */
+export function buildSubmissionFromEngine(
+  engine: MargolusEngine,
+  params: SnapshotParams,
+  input: BuildSubmissionInput,
+): BuiltSubmissionBundle {
+  const ruleArr = Array.from(engine.rule);
+  const titleRaw = (input.title ?? '').trim();
+  const title = (titleRaw.length >= 3 ? titleRaw : `Margolus ${engine.width}x${engine.height} Experiment`).slice(0, 120);
+  const authorRaw = (input.author ?? '').trim();
+  const author = (authorRaw.length > 0 ? authorRaw : 'anonymous').slice(0, 64);
+  const authorType: SubmissionAuthorType = input.authorType === 'agent' ? 'agent' : 'human';
+  const hypothesisRaw = (input.hypothesis ?? '').trim();
+  const hypothesis = (
+    hypothesisRaw.length > 0
+      ? hypothesisRaw
+      : `Reproducible ${engine.width}x${engine.height} Margolus trajectory observation at step ${engine.stepCount}.`
+  ).slice(0, 2000);
+  const revSteps = normalizeRevCheckSteps(input.reversibilityCheckSteps);
+
+  const submittedAtRaw = input.submittedAt ?? new Date().toISOString();
+  const parsedDate = Date.parse(submittedAtRaw);
+  const submittedAt = Number.isNaN(parsedDate)
+    ? new Date().toISOString()
+    : new Date(parsedDate).toISOString();
+  const datePrefix = submittedAt.slice(0, 10);
+
+  // Clone into an isolated engine to keep caller engine untouched
+  const probe = new MargolusEngine({
+    width: engine.width,
+    height: engine.height,
+    rule: ruleArr,
+    nextPhase: engine.nextPhase,
+    stepCount: engine.stepCount,
+  });
+  probe.loadState(engine.cells, engine.nextPhase, engine.stepCount);
+
+  const stateHash = computeStateHash(
+    probe.width,
+    probe.height,
+    probe.nextPhase,
+    probe.rule,
+    probe.cells,
+  );
+  const analysis = analyzeRule(ruleArr);
+  const obs = measureFieldObservables(probe);
+  const rev = runReversibilitySelfTest(probe, revSteps, 'en');
+
+  const claimed: SubmissionClaimedMetrics = {
+    stepCount: probe.stepCount,
+    nextPhase: probe.nextPhase,
+    liveCells: obs.liveCells,
+    stateHash,
+    ruleOrder: analysis.order,
+    isReversible: analysis.isReversible,
+    isParticleConserving: analysis.isParticleConserving,
+    blockEntropyBits: obs.blockEntropyBits,
+    activePerimeterEdges: obs.activePerimeterEdges,
+    reversibilityPassed: rev.passed,
+  };
+
+  const allowNonReversible = !analysis.isReversible;
+  let reproduction: SubmissionReproduction | null = null;
+
+  // Prefer ultra-compact deterministic preset replay when exact
+  if (
+    !params.edited &&
+    probe.stepCount >= 0 &&
+    probe.stepCount <= 5000 &&
+    probe.width === probe.height &&
+    VALID_FIELD_SIZES.has(probe.width) &&
+    VALID_PRESETS.has(params.preset) &&
+    params.seed.trim().length > 0 &&
+    Number.isFinite(params.density) &&
+    params.density >= 0 &&
+    params.density <= 1
+  ) {
+    const replay = new MargolusEngine({
+      width: probe.width,
+      height: probe.height,
+      rule: ruleArr,
+    });
+    applyPreset(replay, params.preset, params.seed, params.density);
+    for (let i = 0; i < probe.stepCount; i += 1) {
+      replay.stepForward();
+    }
+    const replayHash = computeStateHash(
+      replay.width,
+      replay.height,
+      replay.nextPhase,
+      replay.rule,
+      replay.cells,
+    );
+    if (replayHash === stateHash && replay.nextPhase === probe.nextPhase) {
+      reproduction = {
+        mode: 'preset',
+        width: probe.width as FieldSize,
+        height: probe.height as FieldSize,
+        preset: params.preset,
+        seed: params.seed,
+        density: params.density,
+        rule: ruleArr,
+        ...(allowNonReversible ? { allowNonReversible: true } : {}),
+        steps: probe.stepCount,
+      };
+    }
+  }
+
+  if (!reproduction && obs.liveCells <= MAX_SPARSE_COORDS) {
+    reproduction = {
+      mode: 'sparse',
+      width: probe.width,
+      height: probe.height,
+      nextPhase: probe.nextPhase,
+      stepCount: probe.stepCount,
+      rule: ruleArr,
+      ...(allowNonReversible ? { allowNonReversible: true } : {}),
+      liveCoords: collectLiveCoords(probe),
+      params: { ...params },
+    };
+  }
+
+  if (!reproduction) {
+    reproduction = {
+      mode: 'snapshot',
+      snapshot: exportSnapshot(probe, params, { name: title, description: hypothesis }),
+      ...(allowNonReversible ? { allowNonReversible: true } : {}),
+    };
+  }
+
+  const slug = sanitizeSlug(title);
+  const hashShort = stateHash.slice('fnv1a64:'.length, 'fnv1a64:'.length + 8);
+  const id = `${datePrefix}-${slug}-${hashShort}`;
+  const filename = `${id}.json`;
+
+  const submission: ExperimentSubmissionV1 = {
+    schemaVersion: SUBMISSION_SCHEMA_VERSION,
+    kind: SUBMISSION_KIND,
+    id,
+    title,
+    author,
+    authorType,
+    hypothesis,
+    submittedAt,
+    labVersion: input.labVersion,
+    reproduction,
+    reversibilityCheckSteps: revSteps,
+    claimed,
+  };
+
+  const json = JSON.stringify(submission, null, 2);
+  const reproductionUrl =
+    reproduction.mode === 'preset' ? buildPresetUrl(reproduction) : null;
+
+  const issueMarkdown = [
+    `## ${title}`,
+    '',
+    `- **Author:** \`${author}\` (${authorType})`,
+    `- **Hypothesis:** ${hypothesis}`,
+    `- **Lattice / Step:** \`${probe.width}x${probe.height}\`, step \`${probe.stepCount}\`, live cells \`${obs.liveCells}\``,
+    `- **Rule order:** \`${analysis.order ?? 'N/A'}\` | Reversible: \`${analysis.isReversible}\` | Particle-conserving: \`${analysis.isParticleConserving}\``,
+    `- **Observables:** \`H_2x2 = ${obs.blockEntropyBits.toFixed(6)} bits\`, perimeter \`${obs.activePerimeterEdges}\`, reversibility(${revSteps}): \`${rev.passed ? 'PASS' : 'FAIL'}\``,
+    `- **State Hash:** \`${stateHash}\``,
+    ...(reproductionUrl ? [`- **Reproduce Live:** ${reproductionUrl}`] : []),
+    '',
+    '### Submission JSON',
+    '',
+    '```json neon-margolus-submission',
+    json,
+    '```',
+    '',
+  ].join('\n');
+
+  const issueBase = `https://github.com/${REPO_OWNER}/${REPO_NAME}/issues/new`;
+  const fullIssueParams = new URLSearchParams({
+    template: 'experiment_submission.yml',
+    labels: 'experiment,community-submission',
+    title: `[Submission]: ${title}`,
+    submission_json: json,
+    notes: reproductionUrl
+      ? `Reproduce live: ${reproductionUrl}`
+      : `Reproduction mode: ${reproduction.mode}`,
+  });
+  let githubIssueUrl = `${issueBase}?${fullIssueParams.toString()}`;
+  let issueUrlTruncated = false;
+  if (githubIssueUrl.length > MAX_GITHUB_URL_LENGTH) {
+    issueUrlTruncated = true;
+    const shortParams = new URLSearchParams({
+      template: 'experiment_submission.yml',
+      labels: 'experiment,community-submission',
+      title: `[Submission]: ${title}`,
+      submission_json:
+        'PASTE COPIED SUBMISSION JSON FROM CLIPBOARD HERE (payload exceeded URL length limit).',
+      notes: `State hash: ${stateHash}`,
+    });
+    githubIssueUrl = `${issueBase}?${shortParams.toString()}`;
+  }
+
+  const prBase = `https://github.com/${REPO_OWNER}/${REPO_NAME}/new/main`;
+  const fullPrParams = new URLSearchParams({
+    filename: `public/experiments/community/${filename}`,
+    value: `${json}\n`,
+  });
+  let githubPrFileUrl = `${prBase}?${fullPrParams.toString()}`;
+  let prUrlTruncated = false;
+  if (githubPrFileUrl.length > MAX_GITHUB_URL_LENGTH) {
+    prUrlTruncated = true;
+    const shortPrParams = new URLSearchParams({
+      filename: `public/experiments/community/${filename}`,
+      value: '// PASTE COPIED SUBMISSION JSON FROM CLIPBOARD HERE (Ctrl+V)\n',
+    });
+    githubPrFileUrl = `${prBase}?${shortPrParams.toString()}`;
+  }
+
+  return {
+    submission,
+    json,
+    filename,
+    reproductionUrl,
+    githubIssueUrl,
+    githubPrFileUrl,
+    issueUrlTruncated,
+    prUrlTruncated,
+    issueMarkdown,
+  };
+}
+
+/**
+ * Independently replays and verifies a candidate submission against the Margolus core engine.
+ */
+export function verifySubmission(raw: unknown): SubmissionVerificationResult {
+  const errors: string[] = [];
+  if (!isPlainObject(raw)) {
+    return { valid: false, errors: ['Submission must be a JSON object.'] };
+  }
+
+  if (raw.schemaVersion !== SUBMISSION_SCHEMA_VERSION) {
+    errors.push(`Unsupported schemaVersion: expected 1, got ${String(raw.schemaVersion)}.`);
+  }
+  if (raw.kind !== SUBMISSION_KIND) {
+    errors.push(`Invalid kind: expected "${SUBMISSION_KIND}", got ${String(raw.kind)}.`);
+  }
+  if (typeof raw.id !== 'string' || !ID_REGEX.test(raw.id)) {
+    errors.push('Field "id" must match /^[a-z0-9][a-z0-9-]{2,80}$/.');
+  }
+  if (typeof raw.title !== 'string' || raw.title.trim().length < 3 || raw.title.trim().length > 120) {
+    errors.push('Field "title" must be a string of 3..120 characters.');
+  }
+  if (
+    typeof raw.author !== 'string' ||
+    raw.author.trim().length < 1 ||
+    raw.author.trim().length > 64
+  ) {
+    errors.push('Field "author" must be a string of 1..64 characters.');
+  }
+  if (raw.authorType !== 'human' && raw.authorType !== 'agent') {
+    errors.push('Field "authorType" must be "human" or "agent".');
+  }
+  if (
+    typeof raw.hypothesis !== 'string' ||
+    raw.hypothesis.trim().length < 1 ||
+    raw.hypothesis.trim().length > 2000
+  ) {
+    errors.push('Field "hypothesis" must be a string of 1..2000 characters.');
+  }
+  if (typeof raw.submittedAt !== 'string' || Number.isNaN(Date.parse(raw.submittedAt))) {
+    errors.push('Field "submittedAt" must be a valid ISO timestamp.');
+  }
+  if (typeof raw.labVersion !== 'string' || raw.labVersion.trim().length === 0 || raw.labVersion.length > 32) {
+    errors.push('Field "labVersion" must be a non-empty string.');
+  }
+
+  const revSteps = raw.reversibilityCheckSteps;
+  if (typeof revSteps !== 'number' || !Number.isInteger(revSteps) || revSteps < 1 || revSteps > 2000) {
+    errors.push('Field "reversibilityCheckSteps" must be an integer between 1 and 2000.');
+  }
+
+  if (!isPlainObject(raw.reproduction)) {
+    errors.push('Field "reproduction" must be a JSON object.');
+  }
+  if (!isPlainObject(raw.claimed)) {
+    errors.push('Field "claimed" must be a JSON object.');
+  }
+
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+
+  const reproRaw = raw.reproduction as Record<string, unknown>;
+  const claimedRaw = raw.claimed as Record<string, unknown>;
+  let engine: MargolusEngine | undefined;
+
+  if (reproRaw.mode === 'preset') {
+    const w = reproRaw.width;
+    const h = reproRaw.height;
+    if (typeof w !== 'number' || typeof h !== 'number' || w !== h || !VALID_FIELD_SIZES.has(w)) {
+      errors.push('Preset reproduction requires square size width === height in {64, 128, 256, 512}.');
+    }
+    if (typeof reproRaw.preset !== 'string' || !VALID_PRESETS.has(reproRaw.preset as PresetId)) {
+      errors.push('Preset reproduction has unsupported "preset".');
+    }
+    if (typeof reproRaw.seed !== 'string' || reproRaw.seed.trim().length === 0) {
+      errors.push('Preset reproduction requires a non-empty string "seed".');
+    }
+    if (
+      typeof reproRaw.density !== 'number' ||
+      !Number.isFinite(reproRaw.density) ||
+      reproRaw.density < 0 ||
+      reproRaw.density > 1
+    ) {
+      errors.push('Preset reproduction requires finite "density" in 0..1.');
+    }
+    if (
+      typeof reproRaw.steps !== 'number' ||
+      !Number.isInteger(reproRaw.steps) ||
+      reproRaw.steps < 0 ||
+      reproRaw.steps > 5000
+    ) {
+      errors.push('Preset reproduction requires integer "steps" between 0 and 5000.');
+    }
+    const allowNonRev = Boolean(reproRaw.allowNonReversible);
+    const rv = validateRule(reproRaw.rule);
+    if (!rv.validStructure) {
+      errors.push(rv.errors[0] ?? 'Preset reproduction has invalid "rule".');
+    } else if (!rv.isReversible && !allowNonRev) {
+      errors.push('Non-reversible rule rejected unless reproduction.allowNonReversible is true.');
+    }
+
+    if (errors.length === 0) {
+      engine = new MargolusEngine({
+        width: w as number,
+        height: h as number,
+        rule: reproRaw.rule as number[],
+      });
+      applyPreset(
+        engine,
+        reproRaw.preset as PresetId,
+        reproRaw.seed as string,
+        reproRaw.density as number,
+      );
+      const steps = reproRaw.steps as number;
+      for (let i = 0; i < steps; i += 1) {
+        engine.stepForward();
+      }
+    }
+  } else if (reproRaw.mode === 'sparse') {
+    const w = reproRaw.width;
+    const h = reproRaw.height;
+    if (
+      typeof w !== 'number' ||
+      !Number.isInteger(w) ||
+      w < 2 ||
+      w > 2048 ||
+      w % 2 !== 0 ||
+      typeof h !== 'number' ||
+      !Number.isInteger(h) ||
+      h < 2 ||
+      h > 2048 ||
+      h % 2 !== 0
+    ) {
+      errors.push('Sparse reproduction requires even integer width and height in 2..2048.');
+    }
+    if (reproRaw.nextPhase !== 0 && reproRaw.nextPhase !== 1) {
+      errors.push('Sparse reproduction requires nextPhase to be 0 or 1.');
+    }
+    if (typeof reproRaw.stepCount !== 'number' || !Number.isSafeInteger(reproRaw.stepCount)) {
+      errors.push('Sparse reproduction requires safe integer "stepCount".');
+    }
+    const allowNonRev = Boolean(reproRaw.allowNonReversible);
+    const rv = validateRule(reproRaw.rule);
+    if (!rv.validStructure) {
+      errors.push(rv.errors[0] ?? 'Sparse reproduction has invalid "rule".');
+    } else if (!rv.isReversible && !allowNonRev) {
+      errors.push('Non-reversible rule rejected unless reproduction.allowNonReversible is true.');
+    }
+    if (!Array.isArray(reproRaw.liveCoords)) {
+      errors.push('Sparse reproduction requires array "liveCoords".');
+    } else if (reproRaw.liveCoords.length > MAX_SPARSE_COORDS) {
+      errors.push(`Sparse reproduction supports at most ${MAX_SPARSE_COORDS} coordinates.`);
+    }
+
+    if (errors.length === 0) {
+      const width = w as number;
+      const height = h as number;
+      const cells = new Uint8Array(width * height);
+      const seen = new Set<number>();
+      const coords = reproRaw.liveCoords as unknown[];
+      for (let i = 0; i < coords.length; i += 1) {
+        const pair = coords[i];
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          typeof pair[0] !== 'number' ||
+          typeof pair[1] !== 'number' ||
+          !Number.isInteger(pair[0]) ||
+          !Number.isInteger(pair[1]) ||
+          pair[0] < 0 ||
+          pair[0] >= width ||
+          pair[1] < 0 ||
+          pair[1] >= height
+        ) {
+          errors.push(`Invalid liveCoords[${i}] coordinate pair.`);
+          break;
+        }
+        const idx = pair[1] * width + pair[0];
+        if (seen.has(idx)) {
+          errors.push(`Duplicate coordinate (${pair[0]}, ${pair[1]}) in liveCoords.`);
+          break;
+        }
+        seen.add(idx);
+        cells[idx] = 1;
+      }
+
+      if (errors.length === 0) {
+        engine = new MargolusEngine({
+          width,
+          height,
+          rule: reproRaw.rule as number[],
+          nextPhase: reproRaw.nextPhase as Phase,
+          stepCount: reproRaw.stepCount as number,
+        });
+        engine.loadState(cells, reproRaw.nextPhase as Phase, reproRaw.stepCount as number);
+      }
+    }
+  } else if (reproRaw.mode === 'snapshot') {
+    if (!isPlainObject(reproRaw.snapshot)) {
+      errors.push('Snapshot reproduction requires object "snapshot".');
+    } else {
+      try {
+        const parsed = parseAndValidateImport(JSON.stringify(reproRaw.snapshot), 'en', {
+          allowNonReversible: Boolean(reproRaw.allowNonReversible),
+        });
+        if (!parsed.snapshot) {
+          errors.push('Snapshot reproduction must contain full cell data (kind "neon-margolus-snapshot").');
+        } else {
+          engine = new MargolusEngine({
+            width: parsed.config.width,
+            height: parsed.config.height,
+            rule: parsed.config.rule,
+            nextPhase: parsed.snapshot.nextPhase,
+            stepCount: parsed.snapshot.stepCount,
+          });
+          engine.loadState(
+            parsed.snapshot.cells,
+            parsed.snapshot.nextPhase,
+            parsed.snapshot.stepCount,
+          );
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+  } else {
+    errors.push(`Unsupported reproduction mode: ${String(reproRaw.mode)}.`);
+  }
+
+  if (errors.length > 0 || !engine) {
+    return { valid: false, errors };
+  }
+
+  const stateHash = computeStateHash(
+    engine.width,
+    engine.height,
+    engine.nextPhase,
+    engine.rule,
+    engine.cells,
+  );
+  const analysis = analyzeRule(Array.from(engine.rule));
+  const obs = measureFieldObservables(engine);
+  const rev = runReversibilitySelfTest(engine, revSteps as number, 'en');
+
+  const recomputed: SubmissionClaimedMetrics = {
+    stepCount: engine.stepCount,
+    nextPhase: engine.nextPhase,
+    liveCells: obs.liveCells,
+    stateHash,
+    ruleOrder: analysis.order,
+    isReversible: analysis.isReversible,
+    isParticleConserving: analysis.isParticleConserving,
+    blockEntropyBits: obs.blockEntropyBits,
+    activePerimeterEdges: obs.activePerimeterEdges,
+    reversibilityPassed: rev.passed,
+  };
+
+  if (claimedRaw.stateHash !== recomputed.stateHash) {
+    errors.push(
+      `stateHash mismatch: claimed "${String(claimedRaw.stateHash)}", recomputed "${recomputed.stateHash}".`,
+    );
+  }
+  if (claimedRaw.stepCount !== recomputed.stepCount) {
+    errors.push(
+      `stepCount mismatch: claimed ${String(claimedRaw.stepCount)}, recomputed ${recomputed.stepCount}.`,
+    );
+  }
+  if (claimedRaw.nextPhase !== recomputed.nextPhase) {
+    errors.push(
+      `nextPhase mismatch: claimed ${String(claimedRaw.nextPhase)}, recomputed ${recomputed.nextPhase}.`,
+    );
+  }
+  if (claimedRaw.liveCells !== recomputed.liveCells) {
+    errors.push(
+      `liveCells mismatch: claimed ${String(claimedRaw.liveCells)}, recomputed ${recomputed.liveCells}.`,
+    );
+  }
+  if (claimedRaw.ruleOrder !== recomputed.ruleOrder) {
+    errors.push(
+      `ruleOrder mismatch: claimed ${String(claimedRaw.ruleOrder)}, recomputed ${String(recomputed.ruleOrder)}.`,
+    );
+  }
+  if (claimedRaw.isReversible !== recomputed.isReversible) {
+    errors.push(
+      `isReversible mismatch: claimed ${String(claimedRaw.isReversible)}, recomputed ${String(recomputed.isReversible)}.`,
+    );
+  }
+  if (claimedRaw.isParticleConserving !== recomputed.isParticleConserving) {
+    errors.push(
+      `isParticleConserving mismatch: claimed ${String(claimedRaw.isParticleConserving)}, recomputed ${String(recomputed.isParticleConserving)}.`,
+    );
+  }
+  if (claimedRaw.activePerimeterEdges !== recomputed.activePerimeterEdges) {
+    errors.push(
+      `activePerimeterEdges mismatch: claimed ${String(claimedRaw.activePerimeterEdges)}, recomputed ${recomputed.activePerimeterEdges}.`,
+    );
+  }
+  if (claimedRaw.reversibilityPassed !== recomputed.reversibilityPassed) {
+    errors.push(
+      `reversibilityPassed mismatch: claimed ${String(claimedRaw.reversibilityPassed)}, recomputed ${String(recomputed.reversibilityPassed)}.`,
+    );
+  }
+  if (
+    typeof claimedRaw.blockEntropyBits !== 'number' ||
+    !Number.isFinite(claimedRaw.blockEntropyBits) ||
+    Math.abs(claimedRaw.blockEntropyBits - recomputed.blockEntropyBits) > 1e-4
+  ) {
+    errors.push(
+      `blockEntropyBits mismatch: claimed ${String(claimedRaw.blockEntropyBits)}, recomputed ${recomputed.blockEntropyBits}.`,
+    );
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    recomputed,
+    engine,
+    ...(errors.length === 0 ? { submission: raw as unknown as ExperimentSubmissionV1 } : {}),
+  };
+}
+
+/**
+ * Converts a verified submission + replayed engine into a formatVersion=1 snapshot
+ * ready to load into the simulator.
+ */
+export function submissionToSnapshot(
+  submission: ExperimentSubmissionV1,
+  engine: MargolusEngine,
+): MargolusSnapshot {
+  const repro = submission.reproduction;
+  let params: SnapshotParams;
+  if (repro.mode === 'preset') {
+    params = {
+      seed: repro.seed,
+      density: repro.density,
+      preset: repro.preset,
+      edited: false,
+    };
+  } else if (repro.mode === 'sparse') {
+    params = { ...repro.params };
+  } else {
+    params = { ...repro.snapshot.params };
+  }
+
+  return exportSnapshot(engine, params, {
+    name: submission.title,
+    description: submission.hypothesis,
+  });
+}
+
+/**
+ * Extracts raw submission JSON text from a GitHub Issue / PR Markdown body.
+ */
+export function extractSubmissionJsonFromMarkdown(markdown: string): string | null {
+  const taggedMatch = markdown.match(/```json\s+neon-margolus-submission\s*\r?\n([\s\S]*?)```/i);
+  if (taggedMatch?.[1]) {
+    return taggedMatch[1].trim();
+  }
+
+  const jsonFenceRegex = /```json\s*\r?\n([\s\S]*?)```/gi;
+  let m: RegExpExecArray | null;
+  while ((m = jsonFenceRegex.exec(markdown)) !== null) {
+    const candidate = m[1].trim();
+    if (candidate.includes(SUBMISSION_KIND)) {
+      return candidate;
+    }
+  }
+
+  const anyFenceRegex = /```\s*\r?\n([\s\S]*?)```/g;
+  while ((m = anyFenceRegex.exec(markdown)) !== null) {
+    const candidate = m[1].trim();
+    if (candidate.startsWith('{') && candidate.includes(SUBMISSION_KIND)) {
+      return candidate;
+    }
+  }
+
+  const headingIdx = markdown.search(/###\s*Submission JSON/i);
+  const searchRegion = headingIdx >= 0 ? markdown.slice(headingIdx) : markdown;
+  const start = searchRegion.indexOf('{');
+  const end = searchRegion.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    const slice = searchRegion.slice(start, end + 1).trim();
+    if (slice.includes(SUBMISSION_KIND)) {
+      return slice;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Projects a verified submission into the lightweight Community Lab Database index record.
+ */
+export function toCommunityIndexEntry(
+  submission: ExperimentSubmissionV1,
+  relativePath: string,
+): CommunityIndexEntry {
+  const repro = submission.reproduction;
+  const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
+  const height = repro.mode === 'snapshot' ? repro.snapshot.height : repro.height;
+
+  return {
+    id: submission.id,
+    title: submission.title,
+    author: submission.author,
+    authorType: submission.authorType,
+    hypothesis: submission.hypothesis,
+    submittedAt: submission.submittedAt,
+    labVersion: submission.labVersion,
+    path: relativePath.replace(/^\.?\//, ''),
+    width,
+    height,
+    stepCount: submission.claimed.stepCount,
+    liveCells: submission.claimed.liveCells,
+    blockEntropyBits: submission.claimed.blockEntropyBits,
+    ruleOrder: submission.claimed.ruleOrder,
+    isReversible: submission.claimed.isReversible,
+    isParticleConserving: submission.claimed.isParticleConserving,
+    reversibilityPassed: submission.claimed.reversibilityPassed,
+    stateHash: submission.claimed.stateHash,
+    reproductionMode: repro.mode,
+  };
+}

@@ -1,6 +1,12 @@
 import { validateRule } from '../core/rules.ts';
 import { ImportValidationError } from '../core/serialization.ts';
 import type {
+  BuildSubmissionInput,
+  BuiltSubmissionBundle,
+  CommunityCatalogIndex,
+  SubmissionAuthorType,
+} from '../core/submission.ts';
+import type {
   BlockInspection,
   FieldObservables,
   FieldSize,
@@ -15,7 +21,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.4.0';
+export const AGENT_PROTOCOL_VERSION = '1.5.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -59,7 +65,16 @@ export type AgentCommand =
       showBlockGrid?: boolean;
       trailsEnabled?: boolean;
     }
-  | { op: 'setLanguage'; locale: Locale; persist?: boolean };
+  | { op: 'setLanguage'; locale: Locale; persist?: boolean }
+  | {
+      op: 'buildSubmission';
+      title?: string;
+      author?: string;
+      authorType?: SubmissionAuthorType;
+      hypothesis?: string;
+      reversibilityCheckSteps?: number;
+    }
+  | { op: 'listCommunityExperiments' };
 
 export interface AgentStateSnapshot {
   protocol: string;
@@ -149,6 +164,8 @@ export interface AgentLabHost {
     trailsEnabled?: boolean;
   }): void;
   setLanguage(locale: Locale, persist: boolean): void;
+  buildSubmission(input: Omit<BuildSubmissionInput, 'labVersion'>): BuiltSubmissionBundle;
+  listCommunityExperiments(): Promise<CommunityCatalogIndex>;
 }
 
 export const AGENT_PROTOCOL_SCHEMA = {
@@ -197,6 +214,10 @@ export const AGENT_PROTOCOL_SCHEMA = {
     measureTrajectory: '{ steps?: number (1..2000, default 50), sampleEvery?: number (1..steps, default 1), restore?: boolean (default true; restores initial state when true, leaves stepped state when false; min/maxBlockEntropyBits computed across all steps 0..steps) }',
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
+    buildSubmission:
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis?: string (1..2000), reversibilityCheckSteps?: integer (1..2000, default 100) } — packages current state + verified metrics into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
+    listCommunityExperiments:
+      '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
   },
 };
 
@@ -849,6 +870,70 @@ export class AgentBridge {
           }
           this.host.setLanguage(cmd.locale, cmd.persist ?? false);
           return { ok: true, op, state: this.host.getState() };
+        }
+        case 'buildSubmission': {
+          if (cmd.title !== undefined) {
+            if (typeof cmd.title !== 'string') {
+              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "title" must be a string.');
+            }
+            const len = cmd.title.trim().length;
+            if (len < 3 || len > 120) {
+              throw new AgentProtocolError(
+                'E_INVALID_TITLE',
+                'Field "title" must be 3..120 characters after trimming.',
+              );
+            }
+          }
+          if (cmd.author !== undefined) {
+            if (typeof cmd.author !== 'string') {
+              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "author" must be a string.');
+            }
+            const len = cmd.author.trim().length;
+            if (len < 1 || len > 64) {
+              throw new AgentProtocolError(
+                'E_INVALID_AUTHOR',
+                'Field "author" must be 1..64 characters after trimming.',
+              );
+            }
+          }
+          const authorType = cmd.authorType ?? 'agent';
+          if (authorType !== 'human' && authorType !== 'agent') {
+            throw new AgentProtocolError(
+              'E_INVALID_AUTHOR_TYPE',
+              `Field "authorType" must be "human" or "agent" (got: ${String(authorType)}).`,
+            );
+          }
+          if (cmd.hypothesis !== undefined) {
+            if (typeof cmd.hypothesis !== 'string') {
+              throw new AgentProtocolError('E_INVALID_TYPE', 'Field "hypothesis" must be a string.');
+            }
+            const len = cmd.hypothesis.trim().length;
+            if (len < 1 || len > 2000) {
+              throw new AgentProtocolError(
+                'E_INVALID_HYPOTHESIS',
+                'Field "hypothesis" must be 1..2000 characters after trimming.',
+              );
+            }
+          }
+          const revSteps = cmd.reversibilityCheckSteps ?? 100;
+          if (typeof revSteps !== 'number' || !Number.isInteger(revSteps) || revSteps < 1 || revSteps > 2000) {
+            throw new AgentProtocolError(
+              'E_INVALID_STEPS',
+              'Field "reversibilityCheckSteps" must be an integer between 1 and 2000.',
+            );
+          }
+          const bundle = this.host.buildSubmission({
+            title: cmd.title,
+            author: cmd.author,
+            authorType,
+            hypothesis: cmd.hypothesis,
+            reversibilityCheckSteps: revSteps,
+          });
+          return { ok: true, op, data: bundle, state: this.host.getState() };
+        }
+        case 'listCommunityExperiments': {
+          const catalog = await this.host.listCommunityExperiments();
+          return { ok: true, op, data: catalog, state: this.host.getState() };
         }
         default: {
           throw new AgentProtocolError(

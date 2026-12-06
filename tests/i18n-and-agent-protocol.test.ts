@@ -26,6 +26,7 @@ import {
   validateRule,
 } from '../src/core/rules.ts';
 import { exportConfig, exportSnapshot, parseAndValidateImport } from '../src/core/serialization.ts';
+import { buildSubmissionFromEngine } from '../src/core/submission.ts';
 import type { FieldSize, Locale, PresetId } from '../src/core/types.ts';
 import { TRANSLATIONS } from '../src/i18n/translations.ts';
 
@@ -186,6 +187,18 @@ function createMockHost(): AgentLabHost {
     setLanguage: (loc) => {
       locale = loc;
     },
+    buildSubmission: (input) =>
+      buildSubmissionFromEngine(engine, { seed, density, preset, edited: false }, {
+        ...input,
+        labVersion: AGENT_PROTOCOL_VERSION,
+      }),
+    listCommunityExperiments: async () => {
+      const raw = fs.readFileSync(
+        path.resolve(process.cwd(), 'public/experiments/community/index.json'),
+        'utf-8',
+      );
+      return JSON.parse(raw);
+    },
   };
 }
 
@@ -240,11 +253,11 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBe(26);
+    expect(manifest.operations.length).toBe(28);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('1.4.0');
+    expect(llms).toContain('1.5.0');
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
@@ -388,5 +401,30 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(noState.ok).toBe(true);
     expect(noState.results[0].state).toBeUndefined();
     expect(noState.state).toBeUndefined();
+
+    const comm = await bridge.execute({ op: 'listCommunityExperiments' });
+    expect(comm.ok).toBe(true);
+    expect((comm.data as { count: number }).count).toBeGreaterThanOrEqual(1);
+
+    const subRes = await bridge.execute({
+      op: 'buildSubmission',
+      title: 'Protocol Smoke Experiment',
+      author: 'test-agent',
+      hypothesis: 'Agent can package verified submission directly.',
+    });
+    expect(subRes.ok).toBe(true);
+    const subData = subRes.data as {
+      submission: { authorType: string; claimed: { stateHash: string } };
+      githubIssueUrl: string;
+      githubPrFileUrl: string;
+    };
+    expect(subData.submission.authorType).toBe('agent');
+    expect(subData.submission.claimed.stateHash).toMatch(/^fnv1a64:/);
+    expect(subData.githubIssueUrl).toContain('template=experiment_submission.yml');
+    expect(subData.githubPrFileUrl).toContain('public%2Fexperiments%2Fcommunity%2F');
+
+    const badTitle = await bridge.execute({ op: 'buildSubmission', title: 'ab' });
+    expect(badTitle.ok).toBe(false);
+    expect(badTitle.code).toBe('E_INVALID_TITLE');
   });
 });

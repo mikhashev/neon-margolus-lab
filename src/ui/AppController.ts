@@ -24,6 +24,12 @@ import {
   validateRule,
 } from '../core/rules.ts';
 import { exportConfig, exportSnapshot, parseAndValidateImport } from '../core/serialization.ts';
+import {
+  buildSubmissionFromEngine,
+  type BuiltSubmissionBundle,
+  type CommunityCatalogIndex,
+  type CommunityIndexEntry,
+} from '../core/submission.ts';
 import type {
   BlockInspection,
   FieldSize,
@@ -64,6 +70,8 @@ export class AppController {
   private baselineNumber = 0;
   private urlWarnings: string[] = [];
   private agentDisabled = false;
+  private communityEntries: CommunityIndexEntry[] = [];
+  private communityLoadError = false;
 
   private params: SnapshotParams = {
     seed: 'neon-2026',
@@ -140,6 +148,17 @@ export class AppController {
   private btnImportJson = byId<HTMLButtonElement>('btn-import-json');
   private importErrorEl = byId<HTMLElement>('import-error');
 
+  private communityCountBadge = byId<HTMLElement>('community-count-badge');
+  private btnRefreshCommunity = byId<HTMLButtonElement>('btn-refresh-community');
+  private communityListEl = byId<HTMLElement>('community-experiments-list');
+  private inputSubmitTitle = byId<HTMLInputElement>('input-submit-title');
+  private inputSubmitAuthor = byId<HTMLInputElement>('input-submit-author');
+  private textareaSubmitHypothesis = byId<HTMLTextAreaElement>('textarea-submit-hypothesis');
+  private btnSubmitIssue = byId<HTMLButtonElement>('btn-submit-issue');
+  private btnSubmitPr = byId<HTMLButtonElement>('btn-submit-pr');
+  private btnCopySubmission = byId<HTMLButtonElement>('btn-copy-submission');
+  private submitStatusEl = byId<HTMLElement>('submit-status');
+
   private agentCmdInput = byId<HTMLTextAreaElement>('agent-cmd-input');
   private btnAgentExec = byId<HTMLButtonElement>('btn-agent-exec');
   private agentCmdOutput = byId<HTMLElement>('agent-cmd-output');
@@ -205,6 +224,7 @@ export class AppController {
     this.scene.renderFrame();
     this.loop.start();
 
+    void this.refreshCommunityCatalog();
     void this.applyBootstrapFromUrl(bootCfg);
   }
 
@@ -416,6 +436,12 @@ export class AppController {
         }
       },
       setLanguage: (locale, persist) => this.changeLanguage(locale, persist),
+      buildSubmission: (input) =>
+        buildSubmissionFromEngine(this.engine, this.params, {
+          ...input,
+          labVersion: AGENT_PROTOCOL_VERSION,
+        }),
+      listCommunityExperiments: () => this.fetchCommunityCatalogOrThrow(),
     };
   }
 
@@ -630,6 +656,11 @@ export class AppController {
       });
     });
 
+    this.btnRefreshCommunity.addEventListener('click', () => void this.refreshCommunityCatalog());
+    this.btnSubmitIssue.addEventListener('click', () => this.handleUiSubmit('issue'));
+    this.btnSubmitPr.addEventListener('click', () => this.handleUiSubmit('pr'));
+    this.btnCopySubmission.addEventListener('click', () => this.handleUiSubmit('copy'));
+
     // Agent API Console
     this.btnAgentExec.addEventListener('click', () => void this.handleAgentConsoleExec());
     this.btnAgentEx1.addEventListener('click', () => {
@@ -752,6 +783,7 @@ export class AppController {
     } else {
       this.hudHover.textContent = i18n.t('hud.hoverEmpty');
     }
+    this.renderCommunityCatalog();
   }
 
   private setRunning(running: boolean): void {
@@ -1187,6 +1219,130 @@ export class AppController {
       this.importErrorEl.textContent = i18n.t('err.loadExp', { path: relativePath, msg });
       this.importErrorEl.classList.remove('hidden');
     }
+  }
+
+  private async fetchCommunityCatalogOrThrow(): Promise<CommunityCatalogIndex> {
+    let resp: Response;
+    try {
+      resp = await fetch('./experiments/community/index.json');
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new AgentProtocolError(
+        'E_FETCH_FAILED',
+        `Failed to fetch "experiments/community/index.json": ${detail}`,
+      );
+    }
+    if (!resp.ok) {
+      throw new AgentProtocolError(
+        'E_FETCH_FAILED',
+        `Failed to fetch "experiments/community/index.json": HTTP ${resp.status}`,
+      );
+    }
+    const parsed = (await resp.json()) as CommunityCatalogIndex;
+    return parsed;
+  }
+
+  private async refreshCommunityCatalog(): Promise<void> {
+    this.communityLoadError = false;
+    try {
+      const catalog = await this.fetchCommunityCatalogOrThrow();
+      this.communityEntries = Array.isArray(catalog.entries) ? catalog.entries : [];
+    } catch {
+      this.communityEntries = [];
+      this.communityLoadError = true;
+    }
+    this.renderCommunityCatalog();
+  }
+
+  private renderCommunityCatalog(): void {
+    this.communityCountBadge.textContent = String(this.communityEntries.length);
+    this.communityListEl.replaceChildren();
+
+    if (this.communityLoadError) {
+      const errEl = document.createElement('p');
+      errEl.className = 'hint-text';
+      errEl.textContent = i18n.t('snap.communityLoadError');
+      this.communityListEl.appendChild(errEl);
+      return;
+    }
+
+    if (this.communityEntries.length === 0) {
+      const emptyEl = document.createElement('p');
+      emptyEl.className = 'hint-text';
+      emptyEl.textContent = i18n.t('snap.communityEmpty');
+      this.communityListEl.appendChild(emptyEl);
+      return;
+    }
+
+    for (const entry of this.communityEntries) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'community-item';
+      btn.addEventListener('click', () => {
+        void this.loadBundledExperiment(entry.path);
+      });
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'community-item-title';
+      titleEl.textContent = entry.title;
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'community-item-meta';
+
+      const badgeEl = document.createElement('span');
+      badgeEl.className = `community-badge ${entry.authorType === 'agent' ? 'agent' : 'human'}`;
+      badgeEl.textContent = entry.authorType;
+
+      const infoEl = document.createElement('span');
+      infoEl.textContent = `@${entry.author} · ${entry.width}×${entry.height} · t=${entry.stepCount} · H=${entry.blockEntropyBits.toFixed(3)}`;
+
+      metaEl.appendChild(badgeEl);
+      metaEl.appendChild(infoEl);
+      btn.appendChild(titleEl);
+      btn.appendChild(metaEl);
+      this.communityListEl.appendChild(btn);
+    }
+  }
+
+  private handleUiSubmit(target: 'issue' | 'pr' | 'copy'): void {
+    const revSteps = Math.min(2000, Math.max(1, Number(this.selectTestSteps.value) || 100));
+    const bundle: BuiltSubmissionBundle = buildSubmissionFromEngine(this.engine, this.params, {
+      title: this.inputSubmitTitle.value,
+      author: this.inputSubmitAuthor.value,
+      authorType: 'human',
+      hypothesis: this.textareaSubmitHypothesis.value,
+      reversibilityCheckSteps: revSteps,
+      labVersion: AGENT_PROTOCOL_VERSION,
+    });
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      void navigator.clipboard.writeText(bundle.json).catch(() => {});
+    }
+
+    const hashShort = bundle.submission.claimed.stateHash;
+    const mode = bundle.submission.reproduction.mode;
+
+    const isTruncated =
+      (target === 'issue' && bundle.issueUrlTruncated) ||
+      (target === 'pr' && bundle.prUrlTruncated);
+
+    this.submitStatusEl.textContent = isTruncated
+      ? i18n.t('snap.submitStatusTruncated', { mode, hash: hashShort })
+      : i18n.t('snap.submitStatusReady', { mode, hash: hashShort });
+    this.submitStatusEl.classList.remove('hidden');
+
+    if (target === 'copy') {
+      this.showToast(i18n.t('toast.submissionCopied', { hash: hashShort }));
+      return;
+    }
+
+    const url = target === 'issue' ? bundle.githubIssueUrl : bundle.githubPrFileUrl;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    this.showToast(
+      isTruncated
+        ? i18n.t('toast.submissionCopiedLarge')
+        : i18n.t('toast.submissionOpened', { mode, hash: hashShort }),
+    );
   }
 
   private updatePresetDescription(): void {

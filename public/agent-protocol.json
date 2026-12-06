@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "license": "MIT",
   "repository": "https://github.com/mikhashev/neon-margolus-lab",
@@ -40,7 +40,12 @@
     "E_INVALID_SAMPLE_EVERY",
     "E_INVALID_CAMERA",
     "E_INVALID_LOCALE",
-    "E_INVALID_TYPE"
+    "E_INVALID_TYPE",
+    "E_INVALID_TITLE",
+    "E_INVALID_AUTHOR",
+    "E_INVALID_AUTHOR_TYPE",
+    "E_INVALID_HYPOTHESIS",
+    "E_INVALID_SUBMISSION"
   ],
   "errorCodeNotes": {
     "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
@@ -254,8 +259,22 @@
       "op": "setLanguage",
       "locale": "en | ru | zh",
       "persist": "boolean (default false for API calls so user localStorage is not overwritten)"
+    },
+    {
+      "op": "buildSubmission",
+      "title": "optional string 3..120",
+      "author": "optional string 1..64",
+      "authorType": "human | agent (default \"agent\")",
+      "hypothesis": "optional string 1..2000",
+      "reversibilityCheckSteps": "integer 1..2000 (default 100)",
+      "note": "Packages current field, rule, FNV-1a stateHash, observables, and pre-filled GitHub Issue/PR links into a neon-margolus-submission bundle for CI verification."
+    },
+    {
+      "op": "listCommunityExperiments",
+      "note": "Fetches experiments/community/index.json listing CI-verified community experiments stored in the live database."
     }
   ],
+  "communityCatalogPath": "experiments/community/index.json",
   "bundledExperiments": [
     "experiments/collision-base.json",
     "experiments/rotation-non-self-inverse.json",

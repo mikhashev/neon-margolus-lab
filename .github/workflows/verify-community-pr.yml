@@ -1,0 +1,40 @@
+name: Verify Community Experiment PR
+
+on:
+  pull_request:
+    paths:
+      - 'public/experiments/community/**'
+      - 'src/core/**'
+      - 'scripts/verify-submissions.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify community submissions & index
+        run: node scripts/verify-submissions.ts --check-all --check-index
+
+      - name: Run full test suite
+        run: npm test
+
+      - name: Write verification summary
+        if: always()
+        run: |
+          echo "### Community Experiment Verification" >> "$GITHUB_STEP_SUMMARY"
+          echo "Status: \`${{ job.status }}\`" >> "$GITHUB_STEP_SUMMARY"

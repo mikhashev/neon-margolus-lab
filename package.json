@@ -1,6 +1,6 @@
 {
   "name": "neon-margolus-lab",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -9,7 +9,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "verify:submissions": "node scripts/verify-submissions.ts --check-all",
+    "verify:submissions:build": "node scripts/verify-submissions.ts --build-index"
   },
   "dependencies": {
     "three": "^0.175.0"

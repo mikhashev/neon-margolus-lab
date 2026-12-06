@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-06T12:00:00.000Z",
+  "count": 1,
+  "entries": [
+    {
+      "id": "2026-12-06-90-degree-rotation-collision-order-4-0a7c4b6e",
+      "title": "90-Degree Rotation Collision (Order 4)",
+      "author": "mikhashev",
+      "authorType": "human",
+      "hypothesis": "Under the non-self-inverse 90-degree clockwise block rotation rule (permutation order 4), head-on particles rebound identically over a 200-step forward/backward cycle via inverse[rule[i]].",
+      "submittedAt": "2026-12-06T12:00:00.000Z",
+      "labVersion": "1.5.0",
+      "path": "experiments/community/2026-12-06-90-degree-rotation-collision-order-4-0a7c4b6e.json",
+      "width": 64,
+      "height": 64,
+      "stepCount": 24,
+      "liveCells": 2,
+      "blockEntropyBits": 0.022346,
+      "ruleOrder": 4,
+      "isReversible": true,
+      "isParticleConserving": true,
+      "reversibilityPassed": true,
+      "stateHash": "fnv1a64:0a7c4b6ee8d43b41",
+      "reproductionMode": "preset"
+    }
+  ]
+}
