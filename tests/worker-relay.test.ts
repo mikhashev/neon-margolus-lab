@@ -36,7 +36,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     };
     expect(healthJson.ok).toBe(true);
     expect(healthJson.configured).toBe(true);
-    expect(healthJson.version).toBe('1.6.0');
+    expect(healthJson.version).toBe('2.0.0');
     expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
 
     const optRes = await handleRelayRequest(
@@ -240,5 +240,47 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0);
     expect(((await blocked.json()) as { code: string }).code).toBe('E_RATE_LIMITED');
+  });
+
+  it('enforces non-placeholder hypothesis and rejects tampered claimed.physics on POST /submit', async () => {
+    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const badHyp = JSON.parse(golovaRaw) as { hypothesis: string };
+    badHyp.hypothesis = 'too short';
+
+    const hypRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: JSON.stringify(badHyp),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(hypRes.status).toBe(422);
+    const hypJson = (await hypRes.json()) as { code: string; error: string };
+    expect(hypJson.code).toBe('E_INVALID_SUBMISSION');
+    expect(hypJson.error).toContain('hypothesis');
+
+    // Tampered claimed.physics on v2.0.0 submission
+    const physStudyPath = path.resolve(
+      process.cwd(),
+      'public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json',
+    );
+    const badPhys = JSON.parse(fs.readFileSync(physStudyPath, 'utf8')) as {
+      claimed: { physics: { canonicalPx: number } };
+    };
+    badPhys.claimed.physics.canonicalPx = 999;
+
+    const physRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: JSON.stringify(badPhys),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(physRes.status).toBe(422);
+    const physJson = (await physRes.json()) as { code: string; error: string };
+    expect(physJson.code).toBe('E_INVALID_SUBMISSION');
+    expect(physJson.error).toContain('physics.canonicalPx');
   });
 });

@@ -8,7 +8,7 @@
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v1.8.0`)** plus scientific observables so external AI agents and scripts can inspect, step, edit, measure, and submit reproducible findings.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v2.0.0`)**, statistical-mechanics physics observables, and a headless Node CLI so external AI agents and researchers can run, measure, verify, and publish reproducible studies.
 
 > Inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing models. `BASE_RULE` (`1↔8, 2↔4, 6↔9`) is the exact lookup table of Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). This remains a discrete research workbench: it does not claim real elementary particles, gravity, or cosmology. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -40,7 +40,30 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v1.8.0`)
+## Statistical-Mechanics Physics Layer (`src/core/physics.ts`)
+
+Alongside lattice statistics (`H_1`, `H_{2x2}`, perimeter, neighbor correlation), `src/core/physics.ts` computes exact statistical-mechanics observables (offloaded in the browser via `src/workers/simWorker.ts` and exposed directly in the left-sidebar **Statistical Physics** card, Open Agent Protocol `v2.0.0`, and Node CLI):
+
+- **`computeStructureFactor` (`measurePhysics`):** Separable radix-2 2D toroidal FFT of density fluctuations $\delta\rho(x, y) = \rho(x, y) - \bar{\rho}$ yielding $S(\mathbf{k}) = |\widehat{\delta\rho}(\mathbf{k})|^2 / N_{\text{live}}$, exact Parseval sum-rule check (`parsevalMeanS = 1 - \bar{\rho}`), fundamental modes $(k_{x1}, k_{y1})$, and radial bins up to $\sqrt{2}\pi$.
+- **`measureBlockMomentum` & `trackConnectedComponents` (`trackComponents`):** Active-phase single-particle momentum $(p_x, p_y)$ (`codes 1, 2, 4, 8`), general 1-step rule displacement current $(j_x, j_y)$, 4/8-connected toroidal BFS cluster counts, and an equal-mass toroidal particle/glider tracker (`dx, dy, vx, vy, px, py` via shortest periodic centroid displacement).
+- **`measureModeDiffusion` (`measureDiffusion`, `scope: "rule-ensemble-probe"`):** Synthetic rule-ensemble relaxation probe (`usesCurrentField: false`) initializing cosine density waves $\bar{\rho} + A\cos(kx)$ across independent trials and fitting $\ln(\bar{M}(t)/\bar{M}(0)) = -D k^2 t$ to extract $D(\rho)$ and $R^2$.
+- **`measureLoschmidtEcho` (`measureLoschmidtEcho`):** Exact time-reversal damage-spreading test (`forward T steps -> flip 1 bit -> backward T steps`) measuring Hamming divergence across integrable (`rotation_cw`), slow diffusive (`single_rotation`), and mixing (`bbm`, `critters`, `hpp_gas`) dynamics.
+
+---
+
+## Headless Node CLI (`npm run sim`)
+
+Run high-horizon (`10,000+` steps) or `512×512` experiments directly against pure `src/core/` outside the browser:
+
+```bash
+npm run sim -- --size 128 --preset random --density 0.25 --rule bbm --steps 160 --physics --track-steps 2 --diffusion-steps 120 --loschmidt-steps 60 --quiet
+npm run sim -- --in public/experiments/bbm-mirror-cavity.json --steps 52 --rev-steps 104 --physics
+npm run sim -- --size 64 --preset cluster --steps 33 --emit-submission out.json --title "My Study" --hypothesis "Predicts entropy minimum and Parseval S(k)."
+```
+
+---
+
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.0.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
@@ -119,6 +142,15 @@ Measured in headless/webview Chromium on Windows (`vite preview`, viewport `1154
 | `128 × 128` | Compact cluster (42 live cells) | OFF | `60 FPS` | `120.0 steps/s` | Steady |
 | `512 × 512` | Random (`19.97%`, 52,356 cells) | ON | `60 FPS` | `120.0 steps/s` | UI responsive |
 | `512 × 512` | Random (`19.97%`, 52,356 cells) | OFF | `60 FPS` | `120.0 steps/s` | UI responsive |
+
+---
+
+## Scientific References (OpenAlex-Verified)
+
+- Margolus, N. (1984). *Physics-like models of computation*. Physica D: Nonlinear Phenomena, 10, 81–95. DOI: [`10.1016/0167-2789(84)90252-5`](https://doi.org/10.1016/0167-2789(84)90252-5)
+- Fredkin, E., & Toffoli, T. (1982). *Conservative logic*. International Journal of Theoretical Physics, 21, 219–253. DOI: [`10.1007/bf01857727`](https://doi.org/10.1007/bf01857727)
+- Hardy, J., de Pazzis, O., & Pomeau, Y. (1976). *Molecular dynamics of a classical lattice gas: Transport properties and time correlation functions*. Physical Review A, 13, 1949–1961. DOI: [`10.1103/physreva.13.1949`](https://doi.org/10.1103/physreva.13.1949)
+- Frisch, U., Hasslacher, B., & Pomeau, Y. (1986). *Lattice-Gas Automata for the Navier-Stokes Equation*. Physical Review Letters, 56, 1505–1508. DOI: [`10.1103/physrevlett.56.1505`](https://doi.org/10.1103/physrevlett.56.1505)
 
 ---
 

@@ -1,14 +1,17 @@
 import { CANONICAL_RULES, resolveRuleName, validateRule } from '../core/rules.ts';
 import { ImportValidationError } from '../core/serialization.ts';
-import type {
-  BuildSubmissionInput,
-  BuiltSubmissionBundle,
-  CommunityCatalogIndex,
-  SubmissionAuthorType,
+import {
+  type BuildSubmissionInput,
+  type BuiltSubmissionBundle,
+  type CommunityCatalogIndex,
+  MIN_HYPOTHESIS_LENGTH,
+  type SubmissionAuthorType,
+  isPlaceholderHypothesis,
 } from '../core/submission.ts';
 import type {
   BlockInspection,
   CanonicalRuleId,
+  ComponentTrackingResult,
   FieldObservables,
   FieldSize,
   Locale,
@@ -25,7 +28,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '1.8.0';
+export const AGENT_PROTOCOL_VERSION = '2.0.0';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -100,7 +103,13 @@ export type AgentCommand =
       trials?: number;
       seed?: string;
     }
-  | { op: 'measureLoschmidtEcho'; steps?: number; sampleEvery?: number; x?: number; y?: number };
+  | { op: 'measureLoschmidtEcho'; steps?: number; sampleEvery?: number; x?: number; y?: number }
+  | {
+      op: 'trackComponents';
+      deltaSteps?: number;
+      connectivity?: 4 | 8;
+      maxMatchDistance?: number;
+    };
 
 export interface AgentStateSnapshot {
   protocol: string;
@@ -203,6 +212,11 @@ export interface AgentLabHost {
     x?: number;
     y?: number;
   }): LoschmidtEchoResult | Promise<LoschmidtEchoResult>;
+  trackComponents(opts: {
+    deltaSteps?: number;
+    connectivity?: 4 | 8;
+    maxMatchDistance?: number;
+  }): ComponentTrackingResult | Promise<ComponentTrackingResult>;
   setView(opts: {
     camera?: 'flat' | '3d';
     resetView?: boolean;
@@ -268,15 +282,17 @@ export const AGENT_PROTOCOL_SCHEMA = {
     buildSubmission:
       '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis?: string (1..2000), reversibilityCheckSteps?: integer (1..2000, default 100) } — packages current state + verified metrics into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
     submitExperiment:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis?: string (1..2000), reversibilityCheckSteps?: integer (1..2000, default 100), relayUrl?: string } — packages and POSTs verified submission directly to the anonymous HTTP relay (no GitHub login required)',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), relayUrl?: string } — packages and POSTs verified submission with claimed.physics directly to the anonymous HTTP relay',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
     measurePhysics:
       '{ connectivity?: 4 | 8 (default 4), radialBins?: integer 2..128 (default 16) } — returns 2D torus FFT structureFactor S(k), canonical block momentum & ruleDisplacementCurrent, and toroidal connected components',
     measureDiffusion:
-      '{ baseDensity?: 0.05..0.95 (default 0.25), amplitude?: >=0.01, modeIndex?: 1|2|4 (default 1), steps?: 10..2000 (default 120), sampleEvery?: 1..steps (default 2), trials?: 1..16 (default 4), seed?: non-empty string } — fits Fourier mode relaxation exp(-D*k^2*t) on isolated ensemble',
+      '{ baseDensity?: 0.05..0.95 (default 0.25), amplitude?: >=0.01, modeIndex?: 1|2|4 (default 1), steps?: 10..2000 (default 120), sampleEvery?: 1..steps (default 2), trials?: 1..16 (default 4), seed?: non-empty string } — rule-ensemble-probe (usesCurrentField: false): fits Fourier mode relaxation exp(-D*k^2*t)',
     measureLoschmidtEcho:
       '{ steps?: 1..2000 (default 100), sampleEvery?: 1..steps (default 1), x?: integer, y?: integer } — forward T steps -> 1-bit flip at (x,y) -> backward T steps Hamming divergence (requires reversible rule)',
+    trackComponents:
+      '{ deltaSteps?: 1..64 (default 2), connectivity?: 4|8 (default 4), maxMatchDistance?: number >= 1 } — non-mutating equal-mass toroidal connected-component tracker returning per-cluster dx, dy, vx, vy, px, py and totalTrackedMomentum',
   },
 };
 
@@ -1084,6 +1100,12 @@ export class AgentBridge {
             }
             relayUrl = normalized;
           }
+          if (!meta.hypothesis || isPlaceholderHypothesis(meta.hypothesis)) {
+            throw new AgentProtocolError(
+              'E_INVALID_HYPOTHESIS',
+              `Field "hypothesis" is required for submitExperiment and must state a falsifiable claim (>= ${MIN_HYPOTHESIS_LENGTH} chars, non-placeholder).`,
+            );
+          }
           const result = await this.host.submitExperiment(meta, relayUrl);
           return { ok: true, op, data: result, state: this.host.getState() };
         }
@@ -1214,6 +1236,37 @@ export class AgentBridge {
             y: cmd.y,
           });
           return { ok: true, op, data: echo, state: this.host.getState() };
+        }
+        case 'trackComponents': {
+          const deltaSteps = cmd.deltaSteps ?? 2;
+          if (!Number.isInteger(deltaSteps) || deltaSteps < 1 || deltaSteps > 64) {
+            throw new AgentProtocolError(
+              'E_INVALID_STEPS',
+              'Field "deltaSteps" must be an integer between 1 and 64.',
+            );
+          }
+          const connectivity = cmd.connectivity ?? 4;
+          if (connectivity !== 4 && connectivity !== 8) {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "connectivity" must be 4 or 8.');
+          }
+          if (cmd.maxMatchDistance !== undefined) {
+            if (
+              typeof cmd.maxMatchDistance !== 'number' ||
+              !Number.isFinite(cmd.maxMatchDistance) ||
+              cmd.maxMatchDistance < 1
+            ) {
+              throw new AgentProtocolError(
+                'E_INVALID_ARGS',
+                'Field "maxMatchDistance" must be a finite number >= 1.',
+              );
+            }
+          }
+          const tracked = await this.host.trackComponents({
+            deltaSteps,
+            connectivity,
+            maxMatchDistance: cmd.maxMatchDistance,
+          });
+          return { ok: true, op, data: tracked, state: this.host.getState() };
         }
         default: {
           throw new AgentProtocolError(

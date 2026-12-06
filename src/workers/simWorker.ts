@@ -1,14 +1,17 @@
 import { MargolusEngine } from '../core/engine.ts';
 import { measureTrajectory } from '../core/observables.ts';
 import {
+  type ComponentTrackingOptions,
   type LoschmidtEchoOptions,
   type ModeDiffusionOptions,
   measureLoschmidtEcho,
   measureModeDiffusion,
   measurePhysicsSnapshot,
+  trackConnectedComponents,
 } from '../core/physics.ts';
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import type {
+  ComponentTrackingResult,
   Locale,
   LoschmidtEchoResult,
   ModeDiffusionResult,
@@ -77,6 +80,17 @@ export type SimWorkerRequest =
       nextPhase: Phase;
       stepCount: number;
       options?: LoschmidtEchoOptions;
+    }
+  | {
+      id: number;
+      kind: 'trackComponents';
+      width: number;
+      height: number;
+      rule: number[];
+      cells: Uint8Array;
+      nextPhase: Phase;
+      stepCount: number;
+      options?: ComponentTrackingOptions;
     };
 
 export type SimWorkerResponse =
@@ -112,6 +126,12 @@ export type SimWorkerResponse =
       kind: 'measureLoschmidtEcho';
       ok: true;
       result: LoschmidtEchoResult;
+    }
+  | {
+      id: number;
+      kind: 'trackComponents';
+      ok: true;
+      result: ComponentTrackingResult;
     }
   | {
       id: number;
@@ -184,6 +204,17 @@ workerScope.onmessage = (ev: MessageEvent<SimWorkerRequest>) => {
       workerScope.postMessage({
         id: req.id,
         kind: 'measureLoschmidtEcho',
+        ok: true,
+        result,
+      } satisfies SimWorkerResponse);
+      return;
+    }
+
+    if (req.kind === 'trackComponents') {
+      const result = trackConnectedComponents(engine, req.options);
+      workerScope.postMessage({
+        id: req.id,
+        kind: 'trackComponents',
         ok: true,
         result,
       } satisfies SimWorkerResponse);

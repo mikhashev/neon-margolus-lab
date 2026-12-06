@@ -50,11 +50,17 @@ Clarified historical BBM-CA identity and added canonical Margolus rule families,
 
 ---
 
-## Phase 4: Preregistered Benchmark Studies in the Community Database
+## Phase 4: Preregistered Benchmark Studies & Verifiable Physics (`v2.0.0`) *(Implemented)*
 
-Use the existing verifiable infrastructure (`hypothesis` field + deterministic `stateHash` + CI replay + anonymous HTTP relay) to build a curated reference collection in [`public/experiments/community/`](./public/experiments/community):
+Used the verifiable pipeline (`hypothesis` preregistration + deterministic `stateHash` + CI replay + anonymous HTTP relay) to close the verification loop for physical observables and publish curated Phase 4 studies in [`public/experiments/community/`](./public/experiments/community):
 
-- **Elastic Collision & Momentum Audit:** Quantitative pre-/post-collision momentum and $S(k)$ checks under `BASE_RULE`.
-- **Density-Dependent Diffusion $D(\rho)$:** Empirical curve vs kinetic-theory predictions across $\rho \in [0.02, 0.45]$ on `256×256` and `512×512`.
-- **Loschmidt Echo Phase Comparison:** Contrast Hamming damage growth across `BASE_RULE` (BBM-CA), 90° Rotation (order-4 integrable dynamics), and `Critters`.
-- **Recurrence Bounds & Entropy Non-Monotonicity:** Extend community findings (such as `golova / meatfucker_bot`'s `H_2x2` transition and torus-period scaling studies).
+1. **Verifiable `claimed.physics` & Hypothesis Enforcement (`src/core/submission.ts`, `worker/`, CI):** *(Done)*
+   - Every submission embeds `claimed.physics` (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`), independently recomputed and enforced by `verifySubmission()`, the Cloudflare HTTP relay (`2.0.0`), and GitHub Actions CI.
+   - New submissions require a falsifiable non-placeholder `hypothesis` (`>= 15` chars).
+2. **Toroidal Component Tracking & UI Physics Readout (`src/core/physics.ts`, Web Worker):** *(Done)*
+   - Added `trackConnectedComponents` (`trackComponents` op / `--track-steps` CLI flag) matching equal-mass toroidal clusters across `deltaSteps` to compute per-particle `(dx, dy, vx, vy, px, py)` and momentum conservation across collisions.
+   - Added explicit `scope: "rule-ensemble-probe"` (`usesCurrentField: false`) metadata on `measureModeDiffusion` and a live **Statistical Physics** readout card in the web UI.
+3. **Published Phase 4 Benchmark Studies (`public/experiments/community/`):** *(Done)*
+   - **Elastic Collision & Momentum Audit:** [`2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json`](./public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json)
+   - **Density-Dependent Diffusion Caging $D(\rho)$:** [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json)
+   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json)

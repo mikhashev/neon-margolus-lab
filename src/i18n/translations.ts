@@ -94,6 +94,22 @@ export const TRANSLATIONS = {
     'rev.massVar': 'Live cells: start {init}, range [{min}..{max}], end {end}.',
     'rev.firstMismatch': ' First mismatch at ({x}, {y}): expected {expected}, got {actual}.',
 
+    'phys.heading': 'Statistical Physics',
+    'phys.snapBtn': 'S(k) & Momentum',
+    'phys.diffBtn': 'Diffusion D (Probe)',
+    'phys.echoBtn': 'Loschmidt Echo (100 steps)',
+    'phys.idle':
+      'Measures 2D FFT S(k), block momentum, components, rule diffusion D(ρ), and 1-bit Loschmidt echo in Web Worker.',
+    'phys.running': 'Computing in background Web Worker...',
+    'phys.snapResult':
+      'S(k) Parseval mean={parseval} (white noise 1-ρ={white}) · p=({px}, {py}), j=({jx}, {jy}) · {count} clusters (max {maxSize}).',
+    'phys.diffResult':
+      'Rule probe D={D} (R²={r2}, A: {initA}→{finalA}) on synthetic mode-1 cosine wave.',
+    'phys.echoResult':
+      'Loschmidt echo ({steps} steps): 1-bit flip → Hamming {finalH} ({frac}% of torus, peak {maxH}).',
+    'phys.echoNotRev': 'Loschmidt echo requires a reversible (bijective) rule.',
+    'phys.err': 'Physics computation failed: {msg}',
+
     'hud.hoverEmpty': 'Cell: —',
     'hud.hoverCell': 'Cell: ({x}, {y}) = {val}',
     'hud.formula': 'State → 2×2 substitution → phase shift → repeat',
@@ -163,6 +179,8 @@ export const TRANSLATIONS = {
     'snap.submitRelayNotConfigured':
       'Relay not configured in relay-config.json yet. Copied JSON ({hash}) to clipboard — use GitHub Issue or deploy worker/.',
     'snap.submitRelayError': 'Relay error: {msg}',
+    'snap.submitHypothesisRequired':
+      'Please enter a falsifiable hypothesis or observation (at least 15 characters) before submitting.',
     'snap.submitStatusReady': 'Prepared {mode} submission ({hash}). Copied JSON to clipboard.',
     'snap.submitStatusTruncated':
       'Prepared {mode} submission ({hash}). JSON exceeded URL limit and was copied to clipboard — paste it into the opened GitHub form.',
@@ -327,6 +345,22 @@ export const TRANSLATIONS = {
     'rev.massVar': 'Живых клеток: старт {init}, диапазон [{min}..{max}], финал {end}.',
     'rev.firstMismatch': ' Первое расхождение в ({x}, {y}): ожидалось {expected}, получено {actual}.',
 
+    'phys.heading': 'Статистическая физика',
+    'phys.snapBtn': 'S(k) и импульс',
+    'phys.diffBtn': 'Диффузия D (проба)',
+    'phys.echoBtn': 'Эхо Лошмидта (100 шагов)',
+    'phys.idle':
+      'Считает 2D БПФ S(k), блочный импульс, кластеры, диффузию правила D(ρ) и 1-битное эхо Лошмидта в Web Worker.',
+    'phys.running': 'Вычисление в фоновом потоке Web Worker...',
+    'phys.snapResult':
+      'S(k) среднее Парсеваля={parseval} (белый шум 1-ρ={white}) · p=({px}, {py}), j=({jx}, {jy}) · кластеров: {count} (макс. {maxSize}).',
+    'phys.diffResult':
+      'Проба правила D={D} (R²={r2}, A: {initA}→{finalA}) на синтетической косинус-волне моды 1.',
+    'phys.echoResult':
+      'Эхо Лошмидта ({steps} шагов): инверсия 1 бита → Хэмминг {finalH} ({frac}% тора, пик {maxH}).',
+    'phys.echoNotRev': 'Эхо Лошмидта требует обратимого (биективного) правила.',
+    'phys.err': 'Ошибка физического расчёта: {msg}',
+
     'hud.hoverEmpty': 'Клетка: —',
     'hud.hoverCell': 'Клетка: ({x}, {y}) = {val}',
     'hud.formula': 'Состояние → замена 2×2 → сдвиг фазы → повтор',
@@ -396,6 +430,8 @@ export const TRANSLATIONS = {
     'snap.submitRelayNotConfigured':
       'Релей пока не настроен в relay-config.json. JSON ({hash}) скопирован в буфер — используйте GitHub Issue или задеплойте worker/.',
     'snap.submitRelayError': 'Ошибка релея: {msg}',
+    'snap.submitHypothesisRequired':
+      'Перед отправкой укажите проверяемую гипотезу или наблюдение (минимум 15 символов).',
     'snap.submitStatusReady': 'Готово ({mode}, {hash}). JSON скопирован в буфер обмена.',
     'snap.submitStatusTruncated':
       'Готово ({mode}, {hash}). JSON слишком длинный для URL, но скопирован в буфер — вставьте его в открытую форму GitHub.',
@@ -560,6 +596,22 @@ export const TRANSLATIONS = {
     'rev.massVar': '活细胞数: 初始 {init}，范围 [{min}..{max}]，结束 {end}。',
     'rev.firstMismatch': ' 首个差异位于 ({x}, {y}): 期望 {expected}，实际 {actual}。',
 
+    'phys.heading': '统计物理观测',
+    'phys.snapBtn': 'S(k) 与动量',
+    'phys.diffBtn': '扩散系数 D（探针）',
+    'phys.echoBtn': '洛施密特回波（100 步）',
+    'phys.idle':
+      '在后台 Web Worker 中计算 2D FFT 结构因子 S(k)、块动量、连通团簇、规则扩散探针 D(ρ) 与 1 比特洛施密特回波。',
+    'phys.running': '正在后台 Web Worker 中计算...',
+    'phys.snapResult':
+      'S(k) 帕塞瓦尔均值={parseval} (白噪声 1-ρ={white}) · p=({px}, {py}), j=({jx}, {jy}) · 团簇数: {count} (最大 {maxSize})。',
+    'phys.diffResult':
+      '规则探针 D={D} (R²={r2}, A: {initA}→{finalA})（基于合成 1 阶余弦密度波）。',
+    'phys.echoResult':
+      '洛施密特回波（{steps} 步）: 翻转 1 比特 → 汉明距离 {finalH} (占比 {frac}%，峰值 {maxH})。',
+    'phys.echoNotRev': '洛施密特回波需要可逆（双射）规则。',
+    'phys.err': '物理计算失败: {msg}',
+
     'hud.hoverEmpty': '坐标: —',
     'hud.hoverCell': '坐标: ({x}, {y}) = {val}',
     'hud.formula': '状态 → 2×2 局部替换 → 相位切换 → 循环',
@@ -629,6 +681,8 @@ export const TRANSLATIONS = {
     'snap.submitRelayNotConfigured':
       'relay-config.json 尚未配置中继地址。JSON ({hash}) 已复制到剪贴板，请使用 GitHub Issue 提交或部署 worker/。',
     'snap.submitRelayError': '中继提交失败: {msg}',
+    'snap.submitHypothesisRequired':
+      '提交前请输入可证伪的科学假设或观察结论（至少 15 个字符）。',
     'snap.submitStatusReady': '已生成 {mode} 提交 ({hash})，JSON 已复制到剪贴板。',
     'snap.submitStatusTruncated':
       '已生成 {mode} 提交 ({hash})。由于 JSON 超出 URL 长度限制，已复制到剪贴板——请在打开的 GitHub 表单中粘贴。',

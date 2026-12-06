@@ -152,7 +152,7 @@ function runVerifyIssue(args: CliArgs): number {
   } else {
     try {
       const parsed: unknown = JSON.parse(rawJson);
-      const res = verifySubmission(parsed);
+      const res = verifySubmission(parsed, { requireHypothesis: true });
       valid = res.valid;
       errors = res.errors;
       submission = res.submission;
@@ -199,6 +199,11 @@ function runVerifyIssue(args: CliArgs): number {
       `| Rule Order / Flags | order \`${c.ruleOrder ?? 'N/A'}\`, reversible=\`${c.isReversible}\`, conserving=\`${c.isParticleConserving}\` |`,
       `| Block Entropy H_2x2 | \`${c.blockEntropyBits.toFixed(6)} bits\` |`,
       `| Active Perimeter | \`${c.activePerimeterEdges}\` |`,
+      ...(c.physics
+        ? [
+            `| Physics (S(k) / P / Clusters) | \`parsevalMeanS=${c.physics.parsevalMeanS.toFixed(6)}\`, \`p=(${c.physics.canonicalPx},${c.physics.canonicalPy})\`, \`components4=${c.physics.componentCount4}\` (max \`${c.physics.maxComponentSize4}\`) |`,
+          ]
+        : []),
       `| Reversibility (${submission.reversibilityCheckSteps} steps) | \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\` |`,
       '',
       ...(args.writeCommunity

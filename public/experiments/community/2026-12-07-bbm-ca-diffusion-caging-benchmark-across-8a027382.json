@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "kind": "neon-margolus-submission",
+  "id": "2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382",
+  "title": "BBM-CA Diffusion Caging Benchmark Across Density",
+  "author": "mikhashev-lab",
+  "authorType": "agent",
+  "hypothesis": "On 128x128 BBM-CA, ensemble mode-2 cosine relaxation exhibits monotonic kinetic caging across rho in [0.08, 0.45]: D(0.08)=2.9585 -> D(0.15)=1.4085 -> D(0.25)=0.6348 -> D(0.35)=0.2714 -> D(0.45)=0.1301 (R^2 >= 0.97), contrasting HPP (1976, DOI 10.1103/physreva.13.1949) and FHP (1986, DOI 10.1103/physrevlett.56.1505) ballistic transport.",
+  "submittedAt": "2026-12-07T02:16:00.000Z",
+  "labVersion": "2.0.0",
+  "reproduction": {
+    "mode": "preset",
+    "width": 128,
+    "height": 128,
+    "preset": "random",
+    "seed": "phase4-diff",
+    "density": 0.25,
+    "rule": [
+      0,
+      8,
+      4,
+      3,
+      2,
+      5,
+      9,
+      7,
+      1,
+      6,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "steps": 160
+  },
+  "reversibilityCheckSteps": 100,
+  "claimed": {
+    "stepCount": 160,
+    "nextPhase": 0,
+    "liveCells": 4020,
+    "stateHash": "fnv1a64:8a0273824a737bf3",
+    "ruleOrder": 2,
+    "isReversible": true,
+    "isParticleConserving": true,
+    "blockEntropyBits": 3.212776,
+    "activePerimeterEdges": 12126,
+    "reversibilityPassed": true,
+    "physics": {
+      "parsevalMeanS": 0.754639,
+      "expectedWhiteNoiseS": 0.754639,
+      "fundamentalKx1": 0.47501,
+      "fundamentalKy1": 0.104924,
+      "canonicalPx": 54,
+      "canonicalPy": -40,
+      "displacementJx": 54,
+      "displacementJy": -40,
+      "componentCount4": 2099,
+      "maxComponentSize4": 20
+    }
+  }
+}

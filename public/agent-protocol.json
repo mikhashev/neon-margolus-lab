@@ -1,8 +1,8 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "1.8.0",
+  "version": "2.0.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
-  "modelScope": "Discrete statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
+  "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
   "repository": "https://github.com/mikhashev/neon-margolus-lab",
   "liveUrl": "https://mikhashev.github.io/neon-margolus-lab/",
@@ -126,8 +126,10 @@
     "structureFactor": "2D periodic radix-2 FFT of delta_rho(x, y) = c(x, y) - rho, with S(kx, ky) = |FFT(delta_rho)|^2 / liveCells (0 if liveCells=0). Parseval identity: mean over all W*H modes equals 1 - rho (= expectedWhiteNoiseS for Poisson noise). radialBins groups non-DC modes into k in (0, sqrt(2)*pi].",
     "momentum": "Evaluated on the active nextPhase 2x2 partition. Single-cell block counts (code 1=SE, 2=SW, 4=NE, 8=NW) define canonicalMomentum (px = n1 - n2 + n4 - n8, py = n1 + n2 - n4 - n8). ruleDisplacementCurrent sums exact 1-step 2x2 center-of-mass shifts (jx, jy) across all blocks for any rule.",
     "components": "Toroidal BFS connected components under 4-orthogonal or 8-Moore adjacency, returning componentCount, maxSize, isolatedSingletons, sizeHistogram, and top 16 circular toroidal centroids.",
-    "modeDiffusion": "Initializes ensemble of trials fields with p(x) = baseDensity + amplitude*cos(k*x), k = 2*pi*modeIndex/width, projects mean cosine amplitude M(t) = (2/(W*H)) * sum cos(k*x)*c(x,y), and fits ln(M(t)/M(0)) = -D*k^2*t over positive decay (M(t)/M(0) > 0.15).",
-    "loschmidtEcho": "Evolves isolated clone forward T steps, flips 1 cell at (x, y) in a sibling branch, steps both backward T steps via stepBackward(), and records Hamming distance divergence vs reverseStep."
+    "componentTracking": "Matches equal-mass localized toroidal connected components across deltaSteps (1..64) via shortest signed periodic centroid displacement wrapDelta(a, b, L), yielding per-cluster mass, displacement (dx, dy), velocity (vx, vy), and cluster momentum (px, py) = mass * v.",
+    "modeDiffusion": "Rule-ensemble probe (scope='rule-ensemble-probe', usesCurrentField=false): initializes ensemble of trials fields from rule table with p(x) = baseDensity + amplitude*cos(k*x), k = 2*pi*modeIndex/width, projects mean cosine amplitude M(t) = (2/(W*H)) * sum cos(k*x)*c(x,y), and fits ln(M(t)/M(0)) = -D*k^2*t over positive decay (M(t)/M(0) > 0.15).",
+    "loschmidtEcho": "Evolves isolated clone forward T steps, flips 1 cell at (x, y) in a sibling branch, steps both backward T steps via stepBackward(), and records Hamming distance divergence vs reverseStep.",
+    "claimedPhysics": "Every submission packaged by buildSubmission / submitExperiment / CLI embeds claimed.physics (parsevalMeanS, expectedWhiteNoiseS, fundamentalKx1/Ky1, canonicalPx/Py, displacementJx/Jy, componentCount4, maxComponentSize4) independently recomputed and verified by verifySubmission(), relay, and CI."
   },
   "transports": {
     "jsApi": {
@@ -297,10 +299,10 @@
       "title": "optional string 3..120",
       "author": "optional string 1..64",
       "authorType": "human | agent (default \"agent\")",
-      "hypothesis": "optional string 1..2000",
+      "hypothesis": "required non-placeholder string 15..2000",
       "reversibilityCheckSteps": "integer 1..2000 (default 100)",
       "relayUrl": "optional https:// (or localhost) base URL overriding relay-config.json",
-      "note": "Packages current state and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Edge replay enforces width*height*(presetSteps + 2*reversibilityCheckSteps) <= 25,000,000 cell-steps (E_COMPUTE_LIMIT; use reversibilityCheckSteps <= 100 on 256x256)."
+      "note": "Packages current state (including claimed.physics) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Rejects missing/placeholder hypothesis (E_INVALID_HYPOTHESIS / 422). Edge replay enforces width*height*(presetSteps + 2*reversibilityCheckSteps) <= 25,000,000 cell-steps (E_COMPUTE_LIMIT)."
     },
     {
       "op": "listCommunityExperiments",
@@ -321,7 +323,7 @@
       "sampleEvery": "integer 1..steps (default 2)",
       "trials": "integer 1..16 (default 4)",
       "seed": "non-empty string",
-      "note": "Non-mutating ensemble measurement estimating diffusion coefficient D from Fourier cosine mode relaxation exp(-D*k^2*t) in background Web Worker."
+      "note": "Non-mutating rule-ensemble-probe (usesCurrentField: false) estimating diffusion coefficient D from Fourier cosine mode relaxation exp(-D*k^2*t) in background Web Worker."
     },
     {
       "op": "measureLoschmidtEcho",
@@ -330,6 +332,13 @@
       "x": "integer in 0..width-1 (default width/2)",
       "y": "integer in 0..height-1 (default height/2)",
       "note": "Forward T steps -> 1-bit flip at (x,y) -> backward T steps Hamming distance growth in background Web Worker (returns E_NOT_REVERSIBLE if active rule is not bijective)."
+    },
+    {
+      "op": "trackComponents",
+      "deltaSteps": "integer 1..64 (default 2)",
+      "connectivity": "4 (default) | 8",
+      "maxMatchDistance": "optional number >= 1",
+      "note": "Non-mutating toroidal connected-component velocity & momentum tracker across deltaSteps forward steps in background Web Worker."
     }
   ],
   "communityCatalogPath": "experiments/community/index.json",

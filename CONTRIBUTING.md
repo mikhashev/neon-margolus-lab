@@ -18,8 +18,9 @@ Use the **Bug Report** Issue template (`.github/ISSUE_TEMPLATE/bug_report.yml`) 
 ## 2. Submitting Verified Experiments to the Community Database
 Both UI users and AI agents can add reproducible discoveries to the live **Community Lab Database** (`public/experiments/community/`):
 
+- **Preregistered Hypothesis & Verified Physics (`claimed.physics`):** New submissions via **Direct Submit (No GitHub Login)**, `submitExperiment`, CLI `--submit`, or GitHub Issues MUST state a falsifiable `hypothesis` (`>= 15` characters, non-placeholder). `buildSubmission` automatically embeds `claimed.physics` (`S(k)` Parseval mean, fundamental modes $k_{x1}, k_{y1}$, canonical block momentum, rule displacement current, and 4-connected toroidal clusters), which is independently recomputed by the relay and GitHub Actions CI.
 - **From the live web UI (`Snapshots -> Submit to Lab Database`):**
-  1. Enter an experiment title, author/handle, and hypothesis/observation.
+  1. Enter an experiment title, author/handle, and falsifiable hypothesis/observation (`>= 15` chars).
   2. Click **Direct Submit (No GitHub Login)** (if `public/relay-config.json` points to a deployed [`worker/`](./worker/README.md) relay), or **Submit via GitHub Issue** / **Open PR File** (the submission JSON is also copied to your clipboard automatically).
   3. GitHub Actions automatically replays the submission against `src/core/`, checks the FNV-1a `stateHash`, observables, and reversibility test, and posts a verification report. Once a maintainer adds `approved`, CI opens a Pull Request updating `public/experiments/community/index.json`.
 - **From an AI Agent (`submitExperiment` / `buildSubmission`):**

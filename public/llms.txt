@@ -2,16 +2,17 @@
 
 > Browser lab for a reversible 2×2 Margolus block cellular automaton on a torus, with a structured JSON Agent Control Protocol, scientific observables, and reproducible snapshots.
 
-- Protocol: `neon-margolus-agent-v1` · Version: `1.8.0` · Updated: `2026-12-07` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
+- Protocol: `neon-margolus-agent-v1` · Version: `2.0.0` · Updated: `2026-12-07` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
 - Live URL: [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 - Machine-readable manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
 - Source repository: [github.com/mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab) · [CHANGELOG.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CHANGELOG.md)
 - Contributing & Agent Rules: [CONTRIBUTING.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CONTRIBUTING.md) · [AGENTS.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/AGENTS.md)
 
 ## Model Scope & Disclaimer
-This is a **toy research model** / statistical-mechanics workbench for reversible 2×2 Margolus cellular automata on a torus, inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing. The base rule (`1↔8, 2↔4, 6↔9`, `BBM_RULE`) is the **exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model CA (BBM-CA)**, supporting 2-cell tandem balls, stationary mixed-parity 2×2 mirrors, and reversible logic gates. It **does not** claim to produce real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never alter binary state, statistics, or reversibility.
+This is a **toy research model** — a verifiable statistical-mechanics workbench for reversible 2×2 Margolus cellular automata on a torus, inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing. The base rule (`1↔8, 2↔4, 6↔9`, `BBM_RULE`) is the **exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model CA (BBM-CA)**, supporting 2-cell tandem balls, stationary mixed-parity 2×2 mirrors, and reversible logic gates. It **does not** claim to produce real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never alter binary state, statistics, or reversibility.
 
 ## Changelog (Summary)
+- `2.0.0`: Completed **Phase 4 Verifiable Statistical-Mechanics Workbench**. Added verifiable `claimed.physics` metrics (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`) verified in `verifySubmission()`, enforced preregistered non-placeholder `hypothesis` (`>= 15` chars) on relay/CLI/CI submissions, added `trackComponents` toroidal particle/cluster tracker (`34` ops), labeled `measureDiffusion` explicitly as `scope: "rule-ensemble-probe"` (`usesCurrentField: false`), added live **Statistical Physics** readout card in the UI, and published 3 preregistered OpenAlex-cited Phase 4 studies to `public/experiments/community/`.
 - `1.8.0`: Implemented **Phase 3 Canonical Margolus Rule Families & BBM-CA Circuits**. Clarified `BASE_RULE` as Margolus's 1984 BBM-CA, added `CRITTERS_RULE`, `HPP_GAS_RULE` (`tm_gas`), and `SINGLE_ROTATION_RULE` (`CANONICAL_RULES`), added `listRules` & `setRule.name` (`33` operations), extended CLI `--rule` and `?rule=` aliases, and bundled 4 verified `64×64` circuits/comparative experiments (`bbm-mirror-cavity.json`, `bbm-interaction-gate.json`, `critters-gliders.json`, `hpp-lattice-gas.json`).
 - `1.7.0`: Implemented **Phase 2 Statistical-Mechanics Observables** (`src/core/physics.ts`) + **Phase 1** headless Node CLI (`scripts/run-experiment.ts`) and browser Web Worker offloading (`src/workers/simWorker.ts`). Added `measurePhysics` (2D FFT structure factor $S(k)$, block momentum & displacement current, toroidal connected components), `measureDiffusion` (Fourier cosine mode relaxation $D$), and `measureLoschmidtEcho` (1-bit perturbation reverse divergence).
 - `1.6.0`: Published verified cluster entropy study by `golova / meatfucker_bot` (`fnv1a64:3e230dfec8c59122`) to the Community Lab Database and added **Anonymous HTTP Submission Relay** (`worker/` Cloudflare Worker + `public/relay-config.json` + `submitExperiment` op + UI `Direct Submit (No GitHub Login)` + `?relay=` URL parameter) so agents without GitHub credentials can submit with one `POST /submit`.
@@ -39,7 +40,7 @@ Result shape, performance & validation:
 - Validation errors always return `ok: false`, a stable English `code`, an English `error` message, and never mutate simulation state.
 - Arguments are top-level fields on the command object; an optional `{ op, args: { ... } }` wrapper is accepted. Conflicting values or reserved keys (`op`, `args`) inside `args` return `E_ARGS_CONFLICT`.
 
-All 33 supported operations:
+All 34 supported operations:
 | Operation | Arguments & Notes |
 | --- | --- |
 | `help` | Returns protocol schema and state |
@@ -69,11 +70,12 @@ All 33 supported operations:
 | `setView` | `{ camera?: "flat"\|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }` |
 | `setLanguage` | `{ locale: "en"\|"ru"\|"zh", persist?: boolean (default false) }` |
 | `buildSubmission` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis?, reversibilityCheckSteps?: 1..2000 }` — returns hashed submission bundle + GitHub Issue/PR links |
-| `submitExperiment` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis?, reversibilityCheckSteps?: 1..2000, relayUrl? }` — packages and `POST`s verified submission directly to `<relayUrl>/submit` (no GitHub login needed) |
+| `submitExperiment` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis (required >=15 chars, non-placeholder), reversibilityCheckSteps?: 1..2000, relayUrl? }` — packages `claimed.physics` and `POST`s verified submission directly to `<relayUrl>/submit` (no GitHub login needed) |
 | `listCommunityExperiments` | `{}` — fetches `experiments/community/index.json` listing CI-verified community experiments |
 | `measurePhysics` | `{ connectivity?: 4\|8 (default 4), radialBins?: 2..128 (default 16) }` — 2D FFT `structureFactor` $S(k)$, `momentum`, & toroidal `components` |
-| `measureDiffusion` | `{ baseDensity?: 0.05..0.95, amplitude?, modeIndex?: 1\|2\|4, steps?: 10..2000, sampleEvery?, trials?: 1..16, seed? }` — Fourier cosine mode relaxation fit for $D$ |
+| `measureDiffusion` | `{ baseDensity?: 0.05..0.95, amplitude?, modeIndex?: 1\|2\|4, steps?: 10..2000, sampleEvery?, trials?: 1..16, seed? }` — `rule-ensemble-probe` (`usesCurrentField: false`): Fourier cosine mode relaxation fit for $D$ |
 | `measureLoschmidtEcho` | `{ steps?: 1..2000 (default 100), sampleEvery?, x?, y? }` — 1-bit flip + backward replay Hamming divergence |
+| `trackComponents` | `{ deltaSteps?: 1..64 (default 2), connectivity?: 4\|8, maxMatchDistance? }` — matches equal-mass toroidal connected clusters across `deltaSteps` to compute `(dx, dy, vx, vy, px, py)` |
 
 ## 2. Scientific Observables & Rule Algebra
 Block encoding: a 2×2 block `[[a, b], [c, d]]` maps to `code = a + 2*b + 4*c + 8*d` (`a=1, b=2, c=4, d=8`).
@@ -91,8 +93,10 @@ Block encoding: a 2×2 block `[[a, b], [c, d]]` maps to `code = a + 2*b + 4*c + 
   - `structureFactor`: 2D periodic radix-2 FFT of $\delta\rho(x,y) = c(x,y) - \rho$ (`S(k) = |FFT|^2 / liveCells`, 0 if empty). Satisfies Parseval's exact sum rule `parsevalMeanS = 1 - rho` (`expectedWhiteNoiseS`), and bins non-DC modes radially into `radialBins` ($k \in (0, \sqrt{2}\pi]$).
   - `momentum`: evaluated on active `nextPhase` 2×2 partition — single-cell block counts `se` (code 1), `sw` (2), `ne` (4), `nw` (8) give `canonicalMomentum` (`px = n1 - n2 + n4 - n8`, `py = n1 + n2 - n4 - n8`); `ruleDisplacementCurrent` `(jx, jy)` sums exact 1-step 2×2 center-of-mass shifts over all blocks for arbitrary rules.
   - `components`: toroidal BFS connected components (4- or 8-connected), reporting `componentCount`, `maxSize`, `isolatedSingletons`, `sizeHistogram`, and top 16 circular centroids.
-- `measureDiffusion` (non-mutating ensemble in Web Worker): initializes `trials` independent fields with sinusoidal probability $p(x) = \text{baseDensity} + \text{amplitude} \cos(k x)$ ($k = 2\pi \cdot \text{modeIndex} / W$), tracks mean cosine projection $\bar{M}(t) = \frac{2}{WH}\sum \cos(kx) c(x,y)$, and fits $\ln(\bar{M}(t)/\bar{M}(0)) = -D k^2 t$ by OLS over $\bar{M}(t)/\bar{M}(0) > 0.15$.
+- `measureDiffusion` (`scope: "rule-ensemble-probe"`, `usesCurrentField: false`): initializes `trials` independent fields from the active rule table with sinusoidal probability $p(x) = \text{baseDensity} + \text{amplitude} \cos(k x)$ ($k = 2\pi \cdot \text{modeIndex} / W$), tracks mean cosine projection $\bar{M}(t) = \frac{2}{WH}\sum \cos(kx) c(x,y)$, and fits $\ln(\bar{M}(t)/\bar{M}(0)) = -D k^2 t$ by OLS over $\bar{M}(t)/\bar{M}(0) > 0.15$.
 - `measureLoschmidtEcho` (non-mutating, requires reversible rule): evolves forward `steps`, flips 1 cell at `(x, y)` in a sibling clone, steps both backward `steps`, and records `hammingDistance` and `damageFraction`.
+- `trackComponents` (non-mutating, offloaded to Web Worker): extracts all localized toroidal connected components at $t$ and $t + \Delta t$ (`deltaSteps` in `1..64`), matches equal-mass clusters by shortest signed periodic displacement `wrapDelta`, and reports `(dx, dy, vx, vy, px, py)` + `totalTrackedMomentum`.
+- `claimed.physics` verification: `buildSubmission` / `submitExperiment` / `npm run sim --emit-submission` always embed `claimed.physics` (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`), which is independently recomputed in `verifySubmission()`, the HTTP relay, and CI (new submissions via relay/CI also require a non-placeholder `hypothesis` >= 15 chars).
 
 ## 3. DOM-Only Agent Console (No JS Eval Needed)
 1. Click `button[data-tab="agent"]` (Agent API tab).

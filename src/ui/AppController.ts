@@ -32,6 +32,7 @@ import {
   type BuiltSubmissionBundle,
   type CommunityCatalogIndex,
   type CommunityIndexEntry,
+  isPlaceholderHypothesis,
 } from '../core/submission.ts';
 import type {
   BlockInspection,
@@ -145,6 +146,11 @@ export class AppController {
   private selectTestSteps = byId<HTMLSelectElement>('select-test-steps');
   private btnTestReversibility = byId<HTMLButtonElement>('btn-test-reversibility');
   private reversibilityResultEl = byId<HTMLElement>('reversibility-result');
+
+  private btnMeasurePhysics = byId<HTMLButtonElement>('btn-measure-physics');
+  private btnMeasureDiffusion = byId<HTMLButtonElement>('btn-measure-diffusion');
+  private btnMeasureLoschmidt = byId<HTMLButtonElement>('btn-measure-loschmidt');
+  private physicsResultEl = byId<HTMLElement>('physics-result');
 
   private badgeReversible = byId<HTMLElement>('badge-reversible');
   private badgeConserving = byId<HTMLElement>('badge-conserving');
@@ -478,6 +484,9 @@ export class AppController {
         if (this.loop.isRunning()) this.setRunning(false);
         return this.simWorker.runLoschmidtEcho(this.engine, { ...opts, x: px, y: py });
       },
+      trackComponents: (opts) => {
+        return this.simWorker.runTrackComponents(this.engine, opts);
+      },
       setView: (opts) => {
         if (opts.camera) this.setCameraMode(opts.camera);
         if (opts.resetView) this.scene.resetView();
@@ -673,11 +682,14 @@ export class AppController {
       this.scene.fieldRenderer.syncFromEngine(this.engine, false);
     });
 
-    // Reversibility check
+    // Reversibility check & Statistical Physics readout
     this.btnTestReversibility.addEventListener('click', () => {
       const steps = Number(this.selectTestSteps.value) || 1000;
       void this.runAndDisplayReversibilityCheck(steps, i18n.getLocale());
     });
+    this.btnMeasurePhysics.addEventListener('click', () => void this.handleUiPhysics('snapshot'));
+    this.btnMeasureDiffusion.addEventListener('click', () => void this.handleUiPhysics('diffusion'));
+    this.btnMeasureLoschmidt.addEventListener('click', () => void this.handleUiPhysics('loschmidt'));
 
     // Right panel tabs
     document
@@ -1222,6 +1234,76 @@ export class AppController {
     }
   }
 
+  private setPhysicsButtonsDisabled(disabled: boolean): void {
+    this.btnMeasurePhysics.disabled = disabled;
+    this.btnMeasureDiffusion.disabled = disabled;
+    this.btnMeasureLoschmidt.disabled = disabled;
+  }
+
+  private async handleUiPhysics(mode: 'snapshot' | 'diffusion' | 'loschmidt'): Promise<void> {
+    if (mode === 'loschmidt' && !this.engine.inverseRule) {
+      this.physicsResultEl.className = 'test-result fail';
+      this.physicsResultEl.textContent = i18n.t('phys.echoNotRev');
+      return;
+    }
+
+    if (this.loop.isRunning()) {
+      this.setRunning(false);
+    }
+
+    this.physicsResultEl.className = 'test-result neutral';
+    this.physicsResultEl.textContent = i18n.t('phys.running');
+    this.setPhysicsButtonsDisabled(true);
+
+    try {
+      if (mode === 'snapshot') {
+        const snap = await this.simWorker.runPhysics(this.engine, 4, 16);
+        this.physicsResultEl.className = 'test-result pass';
+        this.physicsResultEl.textContent = i18n.t('phys.snapResult', {
+          parseval: snap.structureFactor.parsevalMeanS.toFixed(5),
+          white: snap.structureFactor.expectedWhiteNoiseS.toFixed(5),
+          px: snap.momentum.canonicalMomentum.px,
+          py: snap.momentum.canonicalMomentum.py,
+          jx: snap.momentum.ruleDisplacementCurrent.jx,
+          jy: snap.momentum.ruleDisplacementCurrent.jy,
+          count: snap.components.componentCount,
+          maxSize: snap.components.maxSize,
+        });
+      } else if (mode === 'diffusion') {
+        const diff = await this.simWorker.runDiffusion(this.engine, {
+          steps: 120,
+          sampleEvery: 4,
+          trials: 4,
+        });
+        this.physicsResultEl.className = 'test-result pass';
+        this.physicsResultEl.textContent = i18n.t('phys.diffResult', {
+          D: diff.diffusionCoefficientD.toFixed(4),
+          r2: diff.rSquared.toFixed(4),
+          initA: diff.initialModeAmplitude.toFixed(4),
+          finalA: diff.finalModeAmplitude.toFixed(4),
+        });
+      } else {
+        const echo = await this.simWorker.runLoschmidtEcho(this.engine, {
+          steps: 100,
+          sampleEvery: 10,
+        });
+        this.physicsResultEl.className = 'test-result pass';
+        this.physicsResultEl.textContent = i18n.t('phys.echoResult', {
+          steps: echo.steps,
+          finalH: echo.finalHammingDistance,
+          frac: (echo.finalDamageFraction * 100).toFixed(2),
+          maxH: echo.maxHammingDistance,
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.physicsResultEl.className = 'test-result fail';
+      this.physicsResultEl.textContent = i18n.t('phys.err', { msg });
+    } finally {
+      this.setPhysicsButtonsDisabled(false);
+    }
+  }
+
   private downloadJson(isSnapshot: boolean): void {
     const payload = isSnapshot
       ? exportSnapshot(this.engine, this.params, {
@@ -1553,6 +1635,13 @@ export class AppController {
   }
 
   private async handleUiRelaySubmit(): Promise<void> {
+    if (isPlaceholderHypothesis(this.textareaSubmitHypothesis.value)) {
+      const msg = i18n.t('snap.submitHypothesisRequired');
+      this.submitStatusEl.textContent = msg;
+      this.submitStatusEl.classList.remove('hidden');
+      this.showToast(msg);
+      return;
+    }
     const revSteps = Math.min(2000, Math.max(1, Number(this.selectTestSteps.value) || 100));
     const input: Omit<BuildSubmissionInput, 'labVersion'> = {
       title: this.inputSubmitTitle.value,

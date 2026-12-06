@@ -6,7 +6,7 @@ import {
   verifySubmission,
 } from '../../src/core/submission.ts';
 
-export const RELAY_VERSION = '1.6.0';
+export const RELAY_VERSION = '2.0.0';
 export const MAX_BODY_BYTES = 512 * 1024;
 export const MAX_EDGE_CELL_STEPS = 25_000_000;
 
@@ -298,7 +298,7 @@ export async function handleRelayRequest(
     );
   }
 
-  const verification = verifySubmission(candidate);
+  const verification = verifySubmission(candidate, { requireHypothesis: true });
   if (!verification.valid || !verification.submission) {
     return jsonResponse(
       422,

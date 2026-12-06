@@ -252,6 +252,8 @@ export interface ModeDiffusionSample {
 }
 
 export interface ModeDiffusionResult {
+  scope: 'rule-ensemble-probe';
+  usesCurrentField: false;
   width: number;
   height: number;
   baseDensity: number;
@@ -289,4 +291,33 @@ export interface LoschmidtEchoResult {
   maxHammingDistance: number;
   meanDamageFraction: number;
   samples: LoschmidtEchoSample[];
+}
+
+export interface ComponentTrack {
+  mass: number;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  dx: number;
+  dy: number;
+  vx: number;
+  vy: number;
+  px: number;
+  py: number;
+}
+
+export interface ComponentTrackingResult {
+  deltaSteps: number;
+  connectivity: 4 | 8;
+  matchedCount: number;
+  unmatchedBefore: number;
+  unmatchedAfter: number;
+  tracks: ComponentTrack[];
+  totalTrackedMomentum: {
+    px: number;
+    py: number;
+  };
+  blockMomentumBefore: BlockMomentumResult;
+  blockMomentumAfter: BlockMomentumResult;
 }

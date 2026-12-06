@@ -2,6 +2,8 @@ import { MargolusEngine } from './engine.ts';
 import { createPRNG } from './prng.ts';
 import type {
   BlockMomentumResult,
+  ComponentTrack,
+  ComponentTrackingResult,
   ConnectedComponentSummary,
   ConnectedComponentsResult,
   LoschmidtEchoResult,
@@ -335,13 +337,18 @@ const DIRS_8: ReadonlyArray<readonly [number, number]> = [
   [-1, -1],
 ];
 
-/**
- * Counts toroidal connected components via iterative BFS and computes circular centroids.
- */
-export function measureConnectedComponents(
+interface CollectedComponents {
+  components: ConnectedComponentSummary[];
+  totalLiveCells: number;
+  maxSize: number;
+  isolatedSingletons: number;
+  sizeHistogram: Record<string, number>;
+}
+
+function collectConnectedComponents(
   engine: MargolusEngine,
-  connectivity: 4 | 8 = 4,
-): ConnectedComponentsResult {
+  connectivity: 4 | 8,
+): CollectedComponents {
   const { width, height, cells } = engine;
   const totalCells = width * height;
   const visited = new Uint8Array(totalCells);
@@ -352,7 +359,6 @@ export function measureConnectedComponents(
 
   const sizeHistogram: Record<string, number> = {};
   const components: ConnectedComponentSummary[] = [];
-  let componentCount = 0;
   let totalLiveCells = 0;
   let maxSize = 0;
   let isolatedSingletons = 0;
@@ -397,7 +403,6 @@ export function measureConnectedComponents(
     }
 
     const size = tail;
-    componentCount += 1;
     totalLiveCells += size;
     if (size > maxSize) maxSize = size;
     if (size === 1) isolatedSingletons += 1;
@@ -416,14 +421,155 @@ export function measureConnectedComponents(
   components.sort((a, b) => b.size - a.size);
 
   return {
-    connectivity,
-    componentCount,
+    components,
     totalLiveCells,
     maxSize,
-    meanSize: componentCount > 0 ? round6(totalLiveCells / componentCount) : 0,
     isolatedSingletons,
     sizeHistogram,
-    topComponents: components.slice(0, 16),
+  };
+}
+
+/**
+ * Counts toroidal connected components via iterative BFS and computes circular centroids.
+ */
+export function measureConnectedComponents(
+  engine: MargolusEngine,
+  connectivity: 4 | 8 = 4,
+): ConnectedComponentsResult {
+  const collected = collectConnectedComponents(engine, connectivity);
+  const componentCount = collected.components.length;
+  return {
+    connectivity,
+    componentCount,
+    totalLiveCells: collected.totalLiveCells,
+    maxSize: collected.maxSize,
+    meanSize: componentCount > 0 ? round6(collected.totalLiveCells / componentCount) : 0,
+    isolatedSingletons: collected.isolatedSingletons,
+    sizeHistogram: collected.sizeHistogram,
+    topComponents: collected.components.slice(0, 16),
+  };
+}
+
+export interface ComponentTrackingOptions {
+  deltaSteps?: number;
+  connectivity?: 4 | 8;
+  maxMatchDistance?: number;
+}
+
+function wrapSignedDelta(a: number, b: number, period: number): number {
+  let d = b - a;
+  if (d > period / 2) d -= period;
+  if (d < -period / 2) d += period;
+  return d;
+}
+
+/**
+ * Tracks equal-mass localized toroidal connected components across `deltaSteps`
+ * forward steps via shortest periodic centroid displacement (non-mutating).
+ */
+export function trackConnectedComponents(
+  engine: MargolusEngine,
+  opts?: ComponentTrackingOptions,
+): ComponentTrackingResult {
+  const deltaSteps = opts?.deltaSteps ?? 2;
+  if (!Number.isInteger(deltaSteps) || deltaSteps < 1 || deltaSteps > 64) {
+    throw new Error('Field "deltaSteps" must be an integer between 1 and 64.');
+  }
+  const connectivity: 4 | 8 = opts?.connectivity ?? 4;
+  if (connectivity !== 4 && connectivity !== 8) {
+    throw new Error('Field "connectivity" must be 4 or 8.');
+  }
+  const maxMatchDistance = opts?.maxMatchDistance ?? Math.max(4, deltaSteps * 2 + 2);
+  if (!Number.isFinite(maxMatchDistance) || maxMatchDistance < 1) {
+    throw new Error('Field "maxMatchDistance" must be a finite number >= 1.');
+  }
+
+  const blockMomentumBefore = measureBlockMomentum(engine);
+  const beforeList = collectConnectedComponents(engine, connectivity).components.filter(
+    (c): c is { size: number; cx: number; cy: number } => c.cx !== null && c.cy !== null,
+  );
+
+  const clone = new MargolusEngine({
+    width: engine.width,
+    height: engine.height,
+    rule: Array.from(engine.rule),
+    nextPhase: engine.nextPhase,
+    stepCount: engine.stepCount,
+  });
+  clone.loadState(engine.cells, engine.nextPhase, engine.stepCount);
+  for (let s = 0; s < deltaSteps; s += 1) {
+    clone.stepForward();
+  }
+
+  const blockMomentumAfter = measureBlockMomentum(clone);
+  const afterList = collectConnectedComponents(clone, connectivity).components.filter(
+    (c): c is { size: number; cx: number; cy: number } => c.cx !== null && c.cy !== null,
+  );
+
+  const candidates: Array<{ bi: number; ai: number; dist: number; dx: number; dy: number }> = [];
+  for (let bi = 0; bi < beforeList.length; bi += 1) {
+    const b = beforeList[bi];
+    for (let ai = 0; ai < afterList.length; ai += 1) {
+      const a = afterList[ai];
+      if (a.size !== b.size) continue;
+      const dx = wrapSignedDelta(b.cx, a.cx, engine.width);
+      const dy = wrapSignedDelta(b.cy, a.cy, engine.height);
+      const dist = Math.hypot(dx, dy);
+      if (dist <= maxMatchDistance) {
+        candidates.push({ bi, ai, dist, dx, dy });
+      }
+    }
+  }
+  candidates.sort((u, v) => u.dist - v.dist);
+
+  const usedBefore = new Uint8Array(beforeList.length);
+  const usedAfter = new Uint8Array(afterList.length);
+  const tracks: ComponentTrack[] = [];
+  let totalPx = 0;
+  let totalPy = 0;
+
+  for (const cand of candidates) {
+    if (usedBefore[cand.bi] || usedAfter[cand.ai]) continue;
+    usedBefore[cand.bi] = 1;
+    usedAfter[cand.ai] = 1;
+    const b = beforeList[cand.bi];
+    const a = afterList[cand.ai];
+    const vx = cand.dx / deltaSteps;
+    const vy = cand.dy / deltaSteps;
+    const px = b.size * vx;
+    const py = b.size * vy;
+    totalPx += px;
+    totalPy += py;
+    tracks.push({
+      mass: b.size,
+      startX: b.cx,
+      startY: b.cy,
+      endX: a.cx,
+      endY: a.cy,
+      dx: round6(cand.dx),
+      dy: round6(cand.dy),
+      vx: round6(vx),
+      vy: round6(vy),
+      px: round6(px),
+      py: round6(py),
+    });
+  }
+
+  tracks.sort((u, v) => v.mass - u.mass || Math.hypot(v.vx, v.vy) - Math.hypot(u.vx, u.vy));
+
+  return {
+    deltaSteps,
+    connectivity,
+    matchedCount: tracks.length,
+    unmatchedBefore: beforeList.length - tracks.length,
+    unmatchedAfter: afterList.length - tracks.length,
+    tracks,
+    totalTrackedMomentum: {
+      px: round6(totalPx),
+      py: round6(totalPy),
+    },
+    blockMomentumBefore,
+    blockMomentumAfter,
   };
 }
 
@@ -621,6 +767,8 @@ export function measureModeDiffusion(
   const diffusionCoefficientD = k > 0 ? fittedDecayRate / (k * k) : 0;
 
   return {
+    scope: 'rule-ensemble-probe',
+    usesCurrentField: false,
     width,
     height,
     baseDensity: round6(baseDensity),

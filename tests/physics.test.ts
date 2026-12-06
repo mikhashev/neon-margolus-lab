@@ -7,9 +7,10 @@ import {
   measureLoschmidtEcho,
   measureModeDiffusion,
   measurePhysicsSnapshot,
+  trackConnectedComponents,
 } from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
-import { BASE_RULE, ROTATION_CW_RULE } from '../src/core/rules.ts';
+import { BASE_RULE, CRITTERS_RULE, ROTATION_CW_RULE } from '../src/core/rules.ts';
 
 const IDENTITY_RULE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
@@ -117,6 +118,8 @@ describe('Phase 2 physical observables (S(k), momentum, components, diffusion, L
       modeIndex: 1,
       seed: 'diff-test',
     });
+    expect(baseDiff.scope).toBe('rule-ensemble-probe');
+    expect(baseDiff.usesCurrentField).toBe(false);
     expect(baseDiff.diffusionCoefficientD).toBeGreaterThan(0);
     expect(baseDiff.finalModeAmplitude).toBeLessThan(baseDiff.initialModeAmplitude);
     expect(baseDiff.rSquared).toBeGreaterThan(0.8);
@@ -148,5 +151,38 @@ describe('Phase 2 physical observables (S(k), momentum, components, diffusion, L
       rule: Array.from({ length: 16 }, () => 0),
     });
     expect(() => measureLoschmidtEcho(nonRev, { steps: 10 })).toThrow();
+  });
+
+  it('tracks localized equal-mass toroidal connected components for BBM particles and Critters gliders', () => {
+    const bbmSingle = new MargolusEngine({ width: 32, height: 32, rule: [...BASE_RULE] });
+    bbmSingle.setCell(4, 4, 1);
+    const bbmTrack = trackConnectedComponents(bbmSingle, { deltaSteps: 3, connectivity: 4 });
+    expect(bbmTrack.matchedCount).toBe(1);
+    expect(bbmTrack.tracks[0].mass).toBe(1);
+    expect(bbmTrack.tracks[0].vx).toBe(1);
+    expect(bbmTrack.tracks[0].vy).toBe(1);
+    expect(bbmTrack.totalTrackedMomentum.px).toBe(1);
+    expect(bbmTrack.totalTrackedMomentum.py).toBe(1);
+    expect(bbmSingle.stepCount).toBe(0);
+
+    // Opposite Critters c/2 4-cell orthogonal gliders (South +0.5/step and North -0.5/step under 8-connectivity)
+    const critEngine = new MargolusEngine({ width: 64, height: 64, rule: [...CRITTERS_RULE] });
+    critEngine.setCell(20, 16, 1);
+    critEngine.setCell(23, 16, 1);
+    critEngine.setCell(21, 18, 1);
+    critEngine.setCell(22, 18, 1);
+    critEngine.setCell(40, 46, 1);
+    critEngine.setCell(43, 46, 1);
+    critEngine.setCell(41, 47, 1);
+    critEngine.setCell(42, 47, 1);
+
+    const critTrack = trackConnectedComponents(critEngine, { deltaSteps: 4, connectivity: 8 });
+    // South glider comprises (1+1+2)=4 cells across 3 8-connected components moving at vy=+0.5; North glider is 1 mass-4 cluster at vy=-0.5
+    expect(critTrack.matchedCount).toBe(4);
+    const northTrack = critTrack.tracks.find((t) => t.mass === 4);
+    const southDimer = critTrack.tracks.find((t) => t.mass === 2);
+    expect(northTrack?.vy).toBeCloseTo(-0.5, 4);
+    expect(southDimer?.vy).toBeCloseTo(0.5, 4);
+    expect(critTrack.totalTrackedMomentum.py).toBeCloseTo(0, 4);
   });
 });

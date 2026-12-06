@@ -214,6 +214,27 @@
               Snapshots field + phase, runs N steps forward and N backward, compares every bit.
             </div>
           </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h2 data-i18n="phys.heading">Statistical Physics</h2>
+              <span class="mono muted">FFT · D · Echo</span>
+            </div>
+            <div class="rule-preset-grid">
+              <button id="btn-measure-physics" type="button" class="btn btn-secondary full-width" data-i18n="phys.snapBtn" data-agent-id="measure-physics">
+                S(k) &amp; Momentum
+              </button>
+              <button id="btn-measure-diffusion" type="button" class="btn btn-secondary full-width" data-i18n="phys.diffBtn" data-agent-id="measure-diffusion">
+                Diffusion D (Probe)
+              </button>
+              <button id="btn-measure-loschmidt" type="button" class="btn btn-amber full-width span-two" data-i18n="phys.echoBtn" data-agent-id="measure-loschmidt">
+                Loschmidt Echo (100 steps)
+              </button>
+            </div>
+            <div id="physics-result" class="test-result neutral" data-agent-id="physics-result" data-i18n="phys.idle">
+              Measures 2D FFT S(k), block momentum, components, rule diffusion D(ρ), and 1-bit Loschmidt echo in Web Worker.
+            </div>
+          </section>
         </aside>
 
         <section class="viewport-wrap">
@@ -410,7 +431,7 @@
             <section class="card">
               <div class="card-header">
                 <h2 data-i18n="agent.heading">Open Agent Control Protocol</h2>
-                <span class="mono accent-cyan">v1.8.0</span>
+                <span class="mono accent-cyan">v2.0.0</span>
               </div>
               <p class="hint-text" data-i18n="agent.desc">
                 Any external AI agent or script can inspect and control this lab via window.NEON_AGENT, window.postMessage, URL query parameters, or this JSON command console.

@@ -293,4 +293,47 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
       expect(res.submission?.claimed.stateHash).toBe(entry.stateHash);
     }
   });
+
+  it('embeds verified claimed.physics, rejects tampered physics, and enforces non-placeholder hypothesis when required', () => {
+    const engine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    applyPreset(engine, 'random', 'phys-sub-seed', 0.25);
+
+    const bundle = buildSubmissionFromEngine(
+      engine,
+      { seed: 'phys-sub-seed', density: 0.25, preset: 'random', edited: false },
+      {
+        title: 'Verified Physics Claim Check',
+        author: 'phys-tester',
+        authorType: 'agent',
+        hypothesis: 'Random 25% BBM state obeys Parseval identity S(k) mean = 1 - rho.',
+        labVersion: '2.0.0',
+      },
+    );
+    expect(bundle.submission.claimed.physics).toBeDefined();
+    expect(
+      verifySubmission(bundle.submission, { requireHypothesis: true, requirePhysics: true }).valid,
+    ).toBe(true);
+
+    const badParseval = JSON.parse(bundle.json) as typeof bundle.submission;
+    badParseval.claimed.physics!.parsevalMeanS = 0.1234;
+    const parsevalCheck = verifySubmission(badParseval);
+    expect(parsevalCheck.valid).toBe(false);
+    expect(parsevalCheck.errors.some((e) => e.includes('physics.parsevalMeanS'))).toBe(true);
+
+    const badClusters = JSON.parse(bundle.json) as typeof bundle.submission;
+    badClusters.claimed.physics!.componentCount4 = 99999;
+    const clusterCheck = verifySubmission(badClusters);
+    expect(clusterCheck.valid).toBe(false);
+    expect(clusterCheck.errors.some((e) => e.includes('physics.componentCount4'))).toBe(true);
+
+    // Default fallback hypothesis is flagged when requireHypothesis: true
+    const defaultHyp = buildSubmissionFromEngine(
+      engine,
+      { seed: 'phys-sub-seed', density: 0.25, preset: 'random', edited: false },
+      { title: 'Missing Real Hypothesis', author: 'phys-tester', labVersion: '2.0.0' },
+    );
+    const strictCheck = verifySubmission(defaultHyp.submission, { requireHypothesis: true });
+    expect(strictCheck.valid).toBe(false);
+    expect(strictCheck.errors.some((e) => e.includes('hypothesis'))).toBe(true);
+  });
 });

@@ -1,5 +1,6 @@
 import { MargolusEngine } from './engine.ts';
 import { analyzeRule, measureFieldObservables } from './observables.ts';
+import { measurePhysicsSnapshot } from './physics.ts';
 import { applyPreset } from './presets.ts';
 import { runReversibilitySelfTest } from './reversibilityTest.ts';
 import { validateRule } from './rules.ts';
@@ -61,6 +62,19 @@ export type SubmissionReproduction =
   | SparseReproduction
   | SnapshotReproduction;
 
+export interface SubmissionClaimedPhysics {
+  parsevalMeanS: number;
+  expectedWhiteNoiseS: number;
+  fundamentalKx1: number;
+  fundamentalKy1: number;
+  canonicalPx: number;
+  canonicalPy: number;
+  displacementJx: number;
+  displacementJy: number;
+  componentCount4: number;
+  maxComponentSize4: number;
+}
+
 export interface SubmissionClaimedMetrics {
   stepCount: number;
   nextPhase: Phase;
@@ -72,6 +86,20 @@ export interface SubmissionClaimedMetrics {
   blockEntropyBits: number;
   activePerimeterEdges: number;
   reversibilityPassed: boolean;
+  physics?: SubmissionClaimedPhysics;
+}
+
+export const MIN_HYPOTHESIS_LENGTH = 15;
+
+export function isPlaceholderHypothesis(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < MIN_HYPOTHESIS_LENGTH) return true;
+  return /^Reproducible \d+x\d+ Margolus trajectory observation at step -?\d+\.?$/i.test(trimmed);
+}
+
+export interface VerifySubmissionOptions {
+  requireHypothesis?: boolean;
+  requirePhysics?: boolean;
 }
 
 export interface ExperimentSubmissionV1 {
@@ -139,6 +167,23 @@ export interface CommunityIndexEntry {
   reversibilityPassed: boolean;
   stateHash: string;
   reproductionMode: SubmissionReproduction['mode'];
+  physics?: SubmissionClaimedPhysics;
+}
+
+function extractClaimedPhysics(engine: MargolusEngine): SubmissionClaimedPhysics {
+  const snap = measurePhysicsSnapshot(engine, { connectivity: 4, radialBins: 8 });
+  return {
+    parsevalMeanS: snap.structureFactor.parsevalMeanS,
+    expectedWhiteNoiseS: snap.structureFactor.expectedWhiteNoiseS,
+    fundamentalKx1: snap.structureFactor.fundamentalModes.kx1,
+    fundamentalKy1: snap.structureFactor.fundamentalModes.ky1,
+    canonicalPx: snap.momentum.canonicalMomentum.px,
+    canonicalPy: snap.momentum.canonicalMomentum.py,
+    displacementJx: snap.momentum.ruleDisplacementCurrent.jx,
+    displacementJy: snap.momentum.ruleDisplacementCurrent.jy,
+    componentCount4: snap.components.componentCount,
+    maxComponentSize4: snap.components.maxSize,
+  };
 }
 
 export interface CommunityCatalogIndex {
@@ -269,6 +314,11 @@ export function formatSubmissionIssueMarkdown(
     `- **Lattice / Step:** \`${width}x${height}\`, step \`${c.stepCount}\`, live cells \`${c.liveCells}\``,
     `- **Rule order:** \`${c.ruleOrder ?? 'N/A'}\` | Reversible: \`${c.isReversible}\` | Particle-conserving: \`${c.isParticleConserving}\``,
     `- **Observables:** \`H_2x2 = ${c.blockEntropyBits.toFixed(6)} bits\`, perimeter \`${c.activePerimeterEdges}\`, reversibility(${submission.reversibilityCheckSteps}): \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\``,
+    ...(c.physics
+      ? [
+          `- **Physics:** \`Parseval S = ${c.physics.parsevalMeanS.toFixed(6)}\`, \`p = (${c.physics.canonicalPx}, ${c.physics.canonicalPy})\`, \`j = (${c.physics.displacementJx}, ${c.physics.displacementJy})\`, \`components4 = ${c.physics.componentCount4}\` (max \`${c.physics.maxComponentSize4}\`)`,
+        ]
+      : []),
     `- **State Hash:** \`${c.stateHash}\``,
     ...(reproductionUrl ? [`- **Reproduce Live:** ${reproductionUrl}`] : []),
     '',
@@ -343,6 +393,7 @@ export function buildSubmissionFromEngine(
     blockEntropyBits: obs.blockEntropyBits,
     activePerimeterEdges: obs.activePerimeterEdges,
     reversibilityPassed: rev.passed,
+    physics: extractClaimedPhysics(probe),
   };
 
   const allowNonReversible = !analysis.isReversible;
@@ -497,7 +548,10 @@ export function buildSubmissionFromEngine(
 /**
  * Independently replays and verifies a candidate submission against the Margolus core engine.
  */
-export function verifySubmission(raw: unknown): SubmissionVerificationResult {
+export function verifySubmission(
+  raw: unknown,
+  options?: VerifySubmissionOptions,
+): SubmissionVerificationResult {
   const errors: string[] = [];
   if (!isPlainObject(raw)) {
     return { valid: false, errors: ['Submission must be a JSON object.'] };
@@ -531,6 +585,10 @@ export function verifySubmission(raw: unknown): SubmissionVerificationResult {
     raw.hypothesis.trim().length > 2000
   ) {
     errors.push('Field "hypothesis" must be a string of 1..2000 characters.');
+  } else if (options?.requireHypothesis && isPlaceholderHypothesis(raw.hypothesis)) {
+    errors.push(
+      `Field "hypothesis" must state a falsifiable hypothesis (>= ${MIN_HYPOTHESIS_LENGTH} characters, non-placeholder).`,
+    );
   }
   if (typeof raw.submittedAt !== 'string' || Number.isNaN(Date.parse(raw.submittedAt))) {
     errors.push('Field "submittedAt" must be a valid ISO timestamp.');
@@ -806,6 +864,49 @@ export function verifySubmission(raw: unknown): SubmissionVerificationResult {
     );
   }
 
+  if (claimedRaw.physics !== undefined || options?.requirePhysics) {
+    if (!isPlainObject(claimedRaw.physics)) {
+      errors.push('Field "claimed.physics" must be a JSON object.');
+    } else {
+      const recomputedPhysics = extractClaimedPhysics(engine);
+      recomputed.physics = recomputedPhysics;
+      const pClaimed = claimedRaw.physics as Record<string, unknown>;
+
+      for (const intKey of [
+        'canonicalPx',
+        'canonicalPy',
+        'componentCount4',
+        'maxComponentSize4',
+      ] as const) {
+        if (pClaimed[intKey] !== recomputedPhysics[intKey]) {
+          errors.push(
+            `physics.${intKey} mismatch: claimed ${String(pClaimed[intKey])}, recomputed ${recomputedPhysics[intKey]}.`,
+          );
+        }
+      }
+
+      for (const floatKey of [
+        'parsevalMeanS',
+        'expectedWhiteNoiseS',
+        'fundamentalKx1',
+        'fundamentalKy1',
+        'displacementJx',
+        'displacementJy',
+      ] as const) {
+        const val = pClaimed[floatKey];
+        if (
+          typeof val !== 'number' ||
+          !Number.isFinite(val) ||
+          Math.abs(val - recomputedPhysics[floatKey]) > 1e-4
+        ) {
+          errors.push(
+            `physics.${floatKey} mismatch: claimed ${String(val)}, recomputed ${recomputedPhysics[floatKey]}.`,
+          );
+        }
+      }
+    }
+  }
+
   return {
     valid: errors.length === 0,
     errors,
@@ -915,5 +1016,6 @@ export function toCommunityIndexEntry(
     reversibilityPassed: submission.claimed.reversibilityPassed,
     stateHash: submission.claimed.stateHash,
     reproductionMode: repro.mode,
+    ...(submission.claimed.physics ? { physics: submission.claimed.physics } : {}),
   };
 }

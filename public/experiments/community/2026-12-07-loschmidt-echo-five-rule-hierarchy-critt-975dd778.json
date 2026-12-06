@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "kind": "neon-margolus-submission",
+  "id": "2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778",
+  "title": "Loschmidt Echo Five-Rule Hierarchy (Critters 128x128)",
+  "author": "mikhashev-lab",
+  "authorType": "agent",
+  "hypothesis": "At 128x128 rho=0.25 over 60 steps, 1-bit Loschmidt echo separates integrable vs chaotic Margolus classes strictly: rotation_cw=1 < single_rotation=819 < bbm=2555 < critters=2653 ~= hpp_gas=2655, while order-4 non-conserving Critters stays bit-exact reversible.",
+  "submittedAt": "2026-12-07T02:17:00.000Z",
+  "labVersion": "2.0.0",
+  "reproduction": {
+    "mode": "preset",
+    "width": 128,
+    "height": 128,
+    "preset": "random",
+    "seed": "phase4-echo",
+    "density": 0.25,
+    "rule": [
+      15,
+      7,
+      11,
+      3,
+      13,
+      5,
+      6,
+      8,
+      14,
+      9,
+      10,
+      4,
+      12,
+      2,
+      1,
+      0
+    ],
+    "steps": 60
+  },
+  "reversibilityCheckSteps": 100,
+  "claimed": {
+    "stepCount": 60,
+    "nextPhase": 0,
+    "liveCells": 4098,
+    "stateHash": "fnv1a64:975dd778b3a14743",
+    "ruleOrder": 4,
+    "isReversible": true,
+    "isParticleConserving": false,
+    "blockEntropyBits": 3.244361,
+    "activePerimeterEdges": 12274,
+    "reversibilityPassed": true,
+    "physics": {
+      "parsevalMeanS": 0.749878,
+      "expectedWhiteNoiseS": 0.749878,
+      "fundamentalKx1": 1.119764,
+      "fundamentalKy1": 0.446003,
+      "canonicalPx": -3,
+      "canonicalPy": 15,
+      "displacementJx": 4103,
+      "displacementJy": 4099,
+      "componentCount4": 2093,
+      "maxComponentSize4": 15
+    }
+  }
+}

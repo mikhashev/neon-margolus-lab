@@ -246,10 +246,17 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
     expect(echo.initialPerturbationBits).toBe(1);
     expect(engine.stepCount).toBe(10);
 
+    const singleParticle = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    singleParticle.setCell(10, 10, 1);
+    const tracked = await client.runTrackComponents(singleParticle, { deltaSteps: 3, connectivity: 4 });
+    expect(tracked.matchedCount).toBe(1);
+    expect(tracked.tracks[0].vx).toBe(1);
+    expect(tracked.tracks[0].vy).toBe(1);
+
     client.dispose();
   });
 
-  it('parses Phase 3 canonical rule names in CLI and verifies bbm-mirror-cavity period-52 recurrence', async () => {
+  it('parses Phase 3 canonical rule names in CLI and verifies bbm-mirror-cavity period-52 recurrence + --track-steps', async () => {
     expect(parseCliArgs(['--rule', 'critters']).rule).toEqual([...CRITTERS_RULE]);
     expect(parseCliArgs(['--rule', 'hpp_gas']).rule).toEqual([...HPP_GAS_RULE]);
     expect(parseCliArgs(['--rule', 'single_rotation']).rule).toEqual([...SINGLE_ROTATION_RULE]);
@@ -262,5 +269,12 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
     );
     expect(periodReport.state.stateHash).toBe(initReport.state.stateHash);
     expect(periodReport.state.liveCells).toBe(50);
+
+    const trackReport = await runHeadlessExperiment(
+      parseCliArgs(['--size', '64', '--preset', 'single', '--track-steps', '4', '--quiet']),
+    );
+    expect(trackReport.componentTracking?.matchedCount).toBe(1);
+    expect(trackReport.componentTracking?.tracks[0].vx).toBe(1);
+    expect(trackReport.componentTracking?.tracks[0].vy).toBe(1);
   });
 });

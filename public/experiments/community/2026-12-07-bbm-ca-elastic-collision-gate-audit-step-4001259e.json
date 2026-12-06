@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "kind": "neon-margolus-submission",
+  "id": "2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e",
+  "title": "BBM-CA Elastic Collision Gate Audit (Step 26)",
+  "author": "mikhashev-lab",
+  "authorType": "agent",
+  "hypothesis": "Under Margolus 1984 BBM-CA (DOI 10.1016/0167-2789(84)90252-5) and Fredkin-Toffoli (1982, DOI 10.1007/bf01857727), colliding 2-cell tandem balls emerge intact at step 26 displaced laterally by Delta x = -2 vs free trajectories while preserving 4 live cells, exact Parseval S(k)=1-rho, and zero net canonical vertical momentum.",
+  "submittedAt": "2026-12-07T02:15:00.000Z",
+  "labVersion": "2.0.0",
+  "reproduction": {
+    "mode": "sparse",
+    "width": 64,
+    "height": 64,
+    "nextPhase": 0,
+    "stepCount": 26,
+    "rule": [
+      0,
+      8,
+      4,
+      3,
+      2,
+      5,
+      9,
+      7,
+      1,
+      6,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "liveCoords": [
+      [
+        46,
+        15
+      ],
+      [
+        44,
+        17
+      ],
+      [
+        44,
+        46
+      ],
+      [
+        46,
+        48
+      ]
+    ],
+    "params": {
+      "seed": "bbm-gate-ab",
+      "density": 0,
+      "preset": "empty",
+      "edited": true
+    }
+  },
+  "reversibilityCheckSteps": 100,
+  "claimed": {
+    "stepCount": 26,
+    "nextPhase": 0,
+    "liveCells": 4,
+    "stateHash": "fnv1a64:4001259e728418eb",
+    "ruleOrder": 2,
+    "isReversible": true,
+    "isParticleConserving": true,
+    "blockEntropyBits": 0.040781,
+    "activePerimeterEdges": 16,
+    "reversibilityPassed": true,
+    "physics": {
+      "parsevalMeanS": 0.999023,
+      "expectedWhiteNoiseS": 0.999023,
+      "fundamentalKx1": 3.961571,
+      "fundamentalKy1": 0.009538,
+      "canonicalPx": 4,
+      "canonicalPy": 0,
+      "displacementJx": 4,
+      "displacementJy": 0,
+      "componentCount4": 4,
+      "maxComponentSize4": 1
+    }
+  }
+}

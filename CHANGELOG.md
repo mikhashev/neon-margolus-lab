@@ -2,6 +2,17 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [2.0.0] — 2026-12-07
+### Phase 4: Verifiable Statistical-Mechanics Workbench & Benchmark Studies
+- Closed the physics verification loop in `src/core/submission.ts`, `scripts/verify-submissions.ts`, and `worker/src/index.ts` (`RELAY_VERSION = 2.0.0`):
+  - Submissions now embed `claimed.physics` (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1`, `fundamentalKy1`, `canonicalPx`, `canonicalPy`, `displacementJx`, `displacementJy`, `componentCount4`, `maxComponentSize4`), independently recomputed and checked by `verifySubmission()`.
+  - Enforced non-placeholder preregistered `hypothesis` (`>= 15` chars) across the Cloudflare HTTP relay, GitHub Issue CI verification, `submitExperiment`, and the web UI relay button.
+- Extended `src/core/physics.ts`, `simWorker.ts`, `SimWorkerClient.ts`, `AgentProtocol.ts` (`v2.0.0`, `34` ops), and CLI `scripts/run-experiment.ts`:
+  - Added `trackConnectedComponents` (`trackComponents` op / `--track-steps` CLI flag) matching equal-mass localized toroidal clusters across `deltaSteps` to measure `(dx, dy, vx, vy, px, py)` and total tracked momentum.
+  - Explicitly labeled `measureModeDiffusion` with `scope: "rule-ensemble-probe"` and `usesCurrentField: false`.
+- Added live **Statistical Physics** card (`S(k) & Momentum`, `Diffusion D (Probe)`, `Loschmidt Echo`) in the left sidebar (`EN` / `RU` / `ZH` 100% localized).
+- Published 3 preregistered OpenAlex-cited Phase 4 benchmark studies into `public/experiments/community/` (`6` total verified studies) and added dedicated Physics & Headless CLI docs in `README.md`, `AGENTS.md`, and `CONTRIBUTING.md`.
+
 ## [1.8.0] — 2026-12-07
 ### Phase 3: Canonical Margolus Rule Families & BBM-CA Circuits
 - Clarified `BASE_RULE` (`BBM_RULE`, `1↔8, 2↔4, 6↔9`) as the exact 16-entry lookup table of Norman Margolus's 1984 Billiard-Ball Model Cellular Automaton (`src/core/rules.ts`, About UI, `agent-protocol.json`, `llms.txt`).

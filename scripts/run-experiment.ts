@@ -12,6 +12,7 @@ import {
   measureLoschmidtEcho,
   measureModeDiffusion,
   measurePhysicsSnapshot,
+  trackConnectedComponents,
 } from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
@@ -24,6 +25,7 @@ import {
   verifySubmission,
 } from '../src/core/submission.ts';
 import type {
+  ComponentTrackingResult,
   FieldObservables,
   FieldSize,
   LoschmidtEchoResult,
@@ -56,6 +58,7 @@ export interface HeadlessRunOptions {
   revSteps: number | null;
   physics: boolean;
   connectivity: 4 | 8;
+  trackSteps: number | null;
   loschmidtSteps: number | null;
   loschmidtX: number | undefined;
   loschmidtY: number | undefined;
@@ -102,6 +105,7 @@ export interface HeadlessRunReport {
   reversibility?: ReversibilityTestResult;
   trajectory?: TrajectoryResult;
   physics?: PhysicsSnapshotResult;
+  componentTracking?: ComponentTrackingResult;
   loschmidtEcho?: LoschmidtEchoResult;
   diffusion?: ModeDiffusionResult;
   submission?: {
@@ -138,6 +142,7 @@ export function formatCliHelp(): string {
     '  --rev-steps <int >= 1>         Run N-step forward+backward reversibility check',
     '  --physics                      Compute S(k) structure factor, momentum, components',
     '  --connectivity <4|8>           Component connectivity (default: 4)',
+    '  --track-steps <1..64>          Track equal-mass toroidal components across delta steps',
     '  --loschmidt-steps <1..2000>    Run 1-bit Loschmidt echo damage-spreading test',
     '  --loschmidt-x <int>            Perturbation X coordinate (default: width/2)',
     '  --loschmidt-y <int>            Perturbation Y coordinate (default: height/2)',
@@ -205,6 +210,7 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     revSteps: null,
     physics: false,
     connectivity: 4,
+    trackSteps: null,
     loschmidtSteps: null,
     loschmidtX: undefined,
     loschmidtY: undefined,
@@ -332,6 +338,14 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
         }
         opts.connectivity = c;
         opts.physics = true;
+        break;
+      }
+      case '--track-steps': {
+        const n = Number(val);
+        if (!Number.isInteger(n) || n < 1 || n > 64) {
+          throw new Error(`Invalid --track-steps "${val}" (expected integer 1..64).`);
+        }
+        opts.trackSteps = n;
         break;
       }
       case '--loschmidt-steps': {
@@ -537,6 +551,14 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
     physics = measurePhysicsSnapshot(engine, { connectivity: opts.connectivity });
   }
 
+  let componentTracking: ComponentTrackingResult | undefined;
+  if (opts.trackSteps !== null) {
+    componentTracking = trackConnectedComponents(engine, {
+      deltaSteps: opts.trackSteps,
+      connectivity: opts.connectivity,
+    });
+  }
+
   let loschmidtEcho: LoschmidtEchoResult | undefined;
   if (opts.loschmidtSteps !== null) {
     loschmidtEcho = measureLoschmidtEcho(engine, {
@@ -639,6 +661,7 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
     ...(reversibility ? { reversibility } : {}),
     ...(trajectory ? { trajectory } : {}),
     ...(physics ? { physics } : {}),
+    ...(componentTracking ? { componentTracking } : {}),
     ...(loschmidtEcho ? { loschmidtEcho } : {}),
     ...(diffusion ? { diffusion } : {}),
     ...(submissionMeta ? { submission: submissionMeta } : {}),

@@ -1,14 +1,17 @@
 import type { MargolusEngine } from '../core/engine.ts';
 import { measureTrajectory } from '../core/observables.ts';
 import {
+  type ComponentTrackingOptions,
   type LoschmidtEchoOptions,
   type ModeDiffusionOptions,
   measureLoschmidtEcho,
   measureModeDiffusion,
   measurePhysicsSnapshot,
+  trackConnectedComponents,
 } from '../core/physics.ts';
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import type {
+  ComponentTrackingResult,
   Locale,
   LoschmidtEchoResult,
   ModeDiffusionResult,
@@ -301,6 +304,39 @@ export class SimWorkerClient {
       throw new Error('Unexpected worker response for measureLoschmidtEcho.');
     } catch {
       return measureLoschmidtEcho(engine, options);
+    }
+  }
+
+  public async runTrackComponents(
+    engine: MargolusEngine,
+    options?: ComponentTrackingOptions,
+  ): Promise<ComponentTrackingResult> {
+    const worker = this.ensureWorker();
+    if (!worker) {
+      return trackConnectedComponents(engine, options);
+    }
+
+    const cellsCopy = engine.cloneCells();
+    const req: SimWorkerRequest = {
+      id: this.nextRequestId(),
+      kind: 'trackComponents',
+      width: engine.width,
+      height: engine.height,
+      rule: Array.from(engine.rule),
+      cells: cellsCopy,
+      nextPhase: engine.nextPhase,
+      stepCount: engine.stepCount,
+      options,
+    };
+
+    try {
+      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
+      if (resp.ok && resp.kind === 'trackComponents') {
+        return resp.result;
+      }
+      throw new Error('Unexpected worker response for trackComponents.');
+    } catch {
+      return trackConnectedComponents(engine, options);
     }
   }
 

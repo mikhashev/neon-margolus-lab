@@ -22,6 +22,7 @@ import {
   measureLoschmidtEcho,
   measureModeDiffusion,
   measurePhysicsSnapshot,
+  trackConnectedComponents,
 } from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
@@ -205,6 +206,7 @@ function createMockHost(relayUrl?: string): AgentLabHost {
       }
       return measureLoschmidtEcho(engine, opts);
     },
+    trackComponents: (opts) => trackConnectedComponents(engine, opts),
     setView: (opts) => {
       if (opts.camera) camera = opts.camera;
       if (opts.showBlockGrid !== undefined) showBlockGrid = opts.showBlockGrid;
@@ -298,11 +300,11 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBe(33);
+    expect(manifest.operations.length).toBe(34);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('1.8.0');
+    expect(llms).toContain('2.0.0');
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
@@ -484,9 +486,18 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(badRelayUrl.ok).toBe(false);
     expect(badRelayUrl.code).toBe('E_INVALID_URL');
 
+    const missingHypRelay = await bridge.execute({
+      op: 'submitExperiment',
+      title: 'Relay Missing Hypothesis',
+      relayUrl: 'https://relay.example.com/',
+    });
+    expect(missingHypRelay.ok).toBe(false);
+    expect(missingHypRelay.code).toBe('E_INVALID_HYPOTHESIS');
+
     const unconfiguredRelay = await bridge.execute({
       op: 'submitExperiment',
       title: 'Relay Test Run',
+      hypothesis: 'Verifies relay error when endpoint URL is unconfigured.',
     });
     expect(unconfiguredRelay.ok).toBe(false);
     expect(unconfiguredRelay.code).toBe('E_RELAY_NOT_CONFIGURED');
@@ -494,11 +505,20 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     const okRelay = await bridge.execute({
       op: 'submitExperiment',
       title: 'Relay Test Run',
+      hypothesis: 'Verifies valid hypothesis submission includes claimed.physics.',
       relayUrl: 'https://relay.example.com/',
     });
     expect(okRelay.ok).toBe(true);
     expect((okRelay.data as { issueNumber: number; relay: string }).issueNumber).toBe(99);
     expect((okRelay.data as { relay: string }).relay).toBe('https://relay.example.com');
+    expect(
+      (okRelay.data as { submission: { claimed: { physics?: { componentCount4: number } } } })
+        .submission.claimed.physics?.componentCount4,
+    ).toBeGreaterThanOrEqual(1);
+
+    const trackRes = await bridge.execute({ op: 'trackComponents', deltaSteps: 2, connectivity: 4 });
+    expect(trackRes.ok).toBe(true);
+    expect((trackRes.data as { deltaSteps: number }).deltaSteps).toBe(2);
 
     // Phase 2 physics protocol operations & validation errors
     const physRes = await bridge.execute({ op: 'measurePhysics', connectivity: 8, radialBins: 8 });
