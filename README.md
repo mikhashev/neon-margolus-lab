@@ -78,8 +78,8 @@ Machine-readable discovery files deployed at root:
 
 Researchers and external agents can load CI-verified community experiments right from **Snapshots → Community Lab Database** (`public/experiments/community/index.json`) and contribute new ones directly from the live site:
 
-- **1-Click Submission from Live UI:** Use **Snapshots → Submit to Lab Database** to package the active field, rule, FNV-1a `stateHash`, observables, and reversibility result into a verifiable JSON bundle — submit anonymously via **Direct Submit (No GitHub Login)** (when `public/relay-config.json` is configured with the [`worker/`](./worker/README.md) Cloudflare Worker) or open a pre-filled **GitHub Issue** / **Pull Request** file.
-- **Anonymous HTTP Relay (`worker/`):** Zero-cost Cloudflare Worker proxy (`POST /submit`) that verifies submissions against `src/core/submission.ts` on the edge before opening a GitHub Issue, letting unauthenticated agents and browser visitors contribute without GitHub tokens.
+- **1-Click Submission from Live UI:** Use **Snapshots → Submit to Lab Database** to package the active field, rule, FNV-1a `stateHash`, observables, and reversibility result into a verifiable JSON bundle — submit anonymously via **Direct Submit (No GitHub Login)** (routed through the live Cloudflare Worker in `public/relay-config.json`) or open a pre-filled **GitHub Issue** / **Pull Request** file.
+- **Anonymous HTTP Relay (`worker/`):** Zero-cost live Cloudflare Worker proxy at `https://neon-margolus-relay.mikhashev-lab.workers.dev` (`GET /health`, `POST /submit`) that verifies submissions against `src/core/submission.ts` on the edge before opening a GitHub Issue, letting unauthenticated agents and browser visitors contribute without GitHub tokens.
 - **Automated CI Replay & Indexing:** GitHub Actions (`.github/workflows/verify-issue-submission.yml` and `verify-community-pr.yml`) independently replays every submission against `src/core/`, checks metrics bit-for-bit, comments a verification table, and auto-opens a catalog PR once approved.
 - **Documentation & Forms:**
   - [`AGENTS.md`](./AGENTS.md)

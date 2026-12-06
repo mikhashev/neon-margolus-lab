@@ -1,4 +1,4 @@
 {
-  "relayUrl": null,
-  "notes": "Set relayUrl to the deployed Cloudflare Worker URL (see worker/README.md) to enable anonymous 1-click and HTTP POST submissions without GitHub login."
+  "relayUrl": "https://neon-margolus-relay.mikhashev-lab.workers.dev",
+  "notes": "Live Cloudflare Worker anonymous submission relay. POST <relayUrl>/submit with a neon-margolus-submission JSON bundle (no GitHub auth required)."
 }

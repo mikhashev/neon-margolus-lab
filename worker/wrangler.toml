@@ -1,6 +1,13 @@
 name = "neon-margolus-relay"
 main = "src/index.ts"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-06"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
 
 [vars]
 REPO_OWNER = "mikhashev"
