@@ -1,0 +1,69 @@
+{
+  "protocol": "neon-margolus-agent-v1",
+  "version": "1.0.0",
+  "name": "Neon — Reversible Margolus Cellular Automaton Lab",
+  "repository": "https://github.com/mikhashev/neon-margolus-lab",
+  "liveUrl": "https://mikhashev.github.io/neon-margolus-lab/",
+  "transports": {
+    "jsApi": {
+      "global": "window.NEON_AGENT",
+      "methods": ["help()", "describe()", "getState()", "execute(command)", "batch(commands)"]
+    },
+    "postMessage": {
+      "request": { "type": "NEON_AGENT_CMD", "id": "optional-id", "command": "{ op: ... }", "commands": "[...]" },
+      "response": { "type": "NEON_AGENT_RES", "id": "echoed-id", "ok": true, "state": "{...}" }
+    },
+    "domConsole": {
+      "tabButton": "button[data-tab='agent']",
+      "input": "#agent-cmd-input",
+      "executeButton": "#btn-agent-exec",
+      "output": "#agent-cmd-output"
+    },
+    "urlParams": {
+      "lang": "en | ru | zh",
+      "size": "64 | 128 | 256 | 512",
+      "preset": "single | colliding | cluster | random | empty",
+      "seed": "string",
+      "density": "0..1",
+      "rule": "base | rotation | 16 comma-separated ints",
+      "experiment": "experiments/collision-base.json | experiments/rotation-non-self-inverse.json | experiments/cluster-base-128.json | experiments/experimental-nonconserving.json",
+      "steps": "-5000..5000",
+      "camera": "flat | 3d",
+      "grid": "0 | 1",
+      "trails": "0 | 1",
+      "autoplay": "0 | 1",
+      "speed": "1..240"
+    }
+  },
+  "operations": [
+    { "op": "help" },
+    { "op": "getState" },
+    { "op": "getCells", "args": { "format": "array | binary | liveCoords" } },
+    { "op": "exportSnapshot" },
+    { "op": "exportConfig" },
+    { "op": "importJson", "args": { "json": "string | object" } },
+    { "op": "loadExperiment", "args": { "path": "experiments/collision-base.json" } },
+    { "op": "play" },
+    { "op": "pause" },
+    { "op": "step", "args": { "count": 1, "direction": "1 | -1" } },
+    { "op": "setDirection", "args": { "direction": "1 | -1" } },
+    { "op": "setSpeed", "args": { "stepsPerSec": 24 } },
+    { "op": "reset" },
+    { "op": "setField", "args": { "size": 64, "preset": "colliding", "seed": "s1", "density": 0.35 } },
+    { "op": "setCells", "args": { "cells": [{ "x": 10, "y": 10, "value": 1 }] } },
+    { "op": "clear" },
+    { "op": "setRule", "args": { "rule": [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15] } },
+    { "op": "swapRuleOutput", "args": { "input": 1, "output": 2 } },
+    { "op": "generateRule", "args": { "mode": "conservative | experimental", "seed": "rule-7" } },
+    { "op": "inspectBlock", "args": { "x": 32, "y": 32, "phase": 0 } },
+    { "op": "testReversibility", "args": { "steps": 1000 } },
+    { "op": "setView", "args": { "camera": "flat | 3d", "resetView": true, "showBlockGrid": true, "trailsEnabled": true } },
+    { "op": "setLanguage", "args": { "locale": "en | ru | zh" } }
+  ],
+  "bundledExperiments": [
+    "experiments/collision-base.json",
+    "experiments/rotation-non-self-inverse.json",
+    "experiments/cluster-base-128.json",
+    "experiments/experimental-nonconserving.json"
+  ]
+}

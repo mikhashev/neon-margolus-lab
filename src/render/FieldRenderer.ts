@@ -1,0 +1,332 @@
+import * as THREE from 'three';
+import type { MargolusEngine } from '../core/engine.ts';
+import type { BlockInspection, Phase } from '../core/types.ts';
+
+const VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+
+  varying vec2 vUv;
+
+  uniform sampler2D uStateTex;
+  uniform vec2 uSize;
+  uniform float uPhase;
+  uniform float uShowBlockGrid;
+  uniform float uTrailsEnabled;
+  uniform float uHasSelection;
+  uniform vec2 uSelOrigin;
+  uniform vec2 uHoverCell;
+  uniform float uHasHover;
+
+  void main() {
+    vec2 cellCoord = vec2(
+      clamp(floor(vUv.x * uSize.x), 0.0, uSize.x - 1.0),
+      clamp(floor((1.0 - vUv.y) * uSize.y), 0.0, uSize.y - 1.0)
+    );
+
+    vec2 sampleUv = (cellCoord + 0.5) / uSize;
+    vec4 tex = texture2D(uStateTex, sampleUv);
+    float alive = step(0.5, tex.r);
+    float trail = tex.g * uTrailsEnabled;
+
+    vec2 cellLocal = vec2(
+      fract(vUv.x * uSize.x),
+      fract((1.0 - vUv.y) * uSize.y)
+    );
+
+    // Плотность пикселей экрана на одну клетку для адаптивного антиалиасинга сетки
+    vec2 pxPerCell = 1.0 / max(fwidth(vUv * uSize), vec2(0.0001));
+    float detailFade = smoothstep(2.0, 7.0, min(pxPerCell.x, pxPerCell.y));
+
+    // Базовый тёмный цвет ячейки лаборатории
+    vec3 deadBg = vec3(0.032, 0.052, 0.092);
+    vec3 trailColor = mix(vec3(0.32, 0.14, 0.02), vec3(0.96, 0.62, 0.07), clamp(trail * 1.15, 0.0, 1.0));
+    vec3 baseColor = mix(deadBg, trailColor, clamp(trail * 0.72, 0.0, 0.72));
+
+    // Внутренний зазор между клетками при достаточном приближении
+    float edgeDist = min(min(cellLocal.x, 1.0 - cellLocal.x), min(cellLocal.y, 1.0 - cellLocal.y));
+    float innerMask = mix(1.0, smoothstep(0.04, 0.14, edgeDist), detailFade);
+
+    // Живая бинарная клетка (1): яркий голубой неон с подсветкой ядра
+    vec2 centerDelta = abs(cellLocal - 0.5);
+    float coreGlow = 1.0 - smoothstep(0.0, 0.62, length(centerDelta));
+    vec3 liveOuter = vec3(0.08, 0.74, 0.91);
+    vec3 liveInner = vec3(0.78, 0.96, 1.0);
+    vec3 liveColor = mix(liveOuter, liveInner, coreGlow * 0.55 * detailFade);
+    liveColor = mix(deadBg * 1.35, liveColor, mix(1.0, innerMask, 0.55));
+
+    vec3 color = mix(baseColor, liveColor, alive);
+
+    // Тонкая микросетка клеток на близком увеличении
+    float microGrid = (1.0 - smoothstep(0.0, 0.06, edgeDist)) * detailFade * 0.25;
+    color = mix(color, vec3(0.11, 0.18, 0.28), microGrid * (1.0 - alive));
+
+    // Слой сетки блоков Марголуса 2×2 с учётом текущей фазы разбиения (0 или 1)
+    if (uShowBlockGrid > 0.5) {
+      vec2 shifted = mod(cellCoord - vec2(uPhase) + uSize, 2.0);
+      float onLeft = (1.0 - step(0.5, shifted.x)) * (1.0 - smoothstep(0.0, 0.11, cellLocal.x));
+      float onTop = (1.0 - step(0.5, shifted.y)) * (1.0 - smoothstep(0.0, 0.11, cellLocal.y));
+      float gridAlpha = max(onLeft, onTop) * mix(0.28, 0.72, detailFade);
+
+      vec3 gridColor = uPhase < 0.5
+        ? vec3(0.96, 0.64, 0.12)  // Фаза 0: янтарный
+        : vec3(0.18, 0.84, 0.94); // Фаза 1: голубой
+      color = mix(color, gridColor, gridAlpha);
+    }
+
+    // Подсветка выбранного блока 2×2 (включая блоки с переходом через край тора)
+    if (uHasSelection > 0.5) {
+      float bx1 = mod(uSelOrigin.x + 1.0, uSize.x);
+      float by1 = mod(uSelOrigin.y + 1.0, uSize.y);
+      bool inX = abs(cellCoord.x - uSelOrigin.x) < 0.25 || abs(cellCoord.x - bx1) < 0.25;
+      bool inY = abs(cellCoord.y - uSelOrigin.y) < 0.25 || abs(cellCoord.y - by1) < 0.25;
+      if (inX && inY) {
+        vec3 selTint = vec3(0.98, 0.68, 0.15);
+        color = mix(color, selTint, alive > 0.5 ? 0.34 : 0.26);
+        float border = 1.0 - smoothstep(0.06, 0.15, edgeDist);
+        color = mix(color, vec3(1.0, 0.82, 0.32), border * 0.55);
+      }
+    }
+
+    // Лёгкий маркер наведённой клетки под курсором
+    if (uHasHover > 0.5) {
+      if (abs(cellCoord.x - uHoverCell.x) < 0.25 && abs(cellCoord.y - uHoverCell.y) < 0.25) {
+        float hoverEdge = 1.0 - smoothstep(0.05, 0.16, edgeDist);
+        color = mix(color, vec3(0.95, 0.98, 1.0), 0.16 + hoverEdge * 0.45);
+      }
+    }
+
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
+export const BOARD_WORLD_SIZE = 100;
+
+export class FieldRenderer {
+  public readonly group = new THREE.Group();
+  public readonly fieldMesh: THREE.Mesh;
+
+  private width: number;
+  private height: number;
+  private texData: Uint8Array;
+  private trailBuffer: Float32Array;
+  private texture: THREE.DataTexture;
+  private material: THREE.ShaderMaterial;
+  private trailsEnabled = true;
+
+  constructor(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+    this.texData = new Uint8Array(width * height * 4);
+    this.trailBuffer = new Float32Array(width * height);
+    this.texture = this.createDataTexture(width, height, this.texData);
+
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
+      uniforms: {
+        uStateTex: { value: this.texture },
+        uSize: { value: new THREE.Vector2(width, height) },
+        uPhase: { value: 0 },
+        uShowBlockGrid: { value: 0 },
+        uTrailsEnabled: { value: 1 },
+        uHasSelection: { value: 0 },
+        uSelOrigin: { value: new THREE.Vector2(0, 0) },
+        uHoverCell: { value: new THREE.Vector2(-1, -1) },
+        uHasHover: { value: 0 },
+      },
+    });
+
+    const planeGeo = new THREE.PlaneGeometry(BOARD_WORLD_SIZE, BOARD_WORLD_SIZE);
+    planeGeo.rotateX(-Math.PI / 2);
+    this.fieldMesh = new THREE.Mesh(planeGeo, this.material);
+    this.fieldMesh.position.y = 0.02;
+    this.group.add(this.fieldMesh);
+
+    this.buildLabTableFrame();
+  }
+
+  private createDataTexture(width: number, height: number, data: Uint8Array): THREE.DataTexture {
+    const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.flipY = false;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private buildLabTableFrame(): void {
+    // Подложка лабораторного стола для объёмного 3D-восприятия
+    const slabGeo = new THREE.BoxGeometry(BOARD_WORLD_SIZE + 3.2, 1.8, BOARD_WORLD_SIZE + 3.2);
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1220,
+      roughness: 0.72,
+      metalness: 0.38,
+    });
+    const slab = new THREE.Mesh(slabGeo, slabMat);
+    slab.position.y = -0.92;
+    this.group.add(slab);
+
+    // Тонкая неоновая рамка вокруг тора: янтарные и голубые акценты по осям
+    const half = BOARD_WORLD_SIZE / 2 + 0.5;
+    const edgeThick = 0.24;
+    const edgeH = 0.12;
+
+    const cyanMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    const amberMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+    const topStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(BOARD_WORLD_SIZE + 1.2, edgeH, edgeThick),
+      cyanMat,
+    );
+    topStrip.position.set(0, 0.02, -half);
+    this.group.add(topStrip);
+
+    const bottomStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(BOARD_WORLD_SIZE + 1.2, edgeH, edgeThick),
+      cyanMat,
+    );
+    bottomStrip.position.set(0, 0.02, half);
+    this.group.add(bottomStrip);
+
+    const leftStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(edgeThick, edgeH, BOARD_WORLD_SIZE + 1.2),
+      amberMat,
+    );
+    leftStrip.position.set(-half, 0.02, 0);
+    this.group.add(leftStrip);
+
+    const rightStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(edgeThick, edgeH, BOARD_WORLD_SIZE + 1.2),
+      amberMat,
+    );
+    rightStrip.position.set(half, 0.02, 0);
+    this.group.add(rightStrip);
+
+    // Внешняя пространственная сетка (только декоративная сцена)
+    const spaceGrid = new THREE.GridHelper(260, 26, 0x162238, 0x0d1524);
+    spaceGrid.position.y = -2.2;
+    this.group.add(spaceGrid);
+  }
+
+  public resize(width: number, height: number): void {
+    if (this.width === width && this.height === height) {
+      return;
+    }
+    this.width = width;
+    this.height = height;
+    this.texData = new Uint8Array(width * height * 4);
+    this.trailBuffer = new Float32Array(width * height);
+    this.texture.dispose();
+    this.texture = this.createDataTexture(width, height, this.texData);
+    this.material.uniforms.uStateTex.value = this.texture;
+    this.material.uniforms.uSize.value.set(width, height);
+    this.clearSelection();
+  }
+
+  public setShowBlockGrid(show: boolean): void {
+    this.material.uniforms.uShowBlockGrid.value = show ? 1 : 0;
+  }
+
+  public setTrailsEnabled(enabled: boolean): void {
+    this.trailsEnabled = enabled;
+    this.material.uniforms.uTrailsEnabled.value = enabled ? 1 : 0;
+    if (!enabled) {
+      this.clearTrails();
+    }
+  }
+
+  public clearTrails(): void {
+    this.trailBuffer.fill(0);
+    const len = this.width * this.height;
+    for (let i = 0; i < len; i += 1) {
+      this.texData[i * 4 + 1] = 0;
+    }
+    this.texture.needsUpdate = true;
+  }
+
+  public setSelectedBlock(block: BlockInspection | null): void {
+    if (!block) {
+      this.clearSelection();
+      return;
+    }
+    this.material.uniforms.uHasSelection.value = 1;
+    this.material.uniforms.uSelOrigin.value.set(block.blockX, block.blockY);
+  }
+
+  public clearSelection(): void {
+    this.material.uniforms.uHasSelection.value = 0;
+  }
+
+  public setHoverCell(x: number | null, y: number | null): void {
+    if (x === null || y === null) {
+      this.material.uniforms.uHasHover.value = 0;
+      return;
+    }
+    this.material.uniforms.uHasHover.value = 1;
+    this.material.uniforms.uHoverCell.value.set(x, y);
+  }
+
+  /**
+   * Синхронизирует GPU-текстуру с текущим состоянием ядра.
+   * Визуальные следы обновляются только при реальном шаге и только если включены.
+   */
+  public syncFromEngine(engine: MargolusEngine, stepped: boolean): void {
+    if (engine.width !== this.width || engine.height !== this.height) {
+      this.resize(engine.width, engine.height);
+    }
+
+    const cells = engine.cells;
+    const texData = this.texData;
+    const trails = this.trailBuffer;
+    const len = cells.length;
+    const decay = stepped ? 0.9 : 1.0;
+    const useTrails = this.trailsEnabled;
+
+    if (useTrails) {
+      for (let i = 0; i < len; i += 1) {
+        const alive = cells[i];
+        let t = trails[i] * decay;
+        if (alive === 1) {
+          t = 1.0;
+        } else if (t < 0.015) {
+          t = 0;
+        }
+        trails[i] = t;
+        const p = i << 2;
+        texData[p] = alive ? 255 : 0;
+        texData[p + 1] = Math.round(t * 255);
+        texData[p + 3] = 255;
+      }
+    } else {
+      for (let i = 0; i < len; i += 1) {
+        const p = i << 2;
+        texData[p] = cells[i] ? 255 : 0;
+        texData[p + 1] = 0;
+        texData[p + 3] = 255;
+      }
+    }
+
+    this.material.uniforms.uPhase.value = engine.nextPhase;
+    this.texture.needsUpdate = true;
+  }
+
+  public getPhase(): Phase {
+    return this.material.uniforms.uPhase.value as Phase;
+  }
+
+  public dispose(): void {
+    this.texture.dispose();
+    this.material.dispose();
+    this.fieldMesh.geometry.dispose();
+  }
+}

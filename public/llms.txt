@@ -1,0 +1,29 @@
+# Neon — Reversible Margolus Cellular Automaton Lab (Agent Guide)
+
+Live URL: https://mikhashev.github.io/neon-margolus-lab/
+Machine-readable manifest: ./agent-protocol.json
+
+## 1. JavaScript API (Playwright / Puppeteer / DevTools)
+`window.NEON_AGENT` is mounted on load:
+- `window.NEON_AGENT.help()` -> schema and available ops
+- `window.NEON_AGENT.getState()` -> full telemetry & configuration
+- `await window.NEON_AGENT.execute({ op: "setField", size: 64, preset: "colliding" })`
+- `await window.NEON_AGENT.batch([{ op: "step", count: 6 }, { op: "testReversibility", steps: 1000 }])`
+
+## 2. DOM-Only Agent Console (No JS Eval Needed)
+1. Click `button[data-tab="agent"]` (Agent API tab).
+2. Type a JSON command or array into `#agent-cmd-input`.
+3. Click `#btn-agent-exec`.
+4. Read the JSON response from `#agent-cmd-output`.
+
+## 3. Cross-Window / Iframe postMessage
+Send `{ type: "NEON_AGENT_CMD", id: "1", command: { op: "getState" } }` (or `commands: [...]`).
+The app replies with `{ type: "NEON_AGENT_RES", id: "1", ok: true, ... }`.
+
+## 4. URL Parameters (Zero-Code Reproduction)
+Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
+Supported: `lang`, `size`, `preset`, `seed`, `density`, `rule` (`base` | `rotation` | 16 ints), `experiment`, `steps`, `camera`, `grid`, `trails`, `autoplay`, `speed`.
+
+## Credits
+- Experiment idea: Mike Shevchenko (mikhashev)
+- Agent assistance: @meatfucker_bot from public Telegram chat @fuckup_chat (owner @superalesha)

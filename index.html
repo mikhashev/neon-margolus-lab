@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Neon — Reversible Margolus Cellular World Lab</title>
+  </head>
+  <body>
+    <div id="app" class="lab-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"></div>
+          <div>
+            <h1 data-i18n="brand.title">NEON // Reversible Margolus Lab</h1>
+            <p class="brand-subtitle" data-i18n="brand.subtitle">
+              2D block cellular automaton on a torus · 2×2 · reversible digital physics
+            </p>
+          </div>
+        </div>
+
+        <div class="telemetry-strip" aria-live="polite">
+          <div class="metric-pill" data-agent-id="stat-step">
+            <span class="metric-label" data-i18n="stat.step">Step</span>
+            <strong id="stat-step" class="metric-value mono">0</strong>
+          </div>
+          <div class="metric-pill" data-agent-id="stat-phase">
+            <span class="metric-label" data-i18n="stat.phase">Next phase</span>
+            <strong id="stat-phase" class="metric-value mono">0 (0,0)</strong>
+          </div>
+          <div class="metric-pill" data-agent-id="stat-live">
+            <span class="metric-label" data-i18n="stat.live">Live cells</span>
+            <strong id="stat-live" class="metric-value mono">0</strong>
+          </div>
+          <div class="metric-pill" data-agent-id="stat-density">
+            <span class="metric-label" data-i18n="stat.density">Density</span>
+            <strong id="stat-density" class="metric-value mono">0.00%</strong>
+          </div>
+          <div class="metric-pill" data-agent-id="stat-sps">
+            <span class="metric-label" data-i18n="stat.sim">Simulation</span>
+            <strong id="stat-sps" class="metric-value mono">0.0 steps/s</strong>
+          </div>
+          <div class="metric-pill" data-agent-id="stat-fps">
+            <span class="metric-label" data-i18n="stat.render">Render</span>
+            <strong id="stat-fps" class="metric-value mono">0 FPS</strong>
+          </div>
+        </div>
+
+        <div class="camera-controls">
+          <div class="segmented lang-switcher" role="group" aria-label="Language" data-agent-id="lang-switcher">
+            <button id="lang-en" type="button" class="seg-btn active" data-lang="en">EN</button>
+            <button id="lang-ru" type="button" class="seg-btn" data-lang="ru">RU</button>
+            <button id="lang-zh" type="button" class="seg-btn" data-lang="zh">中文</button>
+          </div>
+          <div class="segmented" role="group" aria-label="Camera mode">
+            <button id="btn-cam-flat" type="button" class="seg-btn active" data-i18n="cam.flat">Flat view</button>
+            <button id="btn-cam-3d" type="button" class="seg-btn" data-i18n="cam.3d">3D camera</button>
+          </div>
+          <button id="btn-reset-view" type="button" class="btn btn-ghost" data-i18n="cam.reset">Reset view</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="panel panel-left">
+          <section class="card">
+            <div class="card-header">
+              <h2 data-i18n="time.heading">Time Control</h2>
+              <span id="run-badge" class="badge badge-paused" data-i18n="badge.paused">PAUSED</span>
+            </div>
+
+            <div class="btn-row">
+              <button id="btn-play-pause" type="button" class="btn btn-primary" data-agent-id="play-pause">Start (Space)</button>
+              <button id="btn-reset-sim" type="button" class="btn btn-secondary" data-i18n="btn.reset" data-agent-id="reset">Reset</button>
+            </div>
+
+            <div class="btn-row">
+              <button id="btn-step-back" type="button" class="btn btn-secondary" data-i18n="btn.stepBack" data-agent-id="step-back">−1 step</button>
+              <button id="btn-step-fwd" type="button" class="btn btn-secondary" data-i18n="btn.stepFwd" data-agent-id="step-fwd">+1 step</button>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label" data-i18n="time.direction">Auto-run direction</span>
+              <div class="segmented full-width">
+                <button id="btn-dir-back" type="button" class="seg-btn" data-i18n="btn.dirBack">← Backward (−)</button>
+                <button id="btn-dir-fwd" type="button" class="seg-btn active" data-i18n="btn.dirFwd">Forward (+) →</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label for="input-speed" data-i18n="time.speed">Target speed</label>
+                <span id="label-speed" class="mono accent-cyan">24 steps/s</span>
+              </div>
+              <input id="input-speed" type="range" min="1" max="240" value="24" />
+              <div class="chip-row">
+                <button type="button" class="chip" data-speed="1">1</button>
+                <button type="button" class="chip" data-speed="10">10</button>
+                <button type="button" class="chip" data-speed="30">30</button>
+                <button type="button" class="chip" data-speed="60">60</button>
+                <button type="button" class="chip" data-speed="120">120</button>
+              </div>
+              <p id="throttle-hint" class="hint-text warn-text hidden" data-i18n="time.throttleHint">
+                Step rate capped by the 8 ms frame budget so 512×512 stays responsive.
+              </p>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h2 data-i18n="field.heading">Field &amp; Presets</h2>
+              <span id="grid-size-badge" class="mono muted">128×128</span>
+            </div>
+
+            <div class="field-group">
+              <label for="select-size" data-i18n="field.sizeLabel">Torus size (changing creates a new field)</label>
+              <select id="select-size" data-agent-id="select-size">
+                <option value="64" data-i18n="field.size64">64 × 64 (4,096 cells)</option>
+                <option value="128" selected data-i18n="field.size128">128 × 128 (16,384 cells)</option>
+                <option value="256" data-i18n="field.size256">256 × 256 (65,536 cells)</option>
+                <option value="512" data-i18n="field.size512">512 × 512 (262,144 cells)</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="select-preset" data-i18n="field.presetLabel">Initial state</label>
+              <select id="select-preset" data-agent-id="select-preset">
+                <option value="colliding" data-i18n="preset.colliding.label">Colliding particles</option>
+                <option value="single" data-i18n="preset.single.label">Single particle</option>
+                <option value="cluster" selected data-i18n="preset.cluster.label">Compact cluster</option>
+                <option value="random" data-i18n="preset.random.label">Random field</option>
+                <option value="empty" data-i18n="preset.empty.label">Empty field</option>
+              </select>
+              <p id="preset-description" class="hint-text"></p>
+            </div>
+
+            <div class="field-group two-col">
+              <div>
+                <div class="field-label-row">
+                  <label for="input-density" data-i18n="field.density">Density</label>
+                  <span id="label-density" class="mono">35%</span>
+                </div>
+                <input id="input-density" type="range" min="1" max="90" value="35" />
+              </div>
+              <div>
+                <label for="input-seed" data-i18n="field.seed">Seed</label>
+                <div class="seed-row">
+                  <input id="input-seed" type="text" value="neon-2026" />
+                  <button id="btn-rand-seed" type="button" class="btn btn-ghost btn-icon" data-i18n-title="field.randSeedTitle" title="Random seed">↻</button>
+                </div>
+              </div>
+            </div>
+
+            <button id="btn-apply-preset" type="button" class="btn btn-secondary full-width" data-i18n="field.applyPreset">
+              Create new state
+            </button>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h2 data-i18n="tools.heading">Tools &amp; Layers</h2>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label" data-i18n="tools.pointerMode">Pointer mode</span>
+              <div class="segmented three-col">
+                <button id="tool-inspect" type="button" class="seg-btn active" data-i18n="tools.inspect">Inspect</button>
+                <button id="tool-draw" type="button" class="seg-btn" data-i18n="tools.draw">Draw (1)</button>
+                <button id="tool-erase" type="button" class="seg-btn" data-i18n="tools.erase">Erase (0)</button>
+              </div>
+              <p id="tool-hint" class="hint-text" data-i18n="tools.hint">
+                Clicking in Inspect mode highlights a 2×2 block. Drawing/erasing works while paused and starts a new reversibility baseline.
+              </p>
+            </div>
+
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <span data-i18n="tools.blockGrid">2×2 block grid (phase 0/1)</span>
+                <input id="toggle-block-grid" type="checkbox" />
+              </label>
+              <label class="toggle-row">
+                <span data-i18n="tools.trails">Fading trails (visual only)</span>
+                <input id="toggle-trails" type="checkbox" checked />
+              </label>
+            </div>
+            <p class="hint-text" data-i18n="tools.visualNote">
+              Colors and trails do not affect binary state, statistics, or reversibility. Global complexity growth is not guaranteed.
+            </p>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h2 data-i18n="inspector.heading">Selected 2×2 Block</h2>
+              <span id="baseline-badge" class="mono muted">Baseline: #0</span>
+            </div>
+            <div id="block-inspector-container"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h2 data-i18n="rev.heading">Reversibility Check</h2>
+            </div>
+            <div class="reversibility-row">
+              <select id="select-test-steps" aria-label="Steps to verify">
+                <option value="100" data-i18n="rev.steps100">100 steps</option>
+                <option value="500" data-i18n="rev.steps500">500 steps</option>
+                <option value="1000" selected data-i18n="rev.steps1000">1000 steps</option>
+              </select>
+              <button id="btn-test-reversibility" type="button" class="btn btn-amber" data-i18n="rev.runBtn" data-agent-id="test-reversibility">
+                Check reversibility
+              </button>
+            </div>
+            <div id="reversibility-result" class="test-result neutral" data-agent-id="reversibility-result">
+              Snapshots field + phase, runs N steps forward and N backward, compares every bit.
+            </div>
+          </section>
+        </aside>
+
+        <section class="viewport-wrap">
+          <div id="viewport-container" class="viewport-canvas-host"></div>
+          <div class="viewport-hud">
+            <span id="hud-hover-coords" class="mono">Cell: —</span>
+            <span id="hud-formula" class="mono" data-i18n="hud.formula">State → 2×2 substitution → phase shift → repeat</span>
+          </div>
+          <div id="toast-banner" class="toast hidden" role="status"></div>
+        </section>
+
+        <aside class="panel panel-right">
+          <div class="tabs four-tabs" role="tablist">
+            <button type="button" class="tab-btn active" data-tab="rule" data-i18n="tab.rule">Rule</button>
+            <button type="button" class="tab-btn" data-tab="snapshots" data-i18n="tab.snapshots">Snapshots</button>
+            <button type="button" class="tab-btn" data-tab="agent" data-i18n="tab.agent">Agent API</button>
+            <button type="button" class="tab-btn" data-tab="about" data-i18n="tab.about">About</button>
+          </div>
+
+          <div id="tab-rule" class="tab-panel active">
+            <section class="card">
+              <div class="card-header">
+                <h2 data-i18n="rule.statusHeading">Rule Table Status (16 maps)</h2>
+              </div>
+              <div class="status-badges">
+                <div id="badge-reversible" class="status-pill ok">Reversible: YES</div>
+                <div id="badge-conserving" class="status-pill ok">Conserves particles: YES</div>
+              </div>
+              <div id="badge-self-inverse" class="hint-text"></div>
+
+              <div class="field-group">
+                <span class="field-label" data-i18n="rule.editorMode">Editor mode</span>
+                <div class="segmented full-width">
+                  <button id="mode-conservative" type="button" class="seg-btn active" data-i18n="rule.modeConservative">
+                    Conservative
+                  </button>
+                  <button id="mode-experimental" type="button" class="seg-btn" data-i18n="rule.modeExperimental">
+                    Experimental
+                  </button>
+                </div>
+                <p id="experimental-warning" class="warning-box hidden" data-i18n="rule.experimentalWarn">
+                  Warning: experimental mode allows any permutation of 0..15. Reversibility holds, but the live particle count may change!
+                </p>
+              </div>
+
+              <div class="field-group">
+                <label for="input-rule-seed" data-i18n="rule.seedGenLabel">Generate rule from seed</label>
+                <div class="seed-row">
+                  <input id="input-rule-seed" type="text" value="rule-7" />
+                  <button id="btn-gen-rule" type="button" class="btn btn-secondary" data-i18n="rule.generateBtn">Generate</button>
+                </div>
+              </div>
+
+              <div class="btn-row">
+                <button id="btn-base-rule" type="button" class="btn btn-ghost" data-i18n="rule.baseBtn">Base rule</button>
+                <button id="btn-rot-rule" type="button" class="btn btn-ghost" data-i18n="rule.rotBtn">90° Rotation</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <h2 data-i18n="rule.tableHeading">rule[input] → output</h2>
+                <span class="muted" data-i18n="rule.swapNote">Swap when paused</span>
+              </div>
+              <div id="rule-editor-container" class="rule-grid"></div>
+            </section>
+          </div>
+
+          <div id="tab-snapshots" class="tab-panel">
+            <section class="card">
+              <div class="card-header">
+                <h2 data-i18n="snap.experimentsHeading">Bundled Experiments</h2>
+              </div>
+              <div class="experiments-list">
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/collision-base.json" data-i18n="snap.exp1">
+                  1. Head-on Collision (64×64)
+                </button>
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/rotation-non-self-inverse.json" data-i18n="snap.exp2">
+                  2. 90° Rotation — Non-self-inverse (64×64)
+                </button>
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/cluster-base-128.json" data-i18n="snap.exp3">
+                  3. Compact Cluster (128×128)
+                </button>
+                <button type="button" class="btn btn-secondary full-width" data-experiment="experiments/experimental-nonconserving.json" data-i18n="snap.exp4">
+                  4. Experimental Non-conserving (64×64)
+                </button>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <h2 data-i18n="snap.ioHeading">Export &amp; Import</h2>
+              </div>
+              <div class="btn-row">
+                <button id="btn-export-snapshot" type="button" class="btn btn-primary" data-i18n="snap.exportSnap">Export snapshot</button>
+                <button id="btn-export-config" type="button" class="btn btn-secondary" data-i18n="snap.exportCfg">Export config</button>
+              </div>
+
+              <div class="field-group">
+                <label for="file-import" data-i18n="snap.loadFile">Load JSON file</label>
+                <input id="file-import" type="file" accept=".json,application/json" />
+              </div>
+
+              <div class="field-group">
+                <label for="textarea-import" data-i18n="snap.pasteJson">Or paste snapshot / rule JSON</label>
+                <textarea id="textarea-import" rows="6" placeholder='{"formatVersion":1,"width":128,...}'></textarea>
+              </div>
+              <button id="btn-import-json" type="button" class="btn btn-amber full-width" data-i18n="snap.importBtn">
+                Import JSON
+              </button>
+              <div id="import-error" class="error-box hidden"></div>
+            </section>
+          </div>
+
+          <div id="tab-agent" class="tab-panel">
+            <section class="card">
+              <div class="card-header">
+                <h2 data-i18n="agent.heading">Open Agent Control Protocol</h2>
+                <span class="mono accent-cyan">v1.0.0</span>
+              </div>
+              <p class="hint-text" data-i18n="agent.desc">
+                Any external AI agent or script can inspect and control this lab via window.NEON_AGENT, window.postMessage, URL query parameters, or this JSON command console.
+              </p>
+
+              <div class="field-group">
+                <span class="field-label" data-i18n="agent.examplesLabel">Quick examples</span>
+                <div class="chip-row">
+                  <button id="btn-agent-ex1" type="button" class="chip" data-i18n="agent.ex1">Collision + Verify</button>
+                  <button id="btn-agent-ex2" type="button" class="chip" data-i18n="agent.ex2">90° Rule + 3D</button>
+                  <button id="btn-agent-ex3" type="button" class="chip" data-i18n="agent.ex3">Get State</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="agent-cmd-input" data-i18n="agent.cmdLabel">JSON command or command array</label>
+                <textarea id="agent-cmd-input" rows="5" data-agent-id="agent-cmd-input">{"op":"getState"}</textarea>
+              </div>
+              <button id="btn-agent-exec" type="button" class="btn btn-primary full-width" data-i18n="agent.runBtn" data-agent-id="agent-exec">
+                Run command
+              </button>
+
+              <div class="field-group">
+                <label for="agent-cmd-output" data-i18n="agent.outLabel">Response JSON</label>
+                <pre id="agent-cmd-output" class="code-box agent-output" data-agent-id="agent-cmd-output">{}</pre>
+              </div>
+
+              <div class="field-group">
+                <span class="field-label" data-i18n="agent.linksLabel">Machine-readable specs</span>
+                <div class="btn-row">
+                  <a class="btn btn-ghost link-btn" href="./agent-protocol.json" target="_blank" rel="noopener" data-i18n="agent.specLink">agent-protocol.json</a>
+                  <a class="btn btn-ghost link-btn" href="./llms.txt" target="_blank" rel="noopener" data-i18n="agent.llmsLink">llms.txt</a>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div id="tab-about" class="tab-panel">
+            <section class="card prose">
+              <h2 data-i18n="about.heading">How the Margolus World Works</h2>
+              <p data-i18n-html="about.cycle">
+                <strong>Step cycle:</strong> current binary state → partition the field into disjoint 2×2 blocks → apply local rule substitution → shift partition (phase 0 ↔ phase 1) → repeat.
+              </p>
+              <h3 data-i18n="about.encodingTitle">2×2 Block Encoding</h3>
+              <pre class="code-box">a  b
+c  d   code = a + 2*b + 4*c + 8*d</pre>
+              <p data-i18n-html="about.phasesText">
+                At phase <code>0</code> blocks start at even coordinates <code>(0, 0)</code>; at phase <code>1</code> they start at <code>(1, 1)</code> wrapping around the torus edges.
+              </p>
+              <h3 data-i18n="about.revTitle">What Reversibility Means</h3>
+              <p data-i18n-html="about.revText">
+                If <code>rule</code> is a bijection (each code <code>0..15</code> appears exactly once), a unique inverse table <code>inverse[rule[i]] = i</code> exists. Backward steps do not store past frames: the phase flips back and <code>inverse</code> is applied.
+              </p>
+              <h3 data-i18n="about.limitsTitle">Model Scope</h3>
+              <p data-i18n-html="about.limitsText">
+                This is a toy research model inspired by Zuse’s digital physics and Fredkin’s reversible computation. It does not claim real elementary particles, gravity, or cosmology, and the base rule (<code>1↔8, 2↔4, 6↔9</code>) is not the full historical billiard-ball model.
+              </p>
+              <h3 data-i18n="about.creditsTitle">Credits</h3>
+              <p data-i18n-html="about.creditsIdea">
+                Experiment idea: <strong>Mike Shevchenko (mikhashev)</strong> — <a href="https://github.com/mikhashev" target="_blank" rel="noopener">github.com/mikhashev</a>
+              </p>
+              <p data-i18n-html="about.creditsAgent">
+                Development assistance: agent <strong>@meatfucker_bot</strong> from public Telegram chat <a href="https://t.me/fuckup_chat" target="_blank" rel="noopener">@fuckup_chat</a> (chat &amp; agent owner <a href="https://t.me/superalesha" target="_blank" rel="noopener">@superalesha</a>).
+              </p>
+            </section>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

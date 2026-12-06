@@ -1,0 +1,1111 @@
+import {
+  AGENT_PROTOCOL_ID,
+  AGENT_PROTOCOL_VERSION,
+  AgentBridge,
+  type AgentLabHost,
+  type AgentStateSnapshot,
+  parseUrlBootstrapConfig,
+} from '../agent/AgentProtocol.ts';
+import { SimulationLoop, type LoopMetrics } from '../app/SimulationLoop.ts';
+import { MargolusEngine } from '../core/engine.ts';
+import { applyPreset } from '../core/presets.ts';
+import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
+import {
+  BASE_RULE,
+  ROTATION_CW_RULE,
+  generateArbitraryPermutationRule,
+  generateConservativeRule,
+} from '../core/rules.ts';
+import { exportConfig, exportSnapshot, parseAndValidateImport } from '../core/serialization.ts';
+import type {
+  BlockInspection,
+  FieldSize,
+  Locale,
+  PresetId,
+  ReversibilityTestResult,
+  SnapshotParams,
+} from '../core/types.ts';
+import { i18n, resolveInitialLocale } from '../i18n/i18n.ts';
+import type { TranslationKey } from '../i18n/translations.ts';
+import { SceneController, type CameraMode } from '../render/SceneController.ts';
+import { BlockInspectorView } from './BlockInspectorView.ts';
+import { RuleEditorView, type RuleEditorMode } from './RuleEditorView.ts';
+
+type PointerTool = 'inspect' | 'draw' | 'erase';
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(`UI element #${id} not found.`);
+  }
+  return el as T;
+}
+
+export class AppController {
+  private engine: MargolusEngine;
+  private scene: SceneController;
+  private loop: SimulationLoop;
+  private inspector: BlockInspectorView;
+  private ruleEditor: RuleEditorView;
+  private agentBridge: AgentBridge;
+
+  private activeTool: PointerTool = 'inspect';
+  private selectedCell: { x: number; y: number } | null = null;
+  private hoverCell: { x: number; y: number } | null = null;
+  private isPainting = false;
+  private lastPaintCell: { x: number; y: number } | null = null;
+  private baselineNumber = 0;
+
+  private params: SnapshotParams = {
+    seed: 'neon-2026',
+    density: 0.35,
+    preset: 'cluster',
+    edited: false,
+  };
+
+  private toastTimer: number | null = null;
+
+  // DOM elements
+  private statStep = byId<HTMLElement>('stat-step');
+  private statPhase = byId<HTMLElement>('stat-phase');
+  private statLive = byId<HTMLElement>('stat-live');
+  private statDensity = byId<HTMLElement>('stat-density');
+  private statSps = byId<HTMLElement>('stat-sps');
+  private statFps = byId<HTMLElement>('stat-fps');
+  private runBadge = byId<HTMLElement>('run-badge');
+  private gridSizeBadge = byId<HTMLElement>('grid-size-badge');
+  private baselineBadge = byId<HTMLElement>('baseline-badge');
+  private hudHover = byId<HTMLElement>('hud-hover-coords');
+  private toastBanner = byId<HTMLElement>('toast-banner');
+
+  private langButtons = document.querySelectorAll<HTMLButtonElement>('.lang-switcher [data-lang]');
+
+  private btnPlayPause = byId<HTMLButtonElement>('btn-play-pause');
+  private btnResetSim = byId<HTMLButtonElement>('btn-reset-sim');
+  private btnStepBack = byId<HTMLButtonElement>('btn-step-back');
+  private btnStepFwd = byId<HTMLButtonElement>('btn-step-fwd');
+  private btnDirBack = byId<HTMLButtonElement>('btn-dir-back');
+  private btnDirFwd = byId<HTMLButtonElement>('btn-dir-fwd');
+  private inputSpeed = byId<HTMLInputElement>('input-speed');
+  private labelSpeed = byId<HTMLElement>('label-speed');
+  private throttleHint = byId<HTMLElement>('throttle-hint');
+
+  private selectSize = byId<HTMLSelectElement>('select-size');
+  private selectPreset = byId<HTMLSelectElement>('select-preset');
+  private presetDesc = byId<HTMLElement>('preset-description');
+  private inputDensity = byId<HTMLInputElement>('input-density');
+  private labelDensity = byId<HTMLElement>('label-density');
+  private inputSeed = byId<HTMLInputElement>('input-seed');
+  private btnRandSeed = byId<HTMLButtonElement>('btn-rand-seed');
+  private btnApplyPreset = byId<HTMLButtonElement>('btn-apply-preset');
+
+  private btnCamFlat = byId<HTMLButtonElement>('btn-cam-flat');
+  private btnCam3d = byId<HTMLButtonElement>('btn-cam-3d');
+  private btnResetView = byId<HTMLButtonElement>('btn-reset-view');
+
+  private toolInspect = byId<HTMLButtonElement>('tool-inspect');
+  private toolDraw = byId<HTMLButtonElement>('tool-draw');
+  private toolErase = byId<HTMLButtonElement>('tool-erase');
+  private toggleBlockGrid = byId<HTMLInputElement>('toggle-block-grid');
+  private toggleTrails = byId<HTMLInputElement>('toggle-trails');
+
+  private selectTestSteps = byId<HTMLSelectElement>('select-test-steps');
+  private btnTestReversibility = byId<HTMLButtonElement>('btn-test-reversibility');
+  private reversibilityResultEl = byId<HTMLElement>('reversibility-result');
+
+  private badgeReversible = byId<HTMLElement>('badge-reversible');
+  private badgeConserving = byId<HTMLElement>('badge-conserving');
+  private badgeSelfInverse = byId<HTMLElement>('badge-self-inverse');
+  private modeConservative = byId<HTMLButtonElement>('mode-conservative');
+  private modeExperimental = byId<HTMLButtonElement>('mode-experimental');
+  private experimentalWarning = byId<HTMLElement>('experimental-warning');
+  private inputRuleSeed = byId<HTMLInputElement>('input-rule-seed');
+  private btnGenRule = byId<HTMLButtonElement>('btn-gen-rule');
+  private btnBaseRule = byId<HTMLButtonElement>('btn-base-rule');
+  private btnRotRule = byId<HTMLButtonElement>('btn-rot-rule');
+
+  private btnExportSnapshot = byId<HTMLButtonElement>('btn-export-snapshot');
+  private btnExportConfig = byId<HTMLButtonElement>('btn-export-config');
+  private fileImport = byId<HTMLInputElement>('file-import');
+  private textareaImport = byId<HTMLTextAreaElement>('textarea-import');
+  private btnImportJson = byId<HTMLButtonElement>('btn-import-json');
+  private importErrorEl = byId<HTMLElement>('import-error');
+
+  private agentCmdInput = byId<HTMLTextAreaElement>('agent-cmd-input');
+  private btnAgentExec = byId<HTMLButtonElement>('btn-agent-exec');
+  private agentCmdOutput = byId<HTMLElement>('agent-cmd-output');
+  private btnAgentEx1 = byId<HTMLButtonElement>('btn-agent-ex1');
+  private btnAgentEx2 = byId<HTMLButtonElement>('btn-agent-ex2');
+  private btnAgentEx3 = byId<HTMLButtonElement>('btn-agent-ex3');
+
+  constructor() {
+    const initialLocale = resolveInitialLocale();
+    i18n.setLocale(initialLocale, false);
+
+    this.engine = new MargolusEngine({ width: 128, height: 128, rule: BASE_RULE });
+    applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
+
+    const viewportContainer = byId<HTMLElement>('viewport-container');
+    this.scene = new SceneController(viewportContainer, this.engine.width, this.engine.height);
+    this.inspector = new BlockInspectorView(byId<HTMLElement>('block-inspector-container'));
+    this.ruleEditor = new RuleEditorView(byId<HTMLElement>('rule-editor-container'), {
+      onSwapRuleOutput: (inputCode, targetOutputCode) =>
+        this.handleSwapRuleOutput(inputCode, targetOutputCode),
+    });
+
+    this.loop = new SimulationLoop({
+      onStep: (direction) => {
+        if (direction === 1) {
+          this.engine.stepForward();
+        } else {
+          this.engine.stepBackward();
+        }
+      },
+      onRender: (stepped, metrics) => {
+        this.scene.fieldRenderer.syncFromEngine(this.engine, stepped);
+        this.scene.renderFrame();
+        this.updateTelemetry(metrics);
+        if (stepped) {
+          this.refreshInspector();
+        }
+      },
+    });
+
+    this.agentBridge = new AgentBridge(this.createAgentHost());
+    this.agentBridge.installBrowserGlobals();
+
+    this.bindEvents();
+    this.syncLanguageUI();
+    this.updatePresetDescription();
+    this.refreshRuleUI();
+    this.refreshStateUI(true);
+    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.scene.renderFrame();
+    this.loop.start();
+
+    void this.applyBootstrapFromUrl();
+  }
+
+  private createAgentHost(): AgentLabHost {
+    return {
+      getState: () => this.getAgentStateSnapshot(),
+      getCells: (format) => {
+        if (format === 'array') {
+          return Array.from(this.engine.cells);
+        }
+        if (format === 'binary') {
+          return Array.from(this.engine.cells).join('');
+        }
+        const coords: Array<[number, number]> = [];
+        const w = this.engine.width;
+        const cells = this.engine.cells;
+        for (let i = 0; i < cells.length; i += 1) {
+          if (cells[i] === 1) {
+            coords.push([i % w, Math.floor(i / w)]);
+          }
+        }
+        return coords;
+      },
+      exportSnapshot: () => exportSnapshot(this.engine, this.params),
+      exportConfig: () => exportConfig(this.engine),
+      importJson: (rawJson) => this.importFromRawJsonOrThrow(rawJson),
+      loadExperiment: (path) => this.loadBundledExperimentOrThrow(path),
+      play: () => this.setRunning(true),
+      pause: () => this.setRunning(false),
+      step: (count, direction) => {
+        if (this.loop.isRunning()) this.setRunning(false);
+        for (let i = 0; i < count; i += 1) {
+          if (direction === 1) {
+            this.engine.stepForward();
+          } else {
+            this.engine.stepBackward();
+          }
+        }
+        this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+        this.refreshStateUI(false);
+      },
+      setDirection: (direction) => this.setDirection(direction),
+      setSpeed: (stepsPerSec) => this.setTargetSpeed(Math.max(1, Math.min(240, stepsPerSec))),
+      reset: () => this.resetToCurrentPreset(),
+      setField: (opts) => {
+        this.setRunning(false);
+        const size = opts.size ?? (this.engine.width as FieldSize);
+        if (![64, 128, 256, 512].includes(size)) {
+          throw new Error(`Unsupported size: ${String(size)}. Allowed: 64, 128, 256, 512.`);
+        }
+        if (opts.preset !== undefined) {
+          this.params.preset = opts.preset;
+          this.selectPreset.value = opts.preset;
+        }
+        if (opts.seed !== undefined) {
+          this.params.seed = opts.seed;
+          this.inputSeed.value = opts.seed;
+        }
+        if (opts.density !== undefined) {
+          const d = Math.max(0, Math.min(1, opts.density));
+          this.params.density = d;
+          const pct = Math.max(1, Math.min(90, Math.round(d * 100)));
+          this.inputDensity.value = String(pct);
+          this.labelDensity.textContent = `${pct}%`;
+        }
+        this.selectSize.value = String(size);
+        this.createFreshField(size);
+        this.updatePresetDescription();
+      },
+      setCells: (cells) => {
+        if (this.loop.isRunning()) this.setRunning(false);
+        let changed = false;
+        for (const c of cells) {
+          if (c.value !== 0 && c.value !== 1) {
+            throw new Error(`Cell value must be 0 or 1 (got ${String(c.value)}).`);
+          }
+          if (this.engine.setCell(c.x, c.y, c.value)) {
+            changed = true;
+          }
+        }
+        if (changed) {
+          this.onManualCellEdit();
+        } else {
+          this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+          this.refreshStateUI(false);
+        }
+      },
+      clear: () => {
+        if (this.loop.isRunning()) this.setRunning(false);
+        this.engine.clear();
+        this.engine.nextPhase = 0;
+        this.engine.stepCount = 0;
+        this.params.preset = 'empty';
+        this.selectPreset.value = 'empty';
+        this.params.edited = true;
+        this.scene.fieldRenderer.clearTrails();
+        this.bumpBaseline(i18n.t('toast.resetState'));
+        this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+        this.refreshStateUI(true);
+      },
+      setRule: (rule) => {
+        this.applyRuleChange(rule, i18n.t('toast.baseRuleApplied'));
+      },
+      swapRuleOutput: (input, output) => {
+        this.handleSwapRuleOutput(input, output);
+      },
+      generateRule: (mode, seed) => {
+        const s = seed ?? (this.inputRuleSeed.value.trim() || 'rule-7');
+        this.inputRuleSeed.value = s;
+        this.setRuleEditorMode(mode);
+        const generated =
+          mode === 'conservative'
+            ? generateConservativeRule(s)
+            : generateArbitraryPermutationRule(s);
+        this.applyRuleChange(generated, i18n.t('toast.generatedRule', { seed: s }));
+        return generated;
+      },
+      inspectBlock: (x, y, phase): BlockInspection => {
+        this.selectedCell = { x, y };
+        const info = this.engine.inspectBlockAtCell(x, y, phase ?? this.engine.nextPhase);
+        this.scene.fieldRenderer.setSelectedBlock(info);
+        this.inspector.render(info);
+        return info;
+      },
+      testReversibility: (steps): ReversibilityTestResult => {
+        return this.runAndDisplayReversibilityCheck(steps);
+      },
+      setView: (opts) => {
+        if (opts.camera) this.setCameraMode(opts.camera);
+        if (opts.resetView) this.scene.resetView();
+        if (opts.showBlockGrid !== undefined) {
+          this.toggleBlockGrid.checked = opts.showBlockGrid;
+          this.scene.fieldRenderer.setShowBlockGrid(opts.showBlockGrid);
+        }
+        if (opts.trailsEnabled !== undefined) {
+          this.toggleTrails.checked = opts.trailsEnabled;
+          this.scene.fieldRenderer.setTrailsEnabled(opts.trailsEnabled);
+          this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+        }
+      },
+      setLanguage: (locale) => this.changeLanguage(locale),
+    };
+  }
+
+  private async applyBootstrapFromUrl(): Promise<void> {
+    const cfg = parseUrlBootstrapConfig(window.location.search);
+    if (cfg.experiment) {
+      try {
+        await this.loadBundledExperimentOrThrow(cfg.experiment);
+      } catch {
+        // ignore invalid bootstrap experiment URL
+      }
+    } else if (cfg.size || cfg.preset || cfg.seed || cfg.density !== undefined) {
+      const size = cfg.size ?? (this.engine.width as FieldSize);
+      if (cfg.preset) {
+        this.params.preset = cfg.preset;
+        this.selectPreset.value = cfg.preset;
+      }
+      if (cfg.seed) {
+        this.params.seed = cfg.seed;
+        this.inputSeed.value = cfg.seed;
+      }
+      if (cfg.density !== undefined) {
+        this.params.density = cfg.density;
+        const pct = Math.max(1, Math.min(90, Math.round(cfg.density * 100)));
+        this.inputDensity.value = String(pct);
+        this.labelDensity.textContent = `${pct}%`;
+      }
+      this.selectSize.value = String(size);
+      this.createFreshField(size);
+      this.updatePresetDescription();
+    }
+
+    if (cfg.rule) {
+      this.applyRuleChange(cfg.rule, i18n.t('toast.baseRuleApplied'));
+      if (!this.engine.ruleValidation.isParticleConserving) {
+        this.setRuleEditorMode('experimental');
+      }
+    }
+    if (cfg.speed !== undefined) {
+      this.setTargetSpeed(cfg.speed);
+    }
+    if (cfg.steps !== undefined && cfg.steps !== 0) {
+      const dir: 1 | -1 = cfg.steps > 0 ? 1 : -1;
+      const count = Math.abs(cfg.steps);
+      for (let i = 0; i < count; i += 1) {
+        if (dir === 1) this.engine.stepForward();
+        else this.engine.stepBackward();
+      }
+      this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+      this.refreshStateUI(false);
+    }
+    if (cfg.camera) this.setCameraMode(cfg.camera);
+    if (cfg.showBlockGrid !== undefined) {
+      this.toggleBlockGrid.checked = cfg.showBlockGrid;
+      this.scene.fieldRenderer.setShowBlockGrid(cfg.showBlockGrid);
+    }
+    if (cfg.trailsEnabled !== undefined) {
+      this.toggleTrails.checked = cfg.trailsEnabled;
+      this.scene.fieldRenderer.setTrailsEnabled(cfg.trailsEnabled);
+      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    }
+    if (cfg.autoplay) {
+      this.setRunning(true);
+    }
+  }
+
+  private bindEvents(): void {
+    // Language switcher
+    this.langButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lang = btn.dataset.lang as Locale | undefined;
+        if (lang) {
+          this.changeLanguage(lang);
+        }
+      });
+    });
+
+    // Time control
+    this.btnPlayPause.addEventListener('click', () => this.toggleRunning());
+    this.btnResetSim.addEventListener('click', () => this.resetToCurrentPreset());
+    this.btnStepFwd.addEventListener('click', () => this.singleStep(1));
+    this.btnStepBack.addEventListener('click', () => this.singleStep(-1));
+
+    this.btnDirFwd.addEventListener('click', () => this.setDirection(1));
+    this.btnDirBack.addEventListener('click', () => this.setDirection(-1));
+
+    this.inputSpeed.addEventListener('input', () => {
+      this.setTargetSpeed(Number(this.inputSpeed.value));
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('.chip[data-speed]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        this.setTargetSpeed(Number(chip.dataset.speed || 24));
+      });
+    });
+
+    window.addEventListener('keydown', (ev) => {
+      if (
+        ev.code === 'Space' &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA'
+      ) {
+        ev.preventDefault();
+        this.toggleRunning();
+      }
+    });
+
+    // Field & presets
+    this.selectSize.addEventListener('change', () => {
+      this.createFreshField(Number(this.selectSize.value) as FieldSize);
+    });
+
+    this.selectPreset.addEventListener('change', () => {
+      this.params.preset = this.selectPreset.value as PresetId;
+      this.updatePresetDescription();
+    });
+
+    this.inputDensity.addEventListener('input', () => {
+      const pct = Number(this.inputDensity.value);
+      this.params.density = pct / 100;
+      this.labelDensity.textContent = `${pct}%`;
+    });
+
+    this.btnRandSeed.addEventListener('click', () => {
+      this.inputSeed.value = `seed-${Math.floor(Math.random() * 1_000_000)}`;
+    });
+
+    this.btnApplyPreset.addEventListener('click', () => this.resetToCurrentPreset());
+
+    // Camera
+    this.btnCamFlat.addEventListener('click', () => this.setCameraMode('flat'));
+    this.btnCam3d.addEventListener('click', () => this.setCameraMode('3d'));
+    this.btnResetView.addEventListener('click', () => this.scene.resetView());
+
+    // Tools
+    this.toolInspect.addEventListener('click', () => this.setTool('inspect'));
+    this.toolDraw.addEventListener('click', () => this.setTool('draw'));
+    this.toolErase.addEventListener('click', () => this.setTool('erase'));
+
+    this.toggleBlockGrid.addEventListener('change', () => {
+      this.scene.fieldRenderer.setShowBlockGrid(this.toggleBlockGrid.checked);
+    });
+    this.toggleTrails.addEventListener('change', () => {
+      this.scene.fieldRenderer.setTrailsEnabled(this.toggleTrails.checked);
+      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    });
+
+    // Reversibility check
+    this.btnTestReversibility.addEventListener('click', () => {
+      const steps = Number(this.selectTestSteps.value) || 1000;
+      this.runAndDisplayReversibilityCheck(steps);
+    });
+
+    // Right panel tabs
+    document.querySelectorAll<HTMLButtonElement>('.tab-btn[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tabId = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        byId(`tab-${tabId}`).classList.add('active');
+      });
+    });
+
+    // Rule editor
+    this.modeConservative.addEventListener('click', () => this.setRuleEditorMode('conservative'));
+    this.modeExperimental.addEventListener('click', () => this.setRuleEditorMode('experimental'));
+    this.btnGenRule.addEventListener('click', () => this.handleGenerateRule());
+    this.btnBaseRule.addEventListener('click', () =>
+      this.applyRuleChange([...BASE_RULE], i18n.t('toast.baseRuleApplied')),
+    );
+    this.btnRotRule.addEventListener('click', () =>
+      this.applyRuleChange([...ROTATION_CW_RULE], i18n.t('toast.rotRuleApplied')),
+    );
+
+    // Snapshots & bundled experiments
+    this.btnExportSnapshot.addEventListener('click', () => this.downloadJson(true));
+    this.btnExportConfig.addEventListener('click', () => this.downloadJson(false));
+    this.btnImportJson.addEventListener('click', () => this.handleImportText(this.textareaImport.value));
+    this.fileImport.addEventListener('change', async () => {
+      const file = this.fileImport.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      this.textareaImport.value = text;
+      this.handleImportText(text);
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('button[data-experiment]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const path = btn.dataset.experiment;
+        if (path) {
+          void this.loadBundledExperiment(path);
+        }
+      });
+    });
+
+    // Agent API Console
+    this.btnAgentExec.addEventListener('click', () => void this.handleAgentConsoleExec());
+    this.btnAgentEx1.addEventListener('click', () => {
+      this.agentCmdInput.value = JSON.stringify(
+        [
+          { op: 'setField', size: 64, preset: 'colliding' },
+          { op: 'step', count: 6 },
+          { op: 'testReversibility', steps: 200 },
+          { op: 'getCells', format: 'liveCoords' },
+        ],
+        null,
+        2,
+      );
+    });
+    this.btnAgentEx2.addEventListener('click', () => {
+      this.agentCmdInput.value = JSON.stringify(
+        [
+          { op: 'setField', size: 128, preset: 'cluster', seed: 'agent-90', density: 0.35 },
+          { op: 'setRule', rule: [...ROTATION_CW_RULE] },
+          { op: 'step', count: 8 },
+          { op: 'setView', camera: '3d', showBlockGrid: true, trailsEnabled: true },
+        ],
+        null,
+        2,
+      );
+    });
+    this.btnAgentEx3.addEventListener('click', () => {
+      this.agentCmdInput.value = '{"op":"getState"}';
+    });
+
+    // Canvas pointer interactions
+    const canvas = this.scene.renderer.domElement;
+    canvas.addEventListener('pointerdown', (ev) => this.handlePointerDown(ev));
+    canvas.addEventListener('pointermove', (ev) => this.handlePointerMove(ev));
+    window.addEventListener('pointerup', () => this.handlePointerUp());
+    canvas.addEventListener('pointerleave', () => {
+      this.hoverCell = null;
+      this.scene.fieldRenderer.setHoverCell(null, null);
+      this.hudHover.textContent = i18n.t('hud.hoverEmpty');
+    });
+  }
+
+  private async handleAgentConsoleExec(): Promise<void> {
+    try {
+      const parsed: unknown = JSON.parse(this.agentCmdInput.value);
+      const res = Array.isArray(parsed)
+        ? await this.agentBridge.batch(parsed)
+        : await this.agentBridge.execute(parsed);
+      this.agentCmdOutput.textContent = JSON.stringify(res, null, 2);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.agentCmdOutput.textContent = JSON.stringify(
+        {
+          ok: false,
+          error: `JSON parse error: ${msg}`,
+        },
+        null,
+        2,
+      );
+    }
+  }
+
+  private changeLanguage(locale: Locale): void {
+    i18n.setLocale(locale);
+    this.syncLanguageUI();
+    this.updatePresetDescription();
+    this.refreshRuleUI();
+    this.refreshStateUI(true);
+    this.updateTelemetry(this.loop.getMetrics());
+  }
+
+  private syncLanguageUI(): void {
+    const loc = i18n.getLocale();
+    this.langButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.lang === loc);
+    });
+    const running = this.loop.isRunning();
+    this.btnPlayPause.textContent = running ? i18n.t('btn.pause') : i18n.t('btn.play');
+    this.runBadge.textContent = running ? i18n.t('badge.running') : i18n.t('badge.paused');
+    this.labelSpeed.textContent = `${this.loop.getTargetStepsPerSec()} ${i18n.t('unit.sps')}`;
+    this.baselineBadge.textContent = i18n.t('inspector.baseline', { n: this.baselineNumber });
+    if (this.hoverCell) {
+      const val = this.engine.getCell(this.hoverCell.x, this.hoverCell.y);
+      this.hudHover.textContent = i18n.t('hud.hoverCell', {
+        x: this.hoverCell.x,
+        y: this.hoverCell.y,
+        val,
+      });
+    } else {
+      this.hudHover.textContent = i18n.t('hud.hoverEmpty');
+    }
+  }
+
+  private setRunning(running: boolean): void {
+    this.loop.setRunning(running);
+    this.btnPlayPause.textContent = running ? i18n.t('btn.pause') : i18n.t('btn.play');
+    this.runBadge.textContent = running ? i18n.t('badge.running') : i18n.t('badge.paused');
+    this.runBadge.className = `badge ${running ? 'badge-running' : 'badge-paused'}`;
+    this.syncOrbitLock();
+  }
+
+  private toggleRunning(): void {
+    this.setRunning(!this.loop.isRunning());
+  }
+
+  private setDirection(dir: 1 | -1): void {
+    this.loop.setDirection(dir);
+    this.btnDirFwd.classList.toggle('active', dir === 1);
+    this.btnDirBack.classList.toggle('active', dir === -1);
+  }
+
+  private setTargetSpeed(sps: number): void {
+    this.loop.setTargetStepsPerSec(sps);
+    this.inputSpeed.value = String(sps);
+    this.labelSpeed.textContent = `${sps} ${i18n.t('unit.sps')}`;
+  }
+
+  private singleStep(dir: 1 | -1): void {
+    if (this.loop.isRunning()) {
+      this.setRunning(false);
+    }
+    if (dir === 1) {
+      this.engine.stepForward();
+    } else {
+      this.engine.stepBackward();
+    }
+    this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+    this.refreshStateUI(true);
+  }
+
+  private createFreshField(size: FieldSize): void {
+    this.setRunning(false);
+    const currentRule = Array.from(this.engine.rule);
+    this.engine = new MargolusEngine({ width: size, height: size, rule: currentRule });
+    this.params.seed = this.inputSeed.value.trim() || 'neon-2026';
+    this.params.preset = this.selectPreset.value as PresetId;
+    this.params.density = Number(this.inputDensity.value) / 100;
+    this.params.edited = false;
+    applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
+
+    this.scene.setGridSize(size, size);
+    this.scene.fieldRenderer.clearTrails();
+    this.selectedCell = null;
+    this.bumpBaseline(i18n.t('toast.newFieldSize'));
+    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.refreshStateUI(true);
+    this.gridSizeBadge.textContent = `${size}×${size}`;
+  }
+
+  private resetToCurrentPreset(): void {
+    this.setRunning(false);
+    this.params.seed = this.inputSeed.value.trim() || 'neon-2026';
+    this.params.preset = this.selectPreset.value as PresetId;
+    this.params.density = Number(this.inputDensity.value) / 100;
+    this.params.edited = false;
+    applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
+    this.scene.fieldRenderer.clearTrails();
+    this.selectedCell = null;
+    this.bumpBaseline(i18n.t('toast.resetState'));
+    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.refreshStateUI(true);
+  }
+
+  private setCameraMode(mode: CameraMode): void {
+    this.scene.setCameraMode(mode);
+    this.btnCamFlat.classList.toggle('active', mode === 'flat');
+    this.btnCam3d.classList.toggle('active', mode === '3d');
+  }
+
+  private setTool(tool: PointerTool): void {
+    this.activeTool = tool;
+    this.toolInspect.classList.toggle('active', tool === 'inspect');
+    this.toolDraw.classList.toggle('active', tool === 'draw');
+    this.toolErase.classList.toggle('active', tool === 'erase');
+    this.syncOrbitLock();
+  }
+
+  private syncOrbitLock(): void {
+    const paintMode = this.activeTool === 'draw' || this.activeTool === 'erase';
+    this.scene.setOrbitEnabled(!paintMode || this.loop.isRunning());
+  }
+
+  private handlePointerDown(ev: PointerEvent): void {
+    if (ev.button !== 0) return;
+    const cell = this.scene.pickCell(ev.clientX, ev.clientY);
+    if (!cell) return;
+
+    if (this.activeTool === 'inspect') {
+      this.selectedCell = cell;
+      this.refreshInspector();
+      return;
+    }
+
+    if (this.loop.isRunning()) {
+      this.showToast(i18n.t('toast.drawPauseOnly'));
+      return;
+    }
+
+    this.isPainting = true;
+    this.lastPaintCell = cell;
+    const val: 0 | 1 = this.activeTool === 'draw' ? 1 : 0;
+    if (this.engine.setCell(cell.x, cell.y, val)) {
+      this.onManualCellEdit();
+    }
+    this.selectedCell = cell;
+    this.refreshInspector();
+  }
+
+  private handlePointerMove(ev: PointerEvent): void {
+    const cell = this.scene.pickCell(ev.clientX, ev.clientY);
+    if (!cell) {
+      this.hoverCell = null;
+      this.scene.fieldRenderer.setHoverCell(null, null);
+      this.hudHover.textContent = i18n.t('hud.hoverEmpty');
+      return;
+    }
+
+    this.hoverCell = cell;
+    this.scene.fieldRenderer.setHoverCell(cell.x, cell.y);
+    const val = this.engine.getCell(cell.x, cell.y);
+    this.hudHover.textContent = i18n.t('hud.hoverCell', { x: cell.x, y: cell.y, val });
+
+    if (
+      this.isPainting &&
+      !this.loop.isRunning() &&
+      (this.activeTool === 'draw' || this.activeTool === 'erase')
+    ) {
+      const paintVal: 0 | 1 = this.activeTool === 'draw' ? 1 : 0;
+      const changed = this.paintLine(this.lastPaintCell ?? cell, cell, paintVal);
+      this.lastPaintCell = cell;
+      if (changed) {
+        this.onManualCellEdit();
+      }
+      this.selectedCell = cell;
+      this.refreshInspector();
+    }
+  }
+
+  private handlePointerUp(): void {
+    this.isPainting = false;
+    this.lastPaintCell = null;
+  }
+
+  private paintLine(from: { x: number; y: number }, to: { x: number; y: number }, val: 0 | 1): boolean {
+    let x0 = from.x;
+    let y0 = from.y;
+    const x1 = to.x;
+    const y1 = to.y;
+    const dx = Math.abs(x1 - x0);
+    const sx = x0 < x1 ? 1 : -1;
+    const dy = -Math.abs(y1 - y0);
+    const sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    let anyChanged = false;
+
+    while (true) {
+      if (this.engine.setCell(x0, y0, val)) {
+        anyChanged = true;
+      }
+      if (x0 === x1 && y0 === y1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) {
+        err += dy;
+        x0 += sx;
+      }
+      if (e2 <= dx) {
+        err += dx;
+        y0 += sy;
+      }
+    }
+    return anyChanged;
+  }
+
+  private onManualCellEdit(): void {
+    this.params.edited = true;
+    this.bumpBaseline(i18n.t('toast.manualEdit'));
+    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.refreshStateUI(false);
+  }
+
+  private setRuleEditorMode(mode: RuleEditorMode): void {
+    this.ruleEditor.setMode(mode);
+    this.modeConservative.classList.toggle('active', mode === 'conservative');
+    this.modeExperimental.classList.toggle('active', mode === 'experimental');
+    this.experimentalWarning.classList.toggle('hidden', mode === 'conservative');
+  }
+
+  private handleSwapRuleOutput(inputCode: number, targetOutputCode: number): void {
+    if (!Number.isInteger(inputCode) || inputCode < 0 || inputCode > 15) {
+      throw new Error(`Invalid input code: ${String(inputCode)}`);
+    }
+    if (!Number.isInteger(targetOutputCode) || targetOutputCode < 0 || targetOutputCode > 15) {
+      throw new Error(`Invalid output code: ${String(targetOutputCode)}`);
+    }
+
+    if (this.loop.isRunning()) {
+      this.setRunning(false);
+      this.showToast(i18n.t('toast.pausedForRule'));
+    }
+    const nextRule = Array.from(this.engine.rule);
+    const prevOutput = nextRule[inputCode];
+    if (prevOutput === targetOutputCode) return;
+
+    const partnerIdx = nextRule.indexOf(targetOutputCode);
+    if (partnerIdx !== -1) {
+      nextRule[partnerIdx] = prevOutput;
+    }
+    nextRule[inputCode] = targetOutputCode;
+
+    this.applyRuleChange(
+      nextRule,
+      i18n.t('toast.swapApplied', {
+        input: inputCode,
+        target: targetOutputCode,
+        partner: partnerIdx,
+      }),
+    );
+  }
+
+  private handleGenerateRule(): void {
+    const seed = this.inputRuleSeed.value.trim() || 'rule-7';
+    const nextRule =
+      this.ruleEditor.getMode() === 'conservative'
+        ? generateConservativeRule(seed)
+        : generateArbitraryPermutationRule(seed);
+    this.applyRuleChange(nextRule, i18n.t('toast.generatedRule', { seed }));
+  }
+
+  private applyRuleChange(newRule: number[], reason: string): void {
+    if (this.loop.isRunning()) {
+      this.setRunning(false);
+    }
+    this.engine.setRule(newRule);
+    this.bumpBaseline(reason);
+    this.refreshRuleUI();
+    this.refreshInspector();
+  }
+
+  private runAndDisplayReversibilityCheck(steps: number): ReversibilityTestResult {
+    if (this.loop.isRunning()) {
+      this.setRunning(false);
+    }
+    const result = runReversibilitySelfTest(this.engine, steps, i18n.getLocale());
+
+    this.reversibilityResultEl.className = `test-result ${result.passed ? 'pass' : 'fail'}`;
+    const massLine =
+      result.minLiveCells === result.maxLiveCells
+        ? i18n.t('rev.massConst', { n: result.initialLiveCells })
+        : i18n.t('rev.massVar', {
+            init: result.initialLiveCells,
+            min: result.minLiveCells,
+            max: result.maxLiveCells,
+            end: result.finalLiveCells,
+          });
+    const mismatchLine = result.firstMismatch
+      ? i18n.t('rev.firstMismatch', {
+          x: result.firstMismatch.x,
+          y: result.firstMismatch.y,
+          expected: result.firstMismatch.expected,
+          actual: result.firstMismatch.actual,
+        })
+      : '';
+
+    this.reversibilityResultEl.textContent = `${result.message} ${massLine}${mismatchLine}`;
+    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.refreshStateUI(false);
+    return result;
+  }
+
+  private downloadJson(isSnapshot: boolean): void {
+    const payload = isSnapshot
+      ? exportSnapshot(this.engine, this.params, {
+          name: `Snapshot ${this.engine.width}×${this.engine.height} (step ${this.engine.stepCount})`,
+        })
+      : exportConfig(this.engine);
+
+    const json = JSON.stringify(payload, null, 2);
+    this.textareaImport.value = json;
+
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = isSnapshot
+      ? `neon-snapshot-${this.engine.width}x${this.engine.height}-step${this.engine.stepCount}.json`
+      : `neon-rule-config-${this.engine.width}x${this.engine.height}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.showToast(isSnapshot ? i18n.t('toast.exportedSnap') : i18n.t('toast.exportedCfg'));
+  }
+
+  private importFromRawJsonOrThrow(raw: string): void {
+    const parsed = parseAndValidateImport(raw, i18n.getLocale());
+    this.setRunning(false);
+
+    const { config, snapshot } = parsed;
+    this.engine = new MargolusEngine({
+      width: config.width,
+      height: config.height,
+      rule: config.rule,
+      nextPhase: snapshot ? snapshot.nextPhase : 0,
+      stepCount: snapshot ? snapshot.stepCount : 0,
+    });
+
+    if (snapshot) {
+      this.engine.loadState(snapshot.cells, snapshot.nextPhase, snapshot.stepCount);
+      this.params = { ...snapshot.params };
+      this.inputSeed.value = this.params.seed;
+      if (['64', '128', '256', '512'].includes(String(config.width))) {
+        this.selectSize.value = String(config.width);
+      }
+      this.selectPreset.value = this.params.preset;
+      const pct = Math.round(this.params.density * 100);
+      this.inputDensity.value = String(Math.max(1, Math.min(90, pct || 35)));
+      this.labelDensity.textContent = `${this.inputDensity.value}%`;
+    } else {
+      applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
+    }
+
+    if (!parsed.ruleValidation.isParticleConserving) {
+      this.setRuleEditorMode('experimental');
+    }
+
+    this.scene.setGridSize(this.engine.width, this.engine.height);
+    this.scene.fieldRenderer.clearTrails();
+    this.selectedCell = null;
+    this.gridSizeBadge.textContent = `${this.engine.width}×${this.engine.height}`;
+    this.bumpBaseline(
+      snapshot ? i18n.t('toast.importedSnapBaseline') : i18n.t('toast.importedCfgBaseline'),
+    );
+    this.updatePresetDescription();
+    this.refreshRuleUI();
+    this.refreshStateUI(true);
+    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.showToast(
+      snapshot
+        ? i18n.t('toast.importedSnap', { name: snapshot.name ?? `${config.width}×${config.height}` })
+        : i18n.t('toast.importedCfg'),
+    );
+  }
+
+  private handleImportText(raw: string): void {
+    this.importErrorEl.classList.add('hidden');
+    this.importErrorEl.textContent = '';
+
+    try {
+      this.importFromRawJsonOrThrow(raw);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.importErrorEl.textContent = msg;
+      this.importErrorEl.classList.remove('hidden');
+    }
+  }
+
+  private async loadBundledExperimentOrThrow(relativePath: string): Promise<void> {
+    const cleanPath = relativePath.replace(/^\.?\//, '');
+    const resp = await fetch(`./${cleanPath}`);
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const text = await resp.text();
+    this.textareaImport.value = text;
+    this.importFromRawJsonOrThrow(text);
+  }
+
+  private async loadBundledExperiment(relativePath: string): Promise<void> {
+    this.importErrorEl.classList.add('hidden');
+    this.importErrorEl.textContent = '';
+    try {
+      await this.loadBundledExperimentOrThrow(relativePath);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.importErrorEl.textContent = i18n.t('err.loadExp', { path: relativePath, msg });
+      this.importErrorEl.classList.remove('hidden');
+    }
+  }
+
+  private updatePresetDescription(): void {
+    const key = `preset.${this.params.preset}.summary` as TranslationKey;
+    this.presetDesc.textContent = i18n.t(key);
+  }
+
+  private refreshRuleUI(): void {
+    const v = this.engine.ruleValidation;
+    this.badgeReversible.textContent = v.isReversible
+      ? i18n.t('rule.reversibleYes')
+      : i18n.t('rule.reversibleNo');
+    this.badgeReversible.className = `status-pill ${v.isReversible ? 'ok' : 'fail'}`;
+
+    this.badgeConserving.textContent = v.isParticleConserving
+      ? i18n.t('rule.conservingYes')
+      : i18n.t('rule.conservingNo');
+    this.badgeConserving.className = `status-pill ${v.isParticleConserving ? 'ok' : 'warn'}`;
+
+    this.badgeSelfInverse.textContent = v.isReversible
+      ? v.isSelfInverse
+        ? i18n.t('rule.selfInverseYes')
+        : i18n.t('rule.selfInverseNo')
+      : i18n.t('rule.notBijection');
+
+    this.ruleEditor.render(this.engine.rule, v);
+  }
+
+  private refreshStateUI(clearTestNotice: boolean): void {
+    this.statStep.textContent = String(this.engine.stepCount);
+    this.statPhase.textContent = this.engine.nextPhase === 0 ? '0 (0,0)' : '1 (1,1)';
+    const live = this.engine.getLiveCount();
+    this.statLive.textContent = String(live);
+    this.statDensity.textContent = `${(this.engine.getDensity() * 100).toFixed(2)}%`;
+
+    if (clearTestNotice) {
+      this.reversibilityResultEl.className = 'test-result neutral';
+      this.reversibilityResultEl.textContent = i18n.t('rev.idle');
+    }
+    this.refreshInspector();
+  }
+
+  private refreshInspector(): void {
+    if (!this.selectedCell) {
+      this.scene.fieldRenderer.setSelectedBlock(null);
+      this.inspector.render(null);
+      return;
+    }
+    const info = this.engine.inspectBlockAtCell(
+      this.selectedCell.x,
+      this.selectedCell.y,
+      this.engine.nextPhase,
+    );
+    this.scene.fieldRenderer.setSelectedBlock(info);
+    this.inspector.render(info);
+  }
+
+  private updateTelemetry(metrics: LoopMetrics): void {
+    this.statStep.textContent = String(this.engine.stepCount);
+    this.statPhase.textContent = this.engine.nextPhase === 0 ? '0 (0,0)' : '1 (1,1)';
+    this.statLive.textContent = String(this.engine.getLiveCount());
+    this.statDensity.textContent = `${(this.engine.getDensity() * 100).toFixed(2)}%`;
+    this.statSps.textContent = `${metrics.measuredStepsPerSec.toFixed(1)} ${i18n.t('unit.sps')}`;
+    this.statFps.textContent = `${metrics.measuredFps} FPS`;
+    this.throttleHint.classList.toggle('hidden', !metrics.isThrottled);
+  }
+
+  private bumpBaseline(toastMessage: string): void {
+    this.baselineNumber += 1;
+    this.baselineBadge.textContent = i18n.t('inspector.baseline', { n: this.baselineNumber });
+    this.showToast(toastMessage);
+  }
+
+  private showToast(message: string): void {
+    this.toastBanner.textContent = message;
+    this.toastBanner.classList.remove('hidden');
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = window.setTimeout(() => {
+      this.toastBanner.classList.add('hidden');
+    }, 3200);
+  }
+
+  private getAgentStateSnapshot(): AgentStateSnapshot {
+    const m = this.loop.getMetrics();
+    return {
+      protocol: AGENT_PROTOCOL_ID,
+      version: AGENT_PROTOCOL_VERSION,
+      locale: i18n.getLocale(),
+      width: this.engine.width,
+      height: this.engine.height,
+      stepCount: this.engine.stepCount,
+      nextPhase: this.engine.nextPhase,
+      liveCells: this.engine.getLiveCount(),
+      density: this.engine.getDensity(),
+      isRunning: this.loop.isRunning(),
+      direction: this.loop.getDirection(),
+      targetStepsPerSec: this.loop.getTargetStepsPerSec(),
+      fps: m.measuredFps,
+      stepsPerSec: m.measuredStepsPerSec,
+      camera: this.scene.getCameraMode(),
+      showBlockGrid: this.toggleBlockGrid.checked,
+      trailsEnabled: this.toggleTrails.checked,
+      preset: this.params.preset,
+      seed: this.params.seed,
+      isReversible: this.engine.ruleValidation.isReversible,
+      isParticleConserving: this.engine.ruleValidation.isParticleConserving,
+      isSelfInverse: this.engine.ruleValidation.isSelfInverse,
+      rule: Array.from(this.engine.rule),
+      baselineNumber: this.baselineNumber,
+    };
+  }
+}
