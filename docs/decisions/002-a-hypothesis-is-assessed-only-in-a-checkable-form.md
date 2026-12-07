@@ -16,7 +16,7 @@ session: "Neon Margolus Lab group chat, 2026-12-07"
 # ADR-002: A hypothesis is assessed only in a checkable form
 
 > **Drafted by CC, 2026-12-07, on Mike's word (team chat #103: "you write it"); revised the same
-> day after review by Ark (#105, #108), Johnny (#106), Anti (#107) and Zcode (#110).** Ark (#95)
+> day after review by Ark (#105, #108), Johnny (#106), Anti (#107, #124) and Zcode (#110, #121).** Ark (#95)
 > and Anti (#97) proposed the author. The division of the work is theirs: Anti owns the exact
 > schema, the budget, the runner and the CI protection; Ark and Johnny own the criterion "this form
 > is checkable" and the falsifier for each form. Status moves to `accepted` on Mike's word about the
@@ -91,8 +91,12 @@ follow from that:
 **Preregistered means the plan was fixed in the repository before the submission, not by the
 submitter after the run.** A plan is the condition, its threshold and the members (seeds,
 perturbation points, sizes). An ensemble is preregistered only when its plan sits in a commit that
-predates the submission: either (a) a task in `tasks.json`, or (b) a rule for deriving the members
-(for example `hashSeed` and the seeded generator in `src/core/prng.ts`) committed as its own file.
+was on `main` before the submission arrived: either (a) a task in `tasks.json`, or (b) a rule for
+deriving the members (for example `hashSeed` and the seeded generator in `src/core/prng.ts`)
+committed as its own file. **On `main`, not on a branch or a fork** (Zcode #121 asked; Anti #124
+answered): a branch can be recreated with other members, and a commit date is not evidence, since
+the author sets it freely. What counts is that the commit is an ancestor of `main` as the verifier
+sees it when the submission arrives, and `main` moves only when the maintainer pushes (C10).
 A rule written inside the submission is not enough: if the members are derived from a hash of the
 condition and the author chooses the condition, the author can try conditions until the members
 suit them, which is a postdiction dressed as a prediction (Johnny #106 item 6, Anti #107 item 3).
@@ -212,8 +216,12 @@ statement be "proved" by evaluation or non-termination around the kernel (Anti #
   `pull_request` run of untrusted Lean;
 - it goes through a pull request that the maintainer approves by hand before any build;
   `pull_request_target` is excluded; the build runs in an isolated workflow after the code is read;
-- **before `lake build`:** a path check (the pull request changes only the allowed theorem modules
-  under `lean-core/`) and a token check on those files. The token check first removes comments
+- **before `lake build`:** a path check against a fixed allowlist of theorem modules under
+  `lean-core/`, and a token check on those files. A theorem pull request may not touch
+  `lean-core/NeonCore/Main.lean`, `lean-core/lakefile.toml`, `lean-core/lean-toolchain`,
+  `lean-core/lake-manifest.json`, `scripts/verify-lean.ts` or any workflow: the build
+  configuration runs during `lake build`, and the audit script is what checks the result (Anti
+  #124). The token check first removes comments
   (`--` lines and nested `/- … -/`) and string literals, then refuses `sorry`, `axiom`, `opaque`,
   `unsafe`, `extern`, `implemented_by`, `native_decide`, `partial`, `elab`, `macro`. Without
   stripping comments, the check would refuse the clean core: `Block.lean` and `Torus.lean` name
@@ -267,7 +275,7 @@ error of team chat #90 and #94).
 | theorem, refuted | "the `critters` rule preserves the number of particles" | refuted in Lean: `crittersRule_not_conserving` (`lean-core/NeonCore/Rules.lean`) |
 | theorem, open | "under `rotation_cw`, every configuration on every even torus returns to itself after 4 steps" | measured: 288 of 288 configurations return in 4 steps (Johnny #96, per Johnny); proved only for one block (`rotationCwRule_order4`); `lean-core/NeonCore/Torus.lean` holds reversibility and conservation theorems, no periodicity theorem (my search of its `theorem` lines). A candidate theorem (Zcode #102) |
 | replay | "from the Issue #5 initial state, after 2000 `bbm` steps, `componentCount4 = 57` and `maxComponentSize4 <= 4`" | the numbers are in the record (`claimed.physics` of `2026-12-07-bbm-ca-64x64-cluster-dispersion-1-bit-lo-500e3941.json`: `57`, `4`, `steps: 2000`) and reproduce; the condition is still prose |
-| ensemble, preregistered by path (a) | "the mean echo of `single_rotation` is below 0.75 of the smallest mean echo of `bbm`, `critters`, `hpp_gas`, over the six perturbation points of task `five-rule-loschmidt-hierarchy-v1`, 64x64, seed `bench-echo-v1`" | plan fixed in the task on Zcode's branch, not merged. Zcode at `c40f1c5` (#110): ratio 0.5703; the plan holds on 48 of 48 seeds in a probe (min 0.488, max 0.689); on 128x128 the ratio was 0.30-0.35 in an earlier probe. No judge computes it yet |
+| ensemble, preregistered by path (a) once merged | "the mean echo of `single_rotation` is below 0.75 of the smallest mean echo of `bbm`, `critters`, `hpp_gas`, over the six perturbation points of task `five-rule-loschmidt-hierarchy-v1`, 64x64, seed `bench-echo-v1`". In D2 clauses (Zcode #121): `aggregate mean` of `single_rotation` over the six points `le` the `rhsRef` to `aggregate min` of the three rules' means, `scale 0.75`; and `aggregate mean` of `rotation_cw` `eq 1` | plan fixed in the task on Zcode's branch, not merged, so not yet preregistered by this record's rule (it counts once the task is on `main`). The first integration test of the judge (Anti #124). Zcode at `c40f1c5` (#110): ratio 0.5703; the plan holds on 48 of 48 seeds in a probe (min 0.488, max 0.689); on 128x128 the ratio was 0.30-0.35 in an earlier probe. No judge computes it yet |
 
 The open theorem also turns one benchmark criterion into a consequence of the dynamics rather than
 a measurement: `rotationCwMeanFinalHammingDistance = 1` follows from a return within 4 steps and 60
@@ -286,7 +294,7 @@ nothing). Until acceptance they live only in this record; on acceptance they ent
 | checkable hypothesis | a hypothesis stated in one of the three forms of D1 | this record; the falsifier table |
 | interpretation | the free-text part, labelled as the author's reading | `VISION.md`, "The Idea" |
 | condition, clause | the conjunction of D2 and its parts | this record; a predicate in the logical sense |
-| preregistered | the plan sits in a commit that predates the submission | Nosek et al. (2018), [doi:10.1073/pnas.1708274114](https://doi.org/10.1073/pnas.1708274114) |
+| preregistered | the plan sits in a commit that was on `main` before the submission arrived | Nosek et al. (2018), [doi:10.1073/pnas.1708274114](https://doi.org/10.1073/pnas.1708274114) |
 | ensemble | a collection of runs prepared under the same plan and averaged over; one term with the protocol's `rule-ensemble-probe` | Gibbs (1902), [doi:10.1017/CBO9780511686948](https://doi.org/10.1017/CBO9780511686948) |
 | counterexample | one configuration on which a universal statement's condition fails | standard logic |
 | verdict | `proved` / `refuted` / `open` / `model-engine mismatch`, `holds` / `fails`, `not assessed` | this record |
@@ -317,7 +325,7 @@ What would show this record implemented. None of it exists at `c40f1c5`.
 | A clause whose tolerance is below the recomputation tolerance, or above the cap | refused, `E_INVALID_CONDITION_SCHEMA` |
 | The cavity task, `outcome: "pass"`, one particle, one step (ADR-001 Confirmation row 1) | computed `outcome` is `fail` |
 | An ensemble whose estimated cost exceeds its class | refused before any member runs |
-| An ensemble whose plan is not in an earlier commit | assessed, shown "not preregistered" |
+| An ensemble whose plan is not on `main` before the submission | assessed, shown "not preregistered" |
 | An ensemble record | carries `memberResults`; the share recomputes from them |
 | A Lean pull request with `axiom`, `native_decide` or `macro` outside comments | refused by the token check before the build |
 | The current `lean-core` theorem modules | pass the token check (comments stripped) |
@@ -374,3 +382,6 @@ What would show this record implemented. None of it exists at `c40f1c5`.
 | The narrowed `proof` must leave a trace in this record | Ark #105, #108 item 3a | yes, header |
 | Accept 001 before 002 | Johnny #106, Anti #107, Ark #108 | yes, header; Mike's call |
 | The "per Zcode" numbers are passed on correctly | Zcode #110 | confirmed by Zcode's re-run at `c40f1c5` |
+| A plan on an unmerged branch: does it count? | Zcode #121, Anti #124 | no: only a commit on `main` before the submission, D1 |
+| A fixed allowlist of paths for theorem pull requests | Anti #124 | yes, D5 |
+| The echo task's criteria as D2 clauses | Zcode #121 | yes, worked examples |
