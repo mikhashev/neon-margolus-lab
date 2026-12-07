@@ -32,9 +32,9 @@ Exact discrete observables and dynamical probes in [`src/core/physics.ts`](./src
 
 1. **Formal Protocol Definitions:** Exact formulas, Parseval normalization, and coordinate conventions in [`public/agent-protocol.json`](./public/agent-protocol.json) and [`public/llms.txt`](./public/llms.txt).
 2. **2D Torus FFT & Structure Factor $S(k)$:** Pure-TypeScript radix-2 2D FFT (`computeStructureFactor` / `measurePhysics`) verifying exact Parseval mean $1 - \rho$ (`parsevalMeanS` / `expectedWhiteNoiseS`) and radial binning up to Nyquist corners.
-3. **Microscopic Block Velocity & Momentum Conservation:** Active-phase 2×2 momentum `(px, py)` for isolated single-particle codes `1, 2, 4, 8` plus general 1-step `ruleDisplacementCurrent` `(jx, jy)` verified conserved across head-on collisions. Decided rename (`#81`, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)): protocol keys `canonicalPx`/`canonicalPy` will move to `isolatedParticleMomentum`.
-4. **Mode Relaxation Probe & Toroidal Components:** Rule-ensemble cosine Fourier mode relaxation (`measureDiffusion`, `scope: "rule-ensemble-probe"`) plus 4/8-connected toroidal BFS component clustering (`components`). Decided rename (`#81`, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)): `measureDiffusion` will move to `modeRelaxationDiffusion`; note that for `hpp_gas` the relaxation rate depends on wavenumber $k$ rather than reducing to a single density-only $D(\rho)$ (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC`).
-5. **Loschmidt Echo / Damage Spreading:** `measureLoschmidtEcho` contrasting integrable dynamics (`ROTATION_CW_RULE`, 1-bit localization) against nonlinear scrambling (`BASE_RULE`).
+3. **Microscopic Block Velocity & Momentum Conservation:** Active-phase 2×2 momentum `(px, py)` for isolated single-particle codes `1, 2, 4, 8` plus general 1-step `ruleDisplacementCurrent` `(jx, jy)` verified conserved across head-on collisions. Decided rename (`#81`, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)): the quantity is renamed to `isolatedParticleMomentum`; the code and protocol field change is open.
+4. **Mode Relaxation Probe & Toroidal Components:** Rule-ensemble cosine Fourier mode relaxation (`measureDiffusion`, `scope: "rule-ensemble-probe"`) plus 4/8-connected toroidal BFS component clustering (`components`). Decided rename (`#81`, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)): the result field becomes `modeRelaxationDiffusion` while the operation `measureDiffusion` keeps its name; the code and protocol change is open; note that for `hpp_gas` the relaxation rate depends on wavenumber $k$ rather than reducing to a single density-only $D(\rho)$ (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC`).
+5. **Loschmidt Echo / Damage Spreading:** `measureLoschmidtEcho` contrasting localized 1-bit echo under `ROTATION_CW_RULE` against spreading damage under `BASE_RULE`.
 
 *Known gaps:* Pending renames (`isolatedParticleMomentum`, `modeRelaxationDiffusion`) not yet applied to protocol/code, and `hpp_gas` mode decay dependence on wavenumber (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC`).
 
@@ -47,11 +47,11 @@ Canonical 2×2 rule tables, BBM-CA circuits, and comparative experiments:
 1. **Margolus BBM-CA Identity (`src/core/rules.ts`):** *(Done)*
    - `BASE_RULE` (`BBM_RULE`, `1↔8, 2↔4, 6↔9`, all other 10 codes fixed) as the exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model Cellular Automaton.
 2. **Canonical Reversible Rule Catalog (`CANONICAL_RULES`, `resolveRuleName`):** *(Done)*
-   - Exported `CRITTERS_RULE` (order-4 universal invertible non-conserving rule with 4-cell period-2 gliders), `HPP_GAS_RULE` (Toffoli & Margolus 1987 Ch. 12 §12.3 HPP-GAS particle-hole symmetric rule supporting undamped cosine waves and nonlinear Loschmidt scrambling; distinct from `TM-GAS` — the `tm_gas` alias was removed in `7d6c44d`), and `SINGLE_ROTATION_RULE` (order-4 diffusive rule; `pair_rotation` alias removed in `4f5a1b5`), wired across the Rule tab UI (`EN` / `RU` / `ZH`), `?rule=` URL param, Node CLI `--rule`, and Agent Protocol (`listRules`, `setRule.name`).
+   - Exported `CRITTERS_RULE` (order-4 universal invertible non-conserving rule with 4-cell period-2 gliders), `HPP_GAS_RULE` (Toffoli & Margolus 1987 Ch. 12 §12.3 HPP-GAS particle-hole symmetric rule supporting undamped cosine waves and spreading Loschmidt damage; distinct from `TM-GAS` — the `tm_gas` alias was removed in `7d6c44d`), and `SINGLE_ROTATION_RULE` (order-4 diffusive rule; `pair_rotation` alias removed in `4f5a1b5`), wired across the Rule tab UI (`EN` / `RU` / `ZH`), `?rule=` URL param, Node CLI `--rule`, and Agent Protocol (`listRules`, `setRule.name`).
 3. **Bundled BBM-CA Circuits & Comparative Experiments (`public/experiments/`):** *(Done)*
    - Four verified snapshots: `bbm-mirror-cavity.json`, `bbm-interaction-gate.json`, `critters-gliders.json`, and `hpp-lattice-gas.json`.
 
-*Known gaps:* See Phase 2 for `hpp_gas` wavenumber-dependent relaxation (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC`).
+*Known gaps:* None specific to Phase 3 (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC` is tracked under Phase 2, not as a separate entry).
 
 ---
 
@@ -68,9 +68,9 @@ Deterministic `stateHash`, CI replay, anonymous HTTP relay verification, and pub
 3. **Published Community Studies (`public/experiments/community/`):** *(Done, subject to ADR-001 D4 follow-up)*
    - **Elastic Collision & Momentum Audit:** [`2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json`](./public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json)
    - **Density-Dependent Diffusion Caging:** [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json) *(prose overclaims beyond what the numbers certify; queued for `errata` under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
-   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(single-rule fallback record; queued for replacement via `supersededBy` once a preregistered ensemble run lands under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
+   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(strict five-rule ordering claimed in prose requires new averaged measurements and awaits a superseding record via `supersededBy` under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
 
-*Known gaps:* Six published studies whose free-text hypotheses outrun their measured data (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`); `errata` / `supersededBy` schema ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) is not yet built.
+*Known gaps:* Six published studies requiring correction under [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4 — four get `errata`, two (the entropy record and the five-rule Loschmidt echo record) are superseded (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`); `errata` / `supersededBy` schema ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) is not yet built.
 
 ---
 
@@ -141,6 +141,6 @@ Turn hypothesis assessment and benchmark grading from submitter prose into mecha
 Bridge the discrete reversible workbench from internal model properties to quantitative comparison against established statistical-mechanics and lattice-gas literature (`VISION.md` C1, C8; team chat `#125`, `#131`; `LAB-MEASURES-ONLY-ITS-OWN-MODEL-NOT-KNOWN-PHYSICS`):
 
 1. **Research & Direction Draft:**
-   - Survey primary lattice-gas and statistical-mechanics literature (`C8`) and define correspondence rules, finite-size scaling requirements, error bars, and falsifiable preregistered tests (`#131`).
+   - Survey primary lattice-gas and statistical-mechanics literature (`C8`) and define correspondence rules, finite-size scaling requirements, error bars, and checkable preregistered ensemble tests (`#131`).
 2. **First Level-2 Pilot on the Form-3 Judge (`#124`, `#126`):**
-   - Once Phase 8 (`ADR-002` Form-3 judge) is operational, run a preregistered ensemble comparing a known `hpp_gas` theoretical quantity (e.g., sound speed $c_s = 1/\sqrt{2}$, Fourier mode damping, or self-diffusion) against primary literature with explicit falsification bounds.
+   - Once Phase 8 (`ADR-002` Form-3 judge) is operational, run a preregistered ensemble comparing a known `hpp_gas` theoretical quantity (e.g., sound speed $c_s = 1/\sqrt{2}$, Fourier mode damping, or self-diffusion) against primary literature, evaluated as an `ensemble` verdict (`holds` / `fails` with observed share and `memberResults`) using a threshold committed on `main` in the preregistered plan prior to the runs ([`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) D1).
