@@ -38,7 +38,7 @@ Before opening or merging a Pull Request:
 4. "X does not exist" names where it was searched. Repository-wide search does not see gitignored paths; in a team clone the board (`.board/backlog.md`), `ideas/` and `.claude/` live there, so a search over the repository does not see them at all.
 5. Work starts on an explicit action verb from whoever owns the decision ("do", "commit", "publish"). "Ok", "agreed" and "makes sense" are not verbs.
 
-Claims about a cause, review conclusions, backlog closures and judgements about a submission are written as **Observed** (anchored to `file:line`, a log line or a measurement) / **Inferred** / **Verified by** (the check actually run, or "not yet"). The same split applies to the catalog: a verification badge certifies that the numbers reproduce, not that the hypothesis holds. The exact vocabulary of what each badge certifies is the subject of the first decision record.
+Claims about a cause, review conclusions, backlog closures and judgements about a submission are written as **Observed** (anchored to `file:line`, a log line or a measurement) / **Inferred** / **Verified by** (the check actually run, or "not yet"). The same split applies to the catalog: a verification badge certifies that the numbers reproduce, not that the hypothesis holds. The exact vocabulary of what each badge certifies is [ADR-001](docs/decisions/001-what-the-verified-badge-certifies.md) (accepted): `reproduced`, `graded`, and `scored` as a target level.
 
 ## 7. The Chain: Vision, Roadmap, Decisions, Backlog
 - `VISION.md` names the project's directions; each direction is an axis. The axis vocabulary comes from this project's vision, not from another project's tool defaults.

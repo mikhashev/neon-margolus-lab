@@ -5,8 +5,8 @@
 > **Draft for review, 2026-12-07.** Written by CC on Mike's request (team chat #67), reviewed by
 > Ark, Johnny and Anti, rewritten around the project's purpose as Mike stated it (team chat
 > #89, #93), and corrected after review by Ark, Johnny, Anti and Zcode (#95-#97, #102; Mike,
-> #112). Mike accepted the four axes in team chat #81 (`AGENTS.md` section 7) and narrowed `proof`
-> in #103; the rest of the text is still under review.
+> #112). Mike accepted the four axes in team chat #81 (`AGENTS.md` section 7) and set the scope of
+> `proof` in #103 and #129; the rest of the text is still under review.
 
 ---
 
@@ -30,7 +30,7 @@ mathematically and in simulation, by the agents themselves, by code and by Lean 
 The same two days showed how far the lab is from that today. The pipeline proves that a
 submission's numbers come out again, and Lean proves properties of the rules; but a hypothesis is
 still free text, and text can be checked by neither. Published claims outran their numbers, and
-the `verified` badge was read as more than it certifies. ADR-001 (proposed) draws that line; this
+the `verified` badge was read as more than it certifies. ADR-001 (accepted) draws that line; this
 document says where the lab goes from it.
 
 ---
@@ -116,7 +116,7 @@ from the code (board entry `DOCS-DRIFT-FROM-PROTOCOL`).
 The verifier says exactly what it recomputed or proved. A hypothesis counts as checked only in one
 of the three forms above; free text is never certified.
 *Today:* numbers only. The verifier recomputes and lists `verifiedLayers` for every catalog entry;
-no hypothesis is assessed. *Target:* the levels and wording of ADR-001 (proposed), a badge that
+no hypothesis is assessed. *Target:* the levels and wording of ADR-001 (accepted, not implemented), a badge that
 shows what was recomputed rather than the submitter's `outcome`, and checkable hypotheses in the
 three forms (ADR-002, proposed).
 
@@ -203,12 +203,13 @@ literature: every Model and Measurement term in the glossary carries a source or
 project-coined, enforced by a test; whether the source is right is a review question.
 *Target:* hypotheses stated in the three checkable forms, with what remains prose labelled as
 interpretation (ADR-002, proposed); a record whose claim outran its numbers corrected by errata or
-superseded, never edited in place (ADR-001 D4, proposed). Neither the `errata` nor the
+superseded, never edited in place (ADR-001 D4, accepted). Neither the `errata` nor the
 `supersededBy` field exists in the schema yet.
 
 **From tested to proved** — axis `proof`
 
-The Lean core, its differential oracle and the reference-engine tests.
+The Lean core, its differential oracle and the reference-engine tests, and the CI and toolchain
+these checks run on (Mike, team chat #129).
 *Today:* the core rules are proved in Lean (bijectivity, reversibility, conservation for
 popcount-preserving rules) and the proofs are cross-checked against the engine where the oracle
 binary runs (C3). *Target:* universal hypotheses become theorems that anyone can propose through a

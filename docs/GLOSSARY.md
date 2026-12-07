@@ -173,8 +173,8 @@ meanings.
 ### verified
 
 - **Met in:** screen, protocol, rules
-- **Meaning:** Pending ADR-001. What is settled today: the badge certifies that the submitted numbers reproduce under replay, not that the hypothesis holds. The decision record will name the levels (proposed: reproduced / graded / hypothesis not assessed).
-- **Defined in:** [AGENTS.md §6](../AGENTS.md#6-reasoning-discipline-checked-at-the-moment-of-action) (last paragraph); the first decision record under `docs/decisions/` once accepted.
+- **Meaning:** The badge certifies that the submitted numbers reproduce under replay, not that the hypothesis holds. Three levels, each saying who computed the number: **reproduced** (state hash, observables, reversibility), **graded** (the dynamical claims recomputed), and **scored** (the task's findings recomputed and `outcome` computed by the verifier; a target level, not shipped, and no existing record may be shown as it). Beside every level: the hypothesis is not assessed. The field `verificationTier` and its four values keep their names.
+- **Defined in:** [ADR-001](decisions/001-what-the-verified-badge-certifies.md) (accepted, team chat #128), D1 and D2; [AGENTS.md §6](../AGENTS.md#6-reasoning-discipline-checked-at-the-moment-of-action) (last paragraph).
 
 ### runPassport
 
@@ -255,7 +255,7 @@ meanings.
 ### proof
 
 - **Met in:** rules
-- **Meaning:** Axis: guarantees that rest on proof and exact cross-checks rather than trust: the Lean core, its differential oracle, and the reference-engine tests. Narrowed back to the sense accepted in team chat #81 (Mike, #103); the integrity of the toolchain and the repository history is not part of it.
+- **Meaning:** Axis: guarantees that rest on proof and exact cross-checks rather than trust: the Lean core, its differential oracle, and the reference-engine tests, and the CI and toolchain these checks run on. The last clause is Mike's decision (team chat #116, #129), so that toolchain and branch-protection entries sit under this axis; the axis does not cover anything else about the repository history.
 - **Defined in:** [VISION.md — Direction](../VISION.md#direction).
 
 ### access

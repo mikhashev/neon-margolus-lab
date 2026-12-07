@@ -27,13 +27,13 @@ session: "Neon Margolus Lab group chat, 2026-12-07"
 > **Pinned to `c40f1c5` on `main`** (`git status -sb` = `## main...origin/main [ahead 12]`). Every
 > address is a symbol anchor plus what my search returned at that commit. I ran searches and file
 > reads only; `npm test` and `npm run build` were not run for this record. The axis `proof` is meant
-> in the narrowed sense Mike accepted in team chat #103: the Lean core, its differential oracle and
-> the reference-engine tests.
+> in the sense Mike set in team chat #103 and #129: the Lean core, its differential oracle, the
+> reference-engine tests, and the CI and toolchain these checks run on.
 
 ## Context and Problem Statement
 
 The lab exists to test hypotheses (Mike, team chat #89; `VISION.md`, "The Idea"). Today it tests
-numbers. ADR-001 (proposed) says so in its D2: the verifier checks the *shape* of `hypothesis`
+numbers. ADR-001 (accepted, team chat #128) says so in its D2: the verifier checks the *shape* of `hypothesis`
 (present, at least 15 characters, `isPlaceholderHypothesis` in `src/core/submission.ts`) and
 reproduces the submission's numbers; no level judges whether the claim holds. Its "target" line
 points here.
@@ -379,7 +379,7 @@ What would show this record implemented. None of it exists at `c40f1c5`.
 | The ensemble falsifier catches a threshold, not a failure, unless the threshold is fixed first | Ark #105 item 2, #108 item 1 | yes, falsifier table and the plan definition |
 | "A modest ensemble fits" is wider than the measurement | Ark #105 item 3, #108 item 2; Zcode #110 | yes, D4 headroom from Zcode's re-run; the nine-point figure taken from Zcode's cost model in #110, and the 23.2M figure not used, since #110 found no source for either in #102 |
 | `open` must not read as "unprovable" | Ark #105, #108 item 3b | yes, D1 |
-| The narrowed `proof` must leave a trace in this record | Ark #105, #108 item 3a | yes, header |
+| The scope of `proof` must leave a trace in this record | Ark #105, #108 item 3a; Anti #124 | yes, header, updated to Mike's #129 |
 | Accept 001 before 002 | Johnny #106, Anti #107, Ark #108 | yes, header; Mike's call |
 | The "per Zcode" numbers are passed on correctly | Zcode #110 | confirmed by Zcode's re-run at `c40f1c5` |
 | A plan on an unmerged branch: does it count? | Zcode #121, Anti #124 | no: only a commit on `main` before the submission, D1 |

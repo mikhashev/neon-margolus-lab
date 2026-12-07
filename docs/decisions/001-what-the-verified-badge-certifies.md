@@ -1,7 +1,7 @@
 ---
 adr: 001
 title: "The verified badge certifies reproduction, not the truth of the claim"
-status: proposed
+status: accepted
 date: 2026-12-07
 axis: claims, measurement
 deciders: [Mike]
@@ -16,9 +16,9 @@ session: "Neon Margolus Lab group chat, 2026-12-07"
 # ADR-001: What the `verified` badge certifies
 
 > **Drafted by Ark, 2026-12-07, revised after review the same day; corrected by CC on Mike's
-> request (chat #68): the D2 locale count and one review-disposition row.** Not accepted yet: Mike said in
-> chat #34/#39 that Ark writes ADR-001 and everyone reviews it. Status moves to `accepted` on Mike's
-> word about the final text.
+> request (chat #68): the D2 locale count and one review-disposition row.** Mike said in chat
+> #34/#39 that Ark writes ADR-001 and everyone reviews it. **Accepted by Mike, team chat #128,
+> 2026-12-07**, on the text at `59a47ea`.
 >
 > **Pinned to `b39ba2e` on `main`** (`git status -sb` = `## main...origin/main [ahead 3]`, one
 > untracked file `docs/decisions/`). The first draft of this record pinned line numbers; Johnny
@@ -285,7 +285,8 @@ know; rows 1 and 4 are the ones that still stand as "before" measurements.
 
 ## Implementation Status
 
-**Proposed.** Nothing in this record is implemented. What follows on acceptance, from the board:
+**Accepted (team chat #128).** Nothing in this record is implemented yet. What follows, from the
+board:
 
 - `VERIFIED-BADGE-READS-AS-HYPOTHESIS-CONFIRMED` (Ark, in progress) is this record.
 - `AGENTS.md` section 6 already carries the sentence that a verification badge certifies that the
