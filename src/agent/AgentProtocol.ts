@@ -6,7 +6,10 @@ import {
   type CommunityCatalogIndex,
   MIN_HYPOTHESIS_LENGTH,
   type SubmissionAuthorType,
+  type SubmissionPhysicsOptions,
+  type SubmissionReference,
   isPlaceholderHypothesis,
+  validateReferences,
 } from '../core/submission.ts';
 import type {
   BlockInspection,
@@ -28,7 +31,14 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '2.0.1';
+export const AGENT_PROTOCOL_VERSION = '2.1.0';
+
+export type AgentOperationScope =
+  | 'current-field'
+  | 'rule-ensemble-probe'
+  | 'rule-config'
+  | 'catalog-io'
+  | 'session-ui';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -79,16 +89,20 @@ export type AgentCommand =
       title?: string;
       author?: string;
       authorType?: SubmissionAuthorType;
-      hypothesis?: string;
+      hypothesis: string;
       reversibilityCheckSteps?: number;
+      physicsOptions?: SubmissionPhysicsOptions;
+      references?: SubmissionReference[];
     }
   | {
       op: 'submitExperiment';
       title?: string;
       author?: string;
       authorType?: SubmissionAuthorType;
-      hypothesis?: string;
+      hypothesis: string;
       reversibilityCheckSteps?: number;
+      physicsOptions?: SubmissionPhysicsOptions;
+      references?: SubmissionReference[];
       relayUrl?: string;
     }
   | { op: 'listCommunityExperiments' }
@@ -242,8 +256,44 @@ export const AGENT_PROTOCOL_SCHEMA = {
     batch:
       '{ ok, results: AgentResponse[], state } — stops on first error by default ({ stopOnError: true }) without rollback',
     postMessage:
-      '{ type: "NEON_AGENT_RES", id: string|number|null, ok, op?, code?, data?, error?, results?, state } (flat fields; origin is unrestricted and replies go to "*")',
+      '{ type: "NEON_AGENT_RES", id: string|number|null, ok, op?, code?, data?, error?, results?, state } (flat fields; replies target event.origin when non-null, falling back to "*" for opaque null origins)',
   },
+  operationScopes: {
+    help: { scope: 'session-ui' as AgentOperationScope, usesCurrentField: false },
+    getState: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    getCells: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    exportSnapshot: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    exportConfig: { scope: 'rule-config' as AgentOperationScope, usesCurrentField: false },
+    importJson: { scope: 'catalog-io' as AgentOperationScope, usesCurrentField: true },
+    loadExperiment: { scope: 'catalog-io' as AgentOperationScope, usesCurrentField: true },
+    play: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    pause: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    step: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    setDirection: { scope: 'session-ui' as AgentOperationScope, usesCurrentField: false },
+    setSpeed: { scope: 'session-ui' as AgentOperationScope, usesCurrentField: false },
+    reset: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    setField: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    setCells: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    clear: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    listRules: { scope: 'rule-config' as AgentOperationScope, usesCurrentField: false },
+    setRule: { scope: 'rule-config' as AgentOperationScope, usesCurrentField: false },
+    swapRuleOutput: { scope: 'rule-config' as AgentOperationScope, usesCurrentField: false },
+    generateRule: { scope: 'rule-config' as AgentOperationScope, usesCurrentField: false },
+    inspectBlock: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    testReversibility: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    analyzeRule: { scope: 'rule-config' as AgentOperationScope, usesCurrentField: false },
+    measureObservables: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    measureTrajectory: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    setView: { scope: 'session-ui' as AgentOperationScope, usesCurrentField: false },
+    setLanguage: { scope: 'session-ui' as AgentOperationScope, usesCurrentField: false },
+    buildSubmission: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    submitExperiment: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    listCommunityExperiments: { scope: 'catalog-io' as AgentOperationScope, usesCurrentField: false },
+    measurePhysics: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    measureDiffusion: { scope: 'rule-ensemble-probe' as AgentOperationScope, usesCurrentField: false },
+    measureLoschmidtEcho: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    trackComponents: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+  } as Record<string, { scope: AgentOperationScope; usesCurrentField: boolean }>,
   transports: [
     'window.NEON_AGENT.execute(command)',
     'window.NEON_AGENT.batch(commands, { stopOnError?: boolean, includeState?: "all" | "last" | "none" })',
@@ -280,9 +330,9 @@ export const AGENT_PROTOCOL_SCHEMA = {
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
     buildSubmission:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis?: string (1..2000), reversibilityCheckSteps?: integer (1..2000, default 100) } — packages current state + verified metrics into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[] } — packages current state + verified metrics & claimed.physics into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
     submitExperiment:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), relayUrl?: string } — packages and POSTs verified submission with claimed.physics directly to the anonymous HTTP relay',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], relayUrl?: string } — packages and POSTs verified submission with claimed.physics directly to the anonymous HTTP relay',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
     measurePhysics:
@@ -574,12 +624,128 @@ export function parseUrlBootstrapConfig(search: string): UrlBootstrapParseResult
   return { config, warnings };
 }
 
+function validateSubmissionPhysicsOptions(raw: unknown): SubmissionPhysicsOptions | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new AgentProtocolError('E_INVALID_TYPE', 'Field "physicsOptions" must be a JSON object.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const opts: SubmissionPhysicsOptions = {};
+
+  if (obj.radialBins !== undefined) {
+    if (
+      typeof obj.radialBins !== 'number' ||
+      !Number.isInteger(obj.radialBins) ||
+      obj.radialBins < 2 ||
+      obj.radialBins > 128
+    ) {
+      throw new AgentProtocolError(
+        'E_INVALID_TYPE',
+        'Field "physicsOptions.radialBins" must be an integer between 2 and 128.',
+      );
+    }
+    opts.radialBins = obj.radialBins;
+  }
+
+  if (obj.tracking !== undefined) {
+    if (typeof obj.tracking !== 'object' || obj.tracking === null || Array.isArray(obj.tracking)) {
+      throw new AgentProtocolError('E_INVALID_TYPE', 'Field "physicsOptions.tracking" must be a JSON object.');
+    }
+    const tr = obj.tracking as Record<string, unknown>;
+    if (
+      typeof tr.deltaSteps !== 'number' ||
+      !Number.isInteger(tr.deltaSteps) ||
+      tr.deltaSteps < 1 ||
+      tr.deltaSteps > 64
+    ) {
+      throw new AgentProtocolError(
+        'E_INVALID_STEPS',
+        'Field "physicsOptions.tracking.deltaSteps" must be an integer between 1 and 64.',
+      );
+    }
+    const conn = tr.connectivity ?? 4;
+    if (conn !== 4 && conn !== 8) {
+      throw new AgentProtocolError('E_INVALID_TYPE', 'Field "physicsOptions.tracking.connectivity" must be 4 or 8.');
+    }
+    opts.tracking = { deltaSteps: tr.deltaSteps, connectivity: conn };
+  }
+
+  if (obj.modeDiffusion !== undefined) {
+    if (
+      typeof obj.modeDiffusion !== 'object' ||
+      obj.modeDiffusion === null ||
+      Array.isArray(obj.modeDiffusion)
+    ) {
+      throw new AgentProtocolError(
+        'E_INVALID_TYPE',
+        'Field "physicsOptions.modeDiffusion" must be a JSON object.',
+      );
+    }
+    const md = obj.modeDiffusion as Record<string, unknown>;
+    if (
+      (md.baseDensity !== undefined &&
+        (typeof md.baseDensity !== 'number' || !Number.isFinite(md.baseDensity) || md.baseDensity < 0.05 || md.baseDensity > 0.95)) ||
+      (md.modeIndex !== undefined && md.modeIndex !== 1 && md.modeIndex !== 2 && md.modeIndex !== 4) ||
+      (md.steps !== undefined &&
+        (typeof md.steps !== 'number' || !Number.isInteger(md.steps) || md.steps < 10 || md.steps > 2000)) ||
+      (md.trials !== undefined &&
+        (typeof md.trials !== 'number' || !Number.isInteger(md.trials) || md.trials < 1 || md.trials > 16))
+    ) {
+      throw new AgentProtocolError(
+        'E_INVALID_ARGS',
+        'Field "physicsOptions.modeDiffusion" has out-of-range parameters.',
+      );
+    }
+    opts.modeDiffusion = md as SubmissionPhysicsOptions['modeDiffusion'];
+  }
+
+  if (obj.loschmidtEcho !== undefined) {
+    if (
+      typeof obj.loschmidtEcho !== 'object' ||
+      obj.loschmidtEcho === null ||
+      Array.isArray(obj.loschmidtEcho)
+    ) {
+      throw new AgentProtocolError(
+        'E_INVALID_TYPE',
+        'Field "physicsOptions.loschmidtEcho" must be a JSON object.',
+      );
+    }
+    const le = obj.loschmidtEcho as Record<string, unknown>;
+    if (
+      typeof le.steps !== 'number' ||
+      !Number.isInteger(le.steps) ||
+      le.steps < 1 ||
+      le.steps > 2000
+    ) {
+      throw new AgentProtocolError(
+        'E_INVALID_STEPS',
+        'Field "physicsOptions.loschmidtEcho.steps" must be an integer between 1 and 2000.',
+      );
+    }
+    if (le.x !== undefined && !Number.isInteger(le.x)) {
+      throw new AgentProtocolError('E_INVALID_COORDS', 'Field "physicsOptions.loschmidtEcho.x" must be an integer.');
+    }
+    if (le.y !== undefined && !Number.isInteger(le.y)) {
+      throw new AgentProtocolError('E_INVALID_COORDS', 'Field "physicsOptions.loschmidtEcho.y" must be an integer.');
+    }
+    opts.loschmidtEcho = {
+      steps: le.steps,
+      x: le.x as number | undefined,
+      y: le.y as number | undefined,
+    };
+  }
+
+  return opts;
+}
+
 function validateSubmissionMetaArgs(cmd: {
   title?: unknown;
   author?: unknown;
   authorType?: unknown;
   hypothesis?: unknown;
   reversibilityCheckSteps?: unknown;
+  physicsOptions?: unknown;
+  references?: unknown;
 }): Omit<BuildSubmissionInput, 'labVersion'> {
   if (cmd.title !== undefined) {
     if (typeof cmd.title !== 'string') {
@@ -612,17 +778,21 @@ function validateSubmissionMetaArgs(cmd: {
       `Field "authorType" must be "human" or "agent" (got: ${String(authorType)}).`,
     );
   }
-  if (cmd.hypothesis !== undefined) {
-    if (typeof cmd.hypothesis !== 'string') {
-      throw new AgentProtocolError('E_INVALID_TYPE', 'Field "hypothesis" must be a string.');
-    }
-    const len = cmd.hypothesis.trim().length;
-    if (len < 1 || len > 2000) {
-      throw new AgentProtocolError(
-        'E_INVALID_HYPOTHESIS',
-        'Field "hypothesis" must be 1..2000 characters after trimming.',
-      );
-    }
+  if (cmd.hypothesis === undefined) {
+    throw new AgentProtocolError(
+      'E_INVALID_HYPOTHESIS',
+      `Field "hypothesis" is required and must state a falsifiable claim (>= ${MIN_HYPOTHESIS_LENGTH} chars, non-placeholder).`,
+    );
+  }
+  if (typeof cmd.hypothesis !== 'string') {
+    throw new AgentProtocolError('E_INVALID_TYPE', 'Field "hypothesis" must be a string.');
+  }
+  const hypTrimmed = cmd.hypothesis.trim();
+  if (hypTrimmed.length > 2000 || isPlaceholderHypothesis(hypTrimmed)) {
+    throw new AgentProtocolError(
+      'E_INVALID_HYPOTHESIS',
+      `Field "hypothesis" must state a falsifiable claim (${MIN_HYPOTHESIS_LENGTH}..2000 chars, non-placeholder).`,
+    );
   }
   const revSteps = cmd.reversibilityCheckSteps ?? 100;
   if (typeof revSteps !== 'number' || !Number.isInteger(revSteps) || revSteps < 1 || revSteps > 2000) {
@@ -631,12 +801,25 @@ function validateSubmissionMetaArgs(cmd: {
       'Field "reversibilityCheckSteps" must be an integer between 1 and 2000.',
     );
   }
+
+  const physicsOptions = validateSubmissionPhysicsOptions(cmd.physicsOptions);
+  let references: SubmissionReference[] | undefined;
+  if (cmd.references !== undefined) {
+    const refErrors: string[] = [];
+    references = validateReferences(cmd.references, refErrors);
+    if (refErrors.length > 0 || !references) {
+      throw new AgentProtocolError('E_INVALID_ARGS', refErrors.join(' '));
+    }
+  }
+
   return {
     title: cmd.title,
     author: cmd.author,
     authorType,
-    hypothesis: cmd.hypothesis,
+    hypothesis: hypTrimmed,
     reversibilityCheckSteps: revSteps,
+    ...(physicsOptions ? { physicsOptions } : {}),
+    ...(references ? { references } : {}),
   };
 }
 
@@ -1100,12 +1283,6 @@ export class AgentBridge {
             }
             relayUrl = normalized;
           }
-          if (!meta.hypothesis || isPlaceholderHypothesis(meta.hypothesis)) {
-            throw new AgentProtocolError(
-              'E_INVALID_HYPOTHESIS',
-              `Field "hypothesis" is required for submitExperiment and must state a falsifiable claim (>= ${MIN_HYPOTHESIS_LENGTH} chars, non-placeholder).`,
-            );
-          }
           const result = await this.host.submitExperiment(meta, relayUrl);
           return { ok: true, op, data: result, state: this.host.getState() };
         }
@@ -1369,7 +1546,8 @@ export class AgentBridge {
       };
       try {
         if (event.source && typeof (event.source as Window).postMessage === 'function') {
-          (event.source as Window).postMessage(reply, '*');
+          const targetOrigin = event.origin && event.origin !== 'null' ? event.origin : '*';
+          (event.source as Window).postMessage(reply, targetOrigin);
         }
       } catch {
         // ignore cross-origin reply errors if source is unavailable
@@ -1422,7 +1600,8 @@ export class AgentBridge {
 
       try {
         if (event.source && typeof (event.source as Window).postMessage === 'function') {
-          (event.source as Window).postMessage(reply, '*');
+          const targetOrigin = event.origin && event.origin !== 'null' ? event.origin : '*';
+          (event.source as Window).postMessage(reply, targetOrigin);
         }
       } catch {
         // ignore cross-origin reply errors if source is unavailable

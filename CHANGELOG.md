@@ -2,6 +2,16 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [2.1.0] — 2026-12-07
+### Dynamical Claim Verification, Structured Scopes & Catalog Tiers
+- Extended `claimed.physics` in `src/core/submission.ts` with `radialBinCount` / `radialBins[]` and optional independently replayed dynamical metrics (`tracking`, `modeDiffusion`, `loschmidtEcho`), plus top-level structured `references[]` (`title`, `authors`, `year`, `doi`, `openAlexId`, `url`).
+- Added structured `scope` and `usesCurrentField` flags on every operation in `public/agent-protocol.json` and `AGENT_PROTOCOL_SCHEMA.operationScopes` (explicitly flagging `measureDiffusion` as `scope: "rule-ensemble-probe"`, `usesCurrentField: false`).
+- Unified the falsifiable `hypothesis` gate across every entry point: `buildSubmissionFromEngine`, `verifySubmission` (now defaulting `requireHypothesis: true`), CLI (`scripts/run-experiment.ts`), UI (`handleUiSubmit` & `handleUiRelaySubmit`), `AgentProtocol`, relay, and CI all enforce a non-placeholder hypothesis (`>= 15` chars).
+- Added explicit `verificationTier` (`legacy-1.5` | `physics-snapshot` | `physics-dynamical`), `verifiedLayers`, `referencesCount`, and `tierCounts` to `public/experiments/community/index.json` + UI tier badges (`v2.1 dyn` / `physics` / `legacy 1.5`).
+- Upgraded the 3 Phase 4 community studies (`2026-12-07-*`) to `physics-dynamical` with verified dynamical claims and OpenAlex-verified `references[]` (`W2016397907`, `W4251109627`, `W2078916342`, `W2014786311`, `W1524077745`), leaving the 3 `2026-12-06` legacy studies intact (`legacy-1.5`).
+- Updated Cloudflare Worker relay (`RELAY_VERSION = 2.1.0`) compute guard to include dynamical replay cell-steps (`tracking.deltaSteps`, `modeDiffusion.steps * trials`, `2 * loschmidtEcho.steps`).
+- Scoped browser `postMessage` replies to `event.origin` (falling back to `"*"` only for opaque `"null"` origins) and added explicit `state.urlWarnings` + UI notice when `?relay=` overrides the default relay host.
+
 ## [2.0.1] — 2026-12-07
 ### Fixed (from `@meatfucker_bot` review)
 - Fixed toroidal wrap-around aliasing in `trackConnectedComponents` (`src/core/physics.ts`, `src/core/types.ts`): now integrates trajectory via intermediate unwrapping chunks (`unwrapStride <= 4`) across arbitrary `deltaSteps` (`1..64`), preserving exact unwrapped displacement `(dx, dy)`, true velocities `(vx, vy)`, and integer torus winding numbers `(windingX, windingY)` even across full-torus transits (`deltaSteps = 40, 64` on `64×64`).

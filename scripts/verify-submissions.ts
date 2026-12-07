@@ -6,6 +6,8 @@ import {
   type CommunityCatalogIndex,
   type CommunityIndexEntry,
   type ExperimentSubmissionV1,
+  type SubmissionVerificationTier,
+  classifySubmissionVerification,
   extractSubmissionJsonFromMarkdown,
   toCommunityIndexEntry,
   verifySubmission,
@@ -116,10 +118,19 @@ function collectAndVerifyCommunityFiles(): {
 }
 
 function buildCanonicalIndex(entries: CommunityIndexEntry[]): CommunityCatalogIndex {
+  const tierCounts: Record<SubmissionVerificationTier, number> = {
+    'legacy-1.5': 0,
+    'physics-snapshot': 0,
+    'physics-dynamical': 0,
+  };
+  for (const entry of entries) {
+    tierCounts[entry.verificationTier] += 1;
+  }
   return {
     schemaVersion: SUBMISSION_SCHEMA_VERSION,
     updatedAt: entries[0]?.submittedAt ?? '1970-01-01T00:00:00.000Z',
     count: entries.length,
+    tierCounts,
     entries,
   };
 }
@@ -190,6 +201,7 @@ function runVerifyIssue(args: CliArgs): number {
       '| Field | Verified Value |',
       '| --- | --- |',
       `| Submission ID | \`${submission.id}\` |`,
+      `| Verification Tier | \`${classifySubmissionVerification(submission).verificationTier}\` (\`${classifySubmissionVerification(submission).verifiedLayers.join(', ')}\`) |`,
       `| Title | ${submission.title} |`,
       `| Submitted Author | \`${submission.author}\` (${submission.authorType})${issueAuthor ? ` via @${issueAuthor}` : ''} |`,
       `| Reproduction Mode | \`${repro.mode}\` |`,
@@ -201,9 +213,25 @@ function runVerifyIssue(args: CliArgs): number {
       `| Active Perimeter | \`${c.activePerimeterEdges}\` |`,
       ...(c.physics
         ? [
-            `| Physics (S(k) / P / Clusters) | \`parsevalMeanS=${c.physics.parsevalMeanS.toFixed(6)}\`, \`p=(${c.physics.canonicalPx},${c.physics.canonicalPy})\`, \`components4=${c.physics.componentCount4}\` (max \`${c.physics.maxComponentSize4}\`) |`,
+            `| Physics (S(k) / P / Clusters) | \`parsevalMeanS=${c.physics.parsevalMeanS.toFixed(6)}\`, \`p=(${c.physics.canonicalPx},${c.physics.canonicalPy})\`, \`components4=${c.physics.componentCount4}\` (max \`${c.physics.maxComponentSize4}\`)${c.physics.radialBins ? `, \`radialBins=${c.physics.radialBins.length}\`` : ''} |`,
+            ...(c.physics.tracking
+              ? [
+                  `| Component Tracking (${c.physics.tracking.deltaSteps} steps) | matched=\`${c.physics.tracking.matchedCount}\`, \`p_tracked=(${c.physics.tracking.totalTrackedMomentum.px},${c.physics.tracking.totalTrackedMomentum.py})\` |`,
+                ]
+              : []),
+            ...(c.physics.modeDiffusion
+              ? [
+                  `| Mode Diffusion (${c.physics.modeDiffusion.scope}) | \`D=${c.physics.modeDiffusion.diffusionCoefficientD.toFixed(6)}\`, \`R^2=${c.physics.modeDiffusion.rSquared.toFixed(6)}\` |`,
+                ]
+              : []),
+            ...(c.physics.loschmidtEcho
+              ? [
+                  `| Loschmidt Echo (${c.physics.loschmidtEcho.steps} steps) | \`finalH=${c.physics.loschmidtEcho.finalHammingDistance}\`, \`maxH=${c.physics.loschmidtEcho.maxHammingDistance}\` |`,
+                ]
+              : []),
           ]
         : []),
+      `| References | \`${submission.references?.length ?? 0}\` |`,
       `| Reversibility (${submission.reversibilityCheckSteps} steps) | \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\` |`,
       '',
       ...(args.writeCommunity
@@ -259,9 +287,10 @@ function main(): number {
     }
     return 1;
   }
-  console.log(`Verified ${check.entries.length} community submission(s) successfully.`);
-
   const canonical = buildCanonicalIndex(check.entries);
+  console.log(
+    `Verified ${check.entries.length} community submission(s) successfully (physics-dynamical: ${canonical.tierCounts['physics-dynamical']}, physics-snapshot: ${canonical.tierCounts['physics-snapshot']}, legacy-1.5: ${canonical.tierCounts['legacy-1.5']}).`,
+  );
   const canonicalJson = `${JSON.stringify(canonical, null, 2)}\n`;
 
   if (args.buildIndex) {

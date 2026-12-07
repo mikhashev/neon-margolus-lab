@@ -277,4 +277,66 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
     expect(trackReport.componentTracking?.tracks[0].vx).toBe(1);
     expect(trackReport.componentTracking?.tracks[0].vy).toBe(1);
   });
+
+  it('CLI --emit-submission enforces hypothesis gate and embeds verified dynamical claims + --ref citations', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-cli-dyn-'));
+    const dynPath = path.join(tmpDir, 'dyn-sub.json');
+
+    try {
+      // Missing hypothesis rejected identically to HTTP relay
+      await expect(
+        runHeadlessExperiment(
+          parseCliArgs([
+            '--size',
+            '64',
+            '--preset',
+            'single',
+            '--emit-submission',
+            dynPath,
+            '--quiet',
+          ]),
+        ),
+      ).rejects.toThrow(/hypothesis/i);
+
+      // Dynamical flags + --ref embed verified tracking, echo, radialBins, and references
+      const refJson = JSON.stringify({
+        title: 'Physics-like models of computation',
+        authors: 'Norman Margolus',
+        year: 1984,
+        doi: '10.1016/0167-2789(84)90252-5',
+        openAlexId: 'W2016397907',
+      });
+      await runHeadlessExperiment(
+        parseCliArgs([
+          '--size',
+          '64',
+          '--preset',
+          'single',
+          '--track-steps',
+          '6',
+          '--loschmidt-steps',
+          '8',
+          '--emit-submission',
+          dynPath,
+          '--title',
+          'CLI Dynamical Claim Study',
+          '--hypothesis',
+          'Single BBM particle moves diagonally at v=(1,1) with 8-step Loschmidt divergence.',
+          '--ref',
+          refJson,
+          '--quiet',
+        ]),
+      );
+
+      const emitted = JSON.parse(fs.readFileSync(dynPath, 'utf8'));
+      const verified = verifySubmission(emitted);
+      expect(verified.valid).toBe(true);
+      expect(verified.submission?.claimed.physics?.radialBins?.length).toBe(8);
+      expect(verified.submission?.claimed.physics?.tracking?.matchedCount).toBe(1);
+      expect(verified.submission?.claimed.physics?.loschmidtEcho?.steps).toBe(8);
+      expect(verified.submission?.references?.[0]?.openAlexId).toBe('W2016397907');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

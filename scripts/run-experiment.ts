@@ -22,6 +22,9 @@ import {
   buildSubmissionFromEngine,
   computeStateHash,
   type SubmissionAuthorType,
+  type SubmissionPhysicsOptions,
+  type SubmissionReference,
+  validateReferences,
   verifySubmission,
 } from '../src/core/submission.ts';
 import type {
@@ -73,6 +76,7 @@ export interface HeadlessRunOptions {
   author: string;
   authorType: SubmissionAuthorType;
   hypothesis: string | null;
+  references: SubmissionReference[];
   submissionRevSteps: number;
   submit: boolean;
   relayUrl: string | null;
@@ -156,7 +160,8 @@ export function formatCliHelp(): string {
     '  --title <string>               Submission title (3..120 chars)',
     '  --author <string>              Submission author/handle (default: headless-cli)',
     '  --author-type <human|agent>    Submission authorType (default: agent)',
-    '  --hypothesis <string>          Scientific hypothesis statement',
+    '  --hypothesis <string>          Scientific hypothesis statement (required >=15 chars on submit)',
+    '  --ref <json>                   Add citation JSON {title,authors,year,doi?,openAlexId?,url?} (repeatable)',
     '  --submission-rev-steps <1..2000> Reversibility check horizon in submission (default: 100)',
     '  --submit                       POST built submission directly to relay',
     '  --relay <url>                  Override relay base URL (defaults to public/relay-config.json)',
@@ -225,6 +230,7 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     author: 'headless-cli',
     authorType: 'agent',
     hypothesis: null,
+    references: [],
     submissionRevSteps: 100,
     submit: false,
     relayUrl: null,
@@ -433,6 +439,21 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
       case '--hypothesis':
         opts.hypothesis = val;
         break;
+      case '--ref': {
+        let parsedRef: unknown;
+        try {
+          parsedRef = JSON.parse(val);
+        } catch (err) {
+          throw new Error(`Invalid JSON for --ref: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        const refErrors: string[] = [];
+        const validated = validateReferences([parsedRef], refErrors);
+        if (refErrors.length > 0 || !validated || validated.length === 0) {
+          throw new Error(`Invalid --ref object: ${refErrors.join(' ')}`);
+        }
+        opts.references.push(validated[0]);
+        break;
+      }
       case '--submission-rev-steps': {
         const n = Number(val);
         if (!Number.isInteger(n) || n < 1 || n > 2000) {
@@ -594,13 +615,43 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
   let relayResult: unknown;
 
   if (opts.emitSubmissionPath || opts.submit) {
+    const physicsOptions: SubmissionPhysicsOptions = {
+      radialBins: 8,
+      ...(opts.trackSteps !== null
+        ? { tracking: { deltaSteps: opts.trackSteps, connectivity: opts.connectivity } }
+        : {}),
+      ...(opts.diffusionSteps !== null
+        ? {
+            modeDiffusion: {
+              baseDensity: opts.diffusionDensity,
+              amplitude: opts.diffusionAmplitude,
+              modeIndex: opts.diffusionMode,
+              steps: opts.diffusionSteps,
+              sampleEvery: 2,
+              trials: opts.diffusionTrials,
+              seed: opts.seed,
+            },
+          }
+        : {}),
+      ...(opts.loschmidtSteps !== null
+        ? {
+            loschmidtEcho: {
+              steps: opts.loschmidtSteps,
+              x: opts.loschmidtX,
+              y: opts.loschmidtY,
+            },
+          }
+        : {}),
+    };
     const bundle = buildSubmissionFromEngine(engine, params, {
       title: opts.title ?? undefined,
       author: opts.author,
       authorType: opts.authorType,
-      hypothesis: opts.hypothesis ?? undefined,
+      hypothesis: opts.hypothesis ?? '',
       reversibilityCheckSteps: opts.submissionRevSteps,
       labVersion: readLabVersion(),
+      physicsOptions,
+      ...(opts.references.length > 0 ? { references: opts.references } : {}),
     });
     const verification = verifySubmission(bundle.submission);
     if (!verification.valid) {

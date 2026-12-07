@@ -1,6 +1,12 @@
 import { MargolusEngine } from './engine.ts';
 import { analyzeRule, measureFieldObservables } from './observables.ts';
-import { measurePhysicsSnapshot } from './physics.ts';
+import {
+  measureLoschmidtEcho,
+  measureModeDiffusion,
+  measurePhysicsSnapshot,
+  type ModeDiffusionOptions,
+  trackConnectedComponents,
+} from './physics.ts';
 import { applyPreset } from './presets.ts';
 import { runReversibilitySelfTest } from './reversibilityTest.ts';
 import { validateRule } from './rules.ts';
@@ -11,6 +17,7 @@ import type {
   Phase,
   PresetId,
   SnapshotParams,
+  StructureFactorRadialBin,
 } from './types.ts';
 
 export const SUBMISSION_SCHEMA_VERSION = 1 as const;
@@ -62,6 +69,84 @@ export type SubmissionReproduction =
   | SparseReproduction
   | SnapshotReproduction;
 
+export interface SubmissionReference {
+  title: string;
+  authors: string;
+  year: number;
+  doi?: string;
+  openAlexId?: string;
+  url?: string;
+}
+
+export interface SubmissionClaimedTracking {
+  deltaSteps: number;
+  connectivity: 4 | 8;
+  unwrapStride: number;
+  matchedCount: number;
+  unmatchedBefore: number;
+  unmatchedAfter: number;
+  totalTrackedMomentum: {
+    px: number;
+    py: number;
+  };
+}
+
+export interface SubmissionClaimedDiffusion {
+  scope: 'rule-ensemble-probe';
+  usesCurrentField: false;
+  baseDensity: number;
+  amplitude: number;
+  modeIndex: 1 | 2 | 4;
+  steps: number;
+  sampleEvery: number;
+  trials: number;
+  seed: string;
+  diffusionCoefficientD: number;
+  rSquared: number;
+  fittedDecayRate: number;
+}
+
+export interface SubmissionClaimedLoschmidtEcho {
+  steps: number;
+  perturbCoord: {
+    x: number;
+    y: number;
+  };
+  finalHammingDistance: number;
+  maxHammingDistance: number;
+  finalDamageFraction: number;
+  meanDamageFraction: number;
+}
+
+export interface SubmissionPhysicsOptions {
+  radialBins?: number;
+  tracking?: {
+    deltaSteps: number;
+    connectivity?: 4 | 8;
+  };
+  modeDiffusion?: ModeDiffusionOptions;
+  loschmidtEcho?: {
+    steps: number;
+    x?: number;
+    y?: number;
+  };
+}
+
+export type SubmissionVerificationTier =
+  | 'legacy-1.5'
+  | 'physics-snapshot'
+  | 'physics-dynamical';
+
+export type VerifiedLayer =
+  | 'state-hash'
+  | 'observables'
+  | 'reversibility'
+  | 'physics-snapshot'
+  | 'structure-factor-bins'
+  | 'component-tracking'
+  | 'mode-diffusion'
+  | 'loschmidt-echo';
+
 export interface SubmissionClaimedPhysics {
   parsevalMeanS: number;
   expectedWhiteNoiseS: number;
@@ -73,6 +158,11 @@ export interface SubmissionClaimedPhysics {
   displacementJy: number;
   componentCount4: number;
   maxComponentSize4: number;
+  radialBinCount?: number;
+  radialBins?: StructureFactorRadialBin[];
+  tracking?: SubmissionClaimedTracking;
+  modeDiffusion?: SubmissionClaimedDiffusion;
+  loschmidtEcho?: SubmissionClaimedLoschmidtEcho;
 }
 
 export interface SubmissionClaimedMetrics {
@@ -115,16 +205,19 @@ export interface ExperimentSubmissionV1 {
   reproduction: SubmissionReproduction;
   reversibilityCheckSteps: number;
   claimed: SubmissionClaimedMetrics;
+  references?: SubmissionReference[];
 }
 
 export interface BuildSubmissionInput {
   title?: string;
   author?: string;
   authorType?: SubmissionAuthorType;
-  hypothesis?: string;
+  hypothesis: string;
   reversibilityCheckSteps?: number;
   labVersion: string;
   submittedAt?: string;
+  physicsOptions?: SubmissionPhysicsOptions;
+  references?: SubmissionReference[];
 }
 
 export interface BuiltSubmissionBundle {
@@ -167,12 +260,134 @@ export interface CommunityIndexEntry {
   reversibilityPassed: boolean;
   stateHash: string;
   reproductionMode: SubmissionReproduction['mode'];
+  verificationTier: SubmissionVerificationTier;
+  verifiedLayers: VerifiedLayer[];
+  referencesCount: number;
+  references?: SubmissionReference[];
   physics?: SubmissionClaimedPhysics;
 }
 
-function extractClaimedPhysics(engine: MargolusEngine): SubmissionClaimedPhysics {
-  const snap = measurePhysicsSnapshot(engine, { connectivity: 4, radialBins: 8 });
-  return {
+const DOI_REGEX = /^10\.\d{4,9}\/\S+$/;
+const OPENALEX_ID_REGEX = /^W\d+$/;
+
+export function validateReferences(
+  rawRefs: unknown,
+  errors: string[],
+): SubmissionReference[] | undefined {
+  if (rawRefs === undefined) return undefined;
+  if (!Array.isArray(rawRefs) || rawRefs.length < 1 || rawRefs.length > 20) {
+    errors.push('Field "references" must be a non-empty array of 1..20 reference objects.');
+    return undefined;
+  }
+
+  const normalized: SubmissionReference[] = [];
+  for (let i = 0; i < rawRefs.length; i += 1) {
+    const item = rawRefs[i];
+    if (!isPlainObject(item)) {
+      errors.push(`references[${i}] must be a JSON object.`);
+      continue;
+    }
+
+    const title = typeof item.title === 'string' ? item.title.trim() : '';
+    if (title.length < 3 || title.length > 300) {
+      errors.push(`references[${i}].title must be a string of 3..300 characters.`);
+    }
+
+    const authors = typeof item.authors === 'string' ? item.authors.trim() : '';
+    if (authors.length < 1 || authors.length > 200) {
+      errors.push(`references[${i}].authors must be a string of 1..200 characters.`);
+    }
+
+    const year = item.year;
+    if (typeof year !== 'number' || !Number.isInteger(year) || year < 1900 || year > 2100) {
+      errors.push(`references[${i}].year must be an integer between 1900 and 2100.`);
+    }
+
+    let doi: string | undefined;
+    if (item.doi !== undefined) {
+      if (typeof item.doi !== 'string' || !DOI_REGEX.test(item.doi.trim())) {
+        errors.push(`references[${i}].doi must match /^10\\.\\d{4,9}\\/\\S+$/.`);
+      } else {
+        doi = item.doi.trim();
+      }
+    }
+
+    let openAlexId: string | undefined;
+    if (item.openAlexId !== undefined) {
+      if (typeof item.openAlexId !== 'string' || !OPENALEX_ID_REGEX.test(item.openAlexId.trim())) {
+        errors.push(`references[${i}].openAlexId must match /^W\\d+$/.`);
+      } else {
+        openAlexId = item.openAlexId.trim();
+      }
+    }
+
+    let url: string | undefined;
+    if (item.url !== undefined) {
+      if (typeof item.url !== 'string' || !item.url.trim().startsWith('https://')) {
+        errors.push(`references[${i}].url must be an https:// URL.`);
+      } else {
+        url = item.url.trim();
+      }
+    }
+
+    if (typeof year === 'number') {
+      normalized.push({
+        title,
+        authors,
+        year,
+        ...(doi ? { doi } : {}),
+        ...(openAlexId ? { openAlexId } : {}),
+        ...(url ? { url } : {}),
+      });
+    }
+  }
+
+  return errors.length === 0 ? normalized : undefined;
+}
+
+export function classifySubmissionVerification(sub: ExperimentSubmissionV1): {
+  verificationTier: SubmissionVerificationTier;
+  verifiedLayers: VerifiedLayer[];
+} {
+  const verifiedLayers: VerifiedLayer[] = ['state-hash', 'observables', 'reversibility'];
+  const phys = sub.claimed.physics;
+  if (phys) {
+    verifiedLayers.push('physics-snapshot');
+    if (Array.isArray(phys.radialBins) && phys.radialBins.length > 0) {
+      verifiedLayers.push('structure-factor-bins');
+    }
+    if (phys.tracking) {
+      verifiedLayers.push('component-tracking');
+    }
+    if (phys.modeDiffusion) {
+      verifiedLayers.push('mode-diffusion');
+    }
+    if (phys.loschmidtEcho) {
+      verifiedLayers.push('loschmidt-echo');
+    }
+  }
+
+  const hasDynamical = Boolean(phys && (phys.tracking || phys.modeDiffusion || phys.loschmidtEcho));
+  const verificationTier: SubmissionVerificationTier = hasDynamical
+    ? 'physics-dynamical'
+    : phys
+      ? 'physics-snapshot'
+      : 'legacy-1.5';
+
+  return { verificationTier, verifiedLayers };
+}
+
+function extractClaimedPhysics(
+  engine: MargolusEngine,
+  opts?: SubmissionPhysicsOptions,
+): SubmissionClaimedPhysics {
+  const radialBinCount = opts?.radialBins ?? 8;
+  if (!Number.isInteger(radialBinCount) || radialBinCount < 2 || radialBinCount > 128) {
+    throw new Error('Field "radialBins" must be an integer between 2 and 128.');
+  }
+
+  const snap = measurePhysicsSnapshot(engine, { connectivity: 4, radialBins: radialBinCount });
+  const result: SubmissionClaimedPhysics = {
     parsevalMeanS: snap.structureFactor.parsevalMeanS,
     expectedWhiteNoiseS: snap.structureFactor.expectedWhiteNoiseS,
     fundamentalKx1: snap.structureFactor.fundamentalModes.kx1,
@@ -183,13 +398,69 @@ function extractClaimedPhysics(engine: MargolusEngine): SubmissionClaimedPhysics
     displacementJy: snap.momentum.ruleDisplacementCurrent.jy,
     componentCount4: snap.components.componentCount,
     maxComponentSize4: snap.components.maxSize,
+    radialBinCount,
+    radialBins: snap.structureFactor.radialBins,
   };
+
+  if (opts?.tracking) {
+    const tr = trackConnectedComponents(engine, {
+      deltaSteps: opts.tracking.deltaSteps,
+      connectivity: opts.tracking.connectivity ?? 4,
+    });
+    result.tracking = {
+      deltaSteps: tr.deltaSteps,
+      connectivity: tr.connectivity,
+      unwrapStride: tr.unwrapStride,
+      matchedCount: tr.matchedCount,
+      unmatchedBefore: tr.unmatchedBefore,
+      unmatchedAfter: tr.unmatchedAfter,
+      totalTrackedMomentum: tr.totalTrackedMomentum,
+    };
+  }
+
+  if (opts?.modeDiffusion) {
+    const diff = measureModeDiffusion(engine, opts.modeDiffusion);
+    result.modeDiffusion = {
+      scope: diff.scope,
+      usesCurrentField: diff.usesCurrentField,
+      baseDensity: diff.baseDensity,
+      amplitude: diff.amplitude,
+      modeIndex: diff.modeIndex,
+      steps: diff.steps,
+      sampleEvery: diff.sampleEvery,
+      trials: diff.trials,
+      seed: diff.seed,
+      diffusionCoefficientD: diff.diffusionCoefficientD,
+      rSquared: diff.rSquared,
+      fittedDecayRate: diff.fittedDecayRate,
+    };
+  }
+
+  if (opts?.loschmidtEcho) {
+    const echo = measureLoschmidtEcho(engine, {
+      steps: opts.loschmidtEcho.steps,
+      sampleEvery: 1,
+      x: opts.loschmidtEcho.x,
+      y: opts.loschmidtEcho.y,
+    });
+    result.loschmidtEcho = {
+      steps: echo.steps,
+      perturbCoord: echo.perturbCoord,
+      finalHammingDistance: echo.finalHammingDistance,
+      maxHammingDistance: echo.maxHammingDistance,
+      finalDamageFraction: echo.finalDamageFraction,
+      meanDamageFraction: echo.meanDamageFraction,
+    };
+  }
+
+  return result;
 }
 
 export interface CommunityCatalogIndex {
   schemaVersion: 1;
   updatedAt: string;
   count: number;
+  tierCounts: Record<SubmissionVerificationTier, number>;
   entries: CommunityIndexEntry[];
 }
 
@@ -303,6 +574,7 @@ export function formatSubmissionIssueMarkdown(
   const c = submission.claimed;
   const json = JSON.stringify(submission, null, 2);
   const reproductionUrl = repro.mode === 'preset' ? buildPresetUrl(repro) : null;
+  const p = c.physics;
 
   return [
     `## ${submission.title}`,
@@ -314,9 +586,31 @@ export function formatSubmissionIssueMarkdown(
     `- **Lattice / Step:** \`${width}x${height}\`, step \`${c.stepCount}\`, live cells \`${c.liveCells}\``,
     `- **Rule order:** \`${c.ruleOrder ?? 'N/A'}\` | Reversible: \`${c.isReversible}\` | Particle-conserving: \`${c.isParticleConserving}\``,
     `- **Observables:** \`H_2x2 = ${c.blockEntropyBits.toFixed(6)} bits\`, perimeter \`${c.activePerimeterEdges}\`, reversibility(${submission.reversibilityCheckSteps}): \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\``,
-    ...(c.physics
+    ...(p
       ? [
-          `- **Physics:** \`Parseval S = ${c.physics.parsevalMeanS.toFixed(6)}\`, \`p = (${c.physics.canonicalPx}, ${c.physics.canonicalPy})\`, \`j = (${c.physics.displacementJx}, ${c.physics.displacementJy})\`, \`components4 = ${c.physics.componentCount4}\` (max \`${c.physics.maxComponentSize4}\`)`,
+          `- **Physics:** \`Parseval S = ${p.parsevalMeanS.toFixed(6)}\`, \`p = (${p.canonicalPx}, ${p.canonicalPy})\`, \`j = (${p.displacementJx}, ${p.displacementJy})\`, \`components4 = ${p.componentCount4}\` (max \`${p.maxComponentSize4}\`)${p.radialBins ? `, \`radialBins = ${p.radialBins.length}\`` : ''}`,
+          ...(p.tracking
+            ? [
+                `- **Tracking (${p.tracking.deltaSteps} steps, ${p.tracking.connectivity}-conn):** matched \`${p.tracking.matchedCount}\` (stride \`${p.tracking.unwrapStride}\`), \`totalTrackedMomentum = (${p.tracking.totalTrackedMomentum.px}, ${p.tracking.totalTrackedMomentum.py})\``,
+              ]
+            : []),
+          ...(p.modeDiffusion
+            ? [
+                `- **Mode Diffusion (${p.modeDiffusion.scope}, usesCurrentField=${String(p.modeDiffusion.usesCurrentField)}):** \`mode=${p.modeDiffusion.modeIndex}\`, \`rho=${p.modeDiffusion.baseDensity}\`, \`D = ${p.modeDiffusion.diffusionCoefficientD.toFixed(6)}\`, \`R^2 = ${p.modeDiffusion.rSquared.toFixed(6)}\``,
+              ]
+            : []),
+          ...(p.loschmidtEcho
+            ? [
+                `- **Loschmidt Echo (${p.loschmidtEcho.steps} steps @ (${p.loschmidtEcho.perturbCoord.x},${p.loschmidtEcho.perturbCoord.y})):** \`finalHamming = ${p.loschmidtEcho.finalHammingDistance}\`, \`maxHamming = ${p.loschmidtEcho.maxHammingDistance}\`, \`damageFraction = ${p.loschmidtEcho.finalDamageFraction.toFixed(6)}\``,
+              ]
+            : []),
+        ]
+      : []),
+    ...(submission.references && submission.references.length > 0
+      ? [
+          `- **References (${submission.references.length}):** ${submission.references
+            .map((r) => `${r.authors} (${r.year})${r.doi ? ` [DOI ${r.doi}](https://doi.org/${r.doi})` : r.openAlexId ? ` [OpenAlex ${r.openAlexId}](https://openalex.org/${r.openAlexId})` : ''}`)
+            .join('; ')}`,
         ]
       : []),
     `- **State Hash:** \`${c.stateHash}\``,
@@ -346,13 +640,23 @@ export function buildSubmissionFromEngine(
   const authorRaw = (input.author ?? '').trim();
   const author = (authorRaw.length > 0 ? authorRaw : 'anonymous').slice(0, 64);
   const authorType: SubmissionAuthorType = input.authorType === 'agent' ? 'agent' : 'human';
-  const hypothesisRaw = (input.hypothesis ?? '').trim();
-  const hypothesis = (
-    hypothesisRaw.length > 0
-      ? hypothesisRaw
-      : `Reproducible ${engine.width}x${engine.height} Margolus trajectory observation at step ${engine.stepCount}.`
-  ).slice(0, 2000);
+  const hypothesisRaw = typeof input.hypothesis === 'string' ? input.hypothesis.trim() : '';
+  if (!hypothesisRaw || isPlaceholderHypothesis(hypothesisRaw)) {
+    throw new Error(
+      `Field "hypothesis" is required and must state a falsifiable claim (>= ${MIN_HYPOTHESIS_LENGTH} characters, non-placeholder).`,
+    );
+  }
+  const hypothesis = hypothesisRaw.slice(0, 2000);
   const revSteps = normalizeRevCheckSteps(input.reversibilityCheckSteps);
+
+  let references: SubmissionReference[] | undefined;
+  if (input.references !== undefined) {
+    const refErrors: string[] = [];
+    references = validateReferences(input.references, refErrors);
+    if (refErrors.length > 0 || !references) {
+      throw new Error(refErrors.join(' '));
+    }
+  }
 
   const submittedAtRaw = input.submittedAt ?? new Date().toISOString();
   const parsedDate = Date.parse(submittedAtRaw);
@@ -393,7 +697,7 @@ export function buildSubmissionFromEngine(
     blockEntropyBits: obs.blockEntropyBits,
     activePerimeterEdges: obs.activePerimeterEdges,
     reversibilityPassed: rev.passed,
-    physics: extractClaimedPhysics(probe),
+    physics: extractClaimedPhysics(probe, input.physicsOptions),
   };
 
   const allowNonReversible = !analysis.isReversible;
@@ -483,6 +787,7 @@ export function buildSubmissionFromEngine(
     reproduction,
     reversibilityCheckSteps: revSteps,
     claimed,
+    ...(references && references.length > 0 ? { references } : {}),
   };
 
   const json = JSON.stringify(submission, null, 2);
@@ -545,6 +850,299 @@ export function buildSubmissionFromEngine(
   };
 }
 
+function checkFloatMatch(
+  field: string,
+  actual: unknown,
+  expected: number,
+  errors: string[],
+): void {
+  if (typeof actual !== 'number' || !Number.isFinite(actual) || Math.abs(actual - expected) > 1e-4) {
+    errors.push(`${field} mismatch: claimed ${String(actual)}, recomputed ${expected}.`);
+  }
+}
+
+function verifyClaimedPhysics(
+  engine: MargolusEngine,
+  pClaimed: Record<string, unknown>,
+  errors: string[],
+): SubmissionClaimedPhysics {
+  let radialBinCount = 8;
+  if (pClaimed.radialBinCount !== undefined) {
+    if (
+      typeof pClaimed.radialBinCount !== 'number' ||
+      !Number.isInteger(pClaimed.radialBinCount) ||
+      pClaimed.radialBinCount < 2 ||
+      pClaimed.radialBinCount > 128
+    ) {
+      errors.push('physics.radialBinCount must be an integer between 2 and 128.');
+    } else {
+      radialBinCount = pClaimed.radialBinCount;
+    }
+  }
+
+  const baseSnap = measurePhysicsSnapshot(engine, { connectivity: 4, radialBins: radialBinCount });
+  const recomputedPhysics: SubmissionClaimedPhysics = {
+    parsevalMeanS: baseSnap.structureFactor.parsevalMeanS,
+    expectedWhiteNoiseS: baseSnap.structureFactor.expectedWhiteNoiseS,
+    fundamentalKx1: baseSnap.structureFactor.fundamentalModes.kx1,
+    fundamentalKy1: baseSnap.structureFactor.fundamentalModes.ky1,
+    canonicalPx: baseSnap.momentum.canonicalMomentum.px,
+    canonicalPy: baseSnap.momentum.canonicalMomentum.py,
+    displacementJx: baseSnap.momentum.ruleDisplacementCurrent.jx,
+    displacementJy: baseSnap.momentum.ruleDisplacementCurrent.jy,
+    componentCount4: baseSnap.components.componentCount,
+    maxComponentSize4: baseSnap.components.maxSize,
+  };
+
+  for (const intKey of [
+    'canonicalPx',
+    'canonicalPy',
+    'componentCount4',
+    'maxComponentSize4',
+  ] as const) {
+    if (pClaimed[intKey] !== recomputedPhysics[intKey]) {
+      errors.push(
+        `physics.${intKey} mismatch: claimed ${String(pClaimed[intKey])}, recomputed ${recomputedPhysics[intKey]}.`,
+      );
+    }
+  }
+
+  for (const floatKey of [
+    'parsevalMeanS',
+    'expectedWhiteNoiseS',
+    'fundamentalKx1',
+    'fundamentalKy1',
+    'displacementJx',
+    'displacementJy',
+  ] as const) {
+    checkFloatMatch(`physics.${floatKey}`, pClaimed[floatKey], recomputedPhysics[floatKey], errors);
+  }
+
+  if (pClaimed.radialBins !== undefined) {
+    const expectedBins = baseSnap.structureFactor.radialBins;
+    recomputedPhysics.radialBinCount = radialBinCount;
+    recomputedPhysics.radialBins = expectedBins;
+    if (!Array.isArray(pClaimed.radialBins) || pClaimed.radialBins.length !== expectedBins.length) {
+      errors.push(
+        `physics.radialBins must be an array of length ${expectedBins.length} matching radialBinCount=${radialBinCount}.`,
+      );
+    } else {
+      for (let i = 0; i < expectedBins.length; i += 1) {
+        const bin = pClaimed.radialBins[i];
+        const exp = expectedBins[i];
+        if (!isPlainObject(bin)) {
+          errors.push(`physics.radialBins[${i}] must be a JSON object.`);
+          continue;
+        }
+        if (bin.modeCount !== exp.modeCount) {
+          errors.push(
+            `physics.radialBins[${i}].modeCount mismatch: claimed ${String(bin.modeCount)}, recomputed ${exp.modeCount}.`,
+          );
+        }
+        checkFloatMatch(`physics.radialBins[${i}].k`, bin.k, exp.k, errors);
+        checkFloatMatch(`physics.radialBins[${i}].meanS`, bin.meanS, exp.meanS, errors);
+      }
+    }
+  }
+
+  if (pClaimed.tracking !== undefined) {
+    if (!isPlainObject(pClaimed.tracking)) {
+      errors.push('Field "physics.tracking" must be a JSON object.');
+    } else {
+      const tr = pClaimed.tracking;
+      const deltaSteps = tr.deltaSteps;
+      const connectivity = tr.connectivity;
+      if (
+        typeof deltaSteps !== 'number' ||
+        !Number.isInteger(deltaSteps) ||
+        deltaSteps < 1 ||
+        deltaSteps > 64
+      ) {
+        errors.push('physics.tracking.deltaSteps must be an integer between 1 and 64.');
+      } else if (connectivity !== 4 && connectivity !== 8) {
+        errors.push('physics.tracking.connectivity must be 4 or 8.');
+      } else {
+        const res = trackConnectedComponents(engine, { deltaSteps, connectivity });
+        recomputedPhysics.tracking = {
+          deltaSteps: res.deltaSteps,
+          connectivity: res.connectivity,
+          unwrapStride: res.unwrapStride,
+          matchedCount: res.matchedCount,
+          unmatchedBefore: res.unmatchedBefore,
+          unmatchedAfter: res.unmatchedAfter,
+          totalTrackedMomentum: res.totalTrackedMomentum,
+        };
+        for (const intKey of [
+          'unwrapStride',
+          'matchedCount',
+          'unmatchedBefore',
+          'unmatchedAfter',
+        ] as const) {
+          if (tr[intKey] !== recomputedPhysics.tracking[intKey]) {
+            errors.push(
+              `physics.tracking.${intKey} mismatch: claimed ${String(tr[intKey])}, recomputed ${recomputedPhysics.tracking[intKey]}.`,
+            );
+          }
+        }
+        if (!isPlainObject(tr.totalTrackedMomentum)) {
+          errors.push('Field "physics.tracking.totalTrackedMomentum" must be a JSON object.');
+        } else {
+          checkFloatMatch(
+            'physics.tracking.totalTrackedMomentum.px',
+            tr.totalTrackedMomentum.px,
+            res.totalTrackedMomentum.px,
+            errors,
+          );
+          checkFloatMatch(
+            'physics.tracking.totalTrackedMomentum.py',
+            tr.totalTrackedMomentum.py,
+            res.totalTrackedMomentum.py,
+            errors,
+          );
+        }
+      }
+    }
+  }
+
+  if (pClaimed.modeDiffusion !== undefined) {
+    if (!isPlainObject(pClaimed.modeDiffusion)) {
+      errors.push('Field "physics.modeDiffusion" must be a JSON object.');
+    } else {
+      const md = pClaimed.modeDiffusion;
+      if (md.scope !== 'rule-ensemble-probe') {
+        errors.push('physics.modeDiffusion.scope must be "rule-ensemble-probe".');
+      }
+      if (md.usesCurrentField !== false) {
+        errors.push('physics.modeDiffusion.usesCurrentField must be false.');
+      }
+      if (
+        typeof md.baseDensity === 'number' &&
+        typeof md.amplitude === 'number' &&
+        (md.modeIndex === 1 || md.modeIndex === 2 || md.modeIndex === 4) &&
+        typeof md.steps === 'number' &&
+        typeof md.sampleEvery === 'number' &&
+        typeof md.trials === 'number' &&
+        typeof md.seed === 'string'
+      ) {
+        try {
+          const res = measureModeDiffusion(engine, {
+            baseDensity: md.baseDensity,
+            amplitude: md.amplitude,
+            modeIndex: md.modeIndex,
+            steps: md.steps,
+            sampleEvery: md.sampleEvery,
+            trials: md.trials,
+            seed: md.seed,
+          });
+          recomputedPhysics.modeDiffusion = {
+            scope: res.scope,
+            usesCurrentField: res.usesCurrentField,
+            baseDensity: res.baseDensity,
+            amplitude: res.amplitude,
+            modeIndex: res.modeIndex,
+            steps: res.steps,
+            sampleEvery: res.sampleEvery,
+            trials: res.trials,
+            seed: res.seed,
+            diffusionCoefficientD: res.diffusionCoefficientD,
+            rSquared: res.rSquared,
+            fittedDecayRate: res.fittedDecayRate,
+          };
+          checkFloatMatch(
+            'physics.modeDiffusion.diffusionCoefficientD',
+            md.diffusionCoefficientD,
+            res.diffusionCoefficientD,
+            errors,
+          );
+          checkFloatMatch('physics.modeDiffusion.rSquared', md.rSquared, res.rSquared, errors);
+          checkFloatMatch(
+            'physics.modeDiffusion.fittedDecayRate',
+            md.fittedDecayRate,
+            res.fittedDecayRate,
+            errors,
+          );
+        } catch (err) {
+          errors.push(`physics.modeDiffusion invalid: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      } else {
+        errors.push(
+          'physics.modeDiffusion must provide valid baseDensity, amplitude, modeIndex (1|2|4), steps, sampleEvery, trials, and seed.',
+        );
+      }
+    }
+  }
+
+  if (pClaimed.loschmidtEcho !== undefined) {
+    if (!isPlainObject(pClaimed.loschmidtEcho)) {
+      errors.push('Field "physics.loschmidtEcho" must be a JSON object.');
+    } else {
+      const le = pClaimed.loschmidtEcho;
+      const steps = le.steps;
+      const coord = le.perturbCoord;
+      if (!engine.inverseRule) {
+        errors.push('physics.loschmidtEcho requires a reversible rule.');
+      } else if (
+        typeof steps !== 'number' ||
+        !Number.isInteger(steps) ||
+        steps < 1 ||
+        steps > 2000 ||
+        !isPlainObject(coord) ||
+        typeof coord.x !== 'number' ||
+        typeof coord.y !== 'number' ||
+        !Number.isInteger(coord.x) ||
+        !Number.isInteger(coord.y) ||
+        coord.x < 0 ||
+        coord.x >= engine.width ||
+        coord.y < 0 ||
+        coord.y >= engine.height
+      ) {
+        errors.push(
+          'physics.loschmidtEcho requires integer steps in 1..2000 and in-bounds integer perturbCoord { x, y }.',
+        );
+      } else {
+        const res = measureLoschmidtEcho(engine, {
+          steps,
+          sampleEvery: 1,
+          x: coord.x,
+          y: coord.y,
+        });
+        recomputedPhysics.loschmidtEcho = {
+          steps: res.steps,
+          perturbCoord: res.perturbCoord,
+          finalHammingDistance: res.finalHammingDistance,
+          maxHammingDistance: res.maxHammingDistance,
+          finalDamageFraction: res.finalDamageFraction,
+          meanDamageFraction: res.meanDamageFraction,
+        };
+        if (le.finalHammingDistance !== res.finalHammingDistance) {
+          errors.push(
+            `physics.loschmidtEcho.finalHammingDistance mismatch: claimed ${String(le.finalHammingDistance)}, recomputed ${res.finalHammingDistance}.`,
+          );
+        }
+        if (le.maxHammingDistance !== res.maxHammingDistance) {
+          errors.push(
+            `physics.loschmidtEcho.maxHammingDistance mismatch: claimed ${String(le.maxHammingDistance)}, recomputed ${res.maxHammingDistance}.`,
+          );
+        }
+        checkFloatMatch(
+          'physics.loschmidtEcho.finalDamageFraction',
+          le.finalDamageFraction,
+          res.finalDamageFraction,
+          errors,
+        );
+        checkFloatMatch(
+          'physics.loschmidtEcho.meanDamageFraction',
+          le.meanDamageFraction,
+          res.meanDamageFraction,
+          errors,
+        );
+      }
+    }
+  }
+
+  return recomputedPhysics;
+}
+
 /**
  * Independently replays and verifies a candidate submission against the Margolus core engine.
  */
@@ -579,16 +1177,20 @@ export function verifySubmission(
   if (raw.authorType !== 'human' && raw.authorType !== 'agent') {
     errors.push('Field "authorType" must be "human" or "agent".');
   }
+  const requireHypothesis = options?.requireHypothesis ?? true;
   if (
     typeof raw.hypothesis !== 'string' ||
     raw.hypothesis.trim().length < 1 ||
     raw.hypothesis.trim().length > 2000
   ) {
     errors.push('Field "hypothesis" must be a string of 1..2000 characters.');
-  } else if (options?.requireHypothesis && isPlaceholderHypothesis(raw.hypothesis)) {
+  } else if (requireHypothesis && isPlaceholderHypothesis(raw.hypothesis)) {
     errors.push(
       `Field "hypothesis" must state a falsifiable hypothesis (>= ${MIN_HYPOTHESIS_LENGTH} characters, non-placeholder).`,
     );
+  }
+  if (raw.references !== undefined) {
+    validateReferences(raw.references, errors);
   }
   if (typeof raw.submittedAt !== 'string' || Number.isNaN(Date.parse(raw.submittedAt))) {
     errors.push('Field "submittedAt" must be a valid ISO timestamp.');
@@ -868,42 +1470,11 @@ export function verifySubmission(
     if (!isPlainObject(claimedRaw.physics)) {
       errors.push('Field "claimed.physics" must be a JSON object.');
     } else {
-      const recomputedPhysics = extractClaimedPhysics(engine);
-      recomputed.physics = recomputedPhysics;
-      const pClaimed = claimedRaw.physics as Record<string, unknown>;
-
-      for (const intKey of [
-        'canonicalPx',
-        'canonicalPy',
-        'componentCount4',
-        'maxComponentSize4',
-      ] as const) {
-        if (pClaimed[intKey] !== recomputedPhysics[intKey]) {
-          errors.push(
-            `physics.${intKey} mismatch: claimed ${String(pClaimed[intKey])}, recomputed ${recomputedPhysics[intKey]}.`,
-          );
-        }
-      }
-
-      for (const floatKey of [
-        'parsevalMeanS',
-        'expectedWhiteNoiseS',
-        'fundamentalKx1',
-        'fundamentalKy1',
-        'displacementJx',
-        'displacementJy',
-      ] as const) {
-        const val = pClaimed[floatKey];
-        if (
-          typeof val !== 'number' ||
-          !Number.isFinite(val) ||
-          Math.abs(val - recomputedPhysics[floatKey]) > 1e-4
-        ) {
-          errors.push(
-            `physics.${floatKey} mismatch: claimed ${String(val)}, recomputed ${recomputedPhysics[floatKey]}.`,
-          );
-        }
-      }
+      recomputed.physics = verifyClaimedPhysics(
+        engine,
+        claimedRaw.physics as Record<string, unknown>,
+        errors,
+      );
     }
   }
 
@@ -995,6 +1566,7 @@ export function toCommunityIndexEntry(
   const repro = submission.reproduction;
   const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
   const height = repro.mode === 'snapshot' ? repro.snapshot.height : repro.height;
+  const { verificationTier, verifiedLayers } = classifySubmissionVerification(submission);
 
   return {
     id: submission.id,
@@ -1016,6 +1588,12 @@ export function toCommunityIndexEntry(
     reversibilityPassed: submission.claimed.reversibilityPassed,
     stateHash: submission.claimed.stateHash,
     reproductionMode: repro.mode,
+    verificationTier,
+    verifiedLayers,
+    referencesCount: submission.references?.length ?? 0,
+    ...(submission.references && submission.references.length > 0
+      ? { references: submission.references }
+      : {}),
     ...(submission.claimed.physics ? { physics: submission.claimed.physics } : {}),
   };
 }

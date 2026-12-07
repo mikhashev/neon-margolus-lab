@@ -252,9 +252,8 @@ export class AppController {
 
     if (bootCfg.relayUrl) {
       this.configuredRelayUrl = bootCfg.relayUrl;
-    } else {
-      void this.loadRelayConfig();
     }
+    void this.loadRelayConfig(Boolean(bootCfg.relayUrl));
 
     void this.refreshCommunityCatalog();
     void this.applyBootstrapFromUrl(bootCfg);
@@ -1508,10 +1507,27 @@ export class AppController {
       badgeEl.className = `community-badge ${entry.authorType === 'agent' ? 'agent' : 'human'}`;
       badgeEl.textContent = entry.authorType;
 
+      const tierBadge = document.createElement('span');
+      const tier = entry.verificationTier ?? (entry.physics ? 'physics-snapshot' : 'legacy-1.5');
+      tierBadge.className = `community-badge ${
+        tier === 'physics-dynamical'
+          ? 'tier-dyn'
+          : tier === 'physics-snapshot'
+            ? 'tier-phys'
+            : 'tier-legacy'
+      }`;
+      tierBadge.textContent =
+        tier === 'physics-dynamical'
+          ? 'v2.1 dyn'
+          : tier === 'physics-snapshot'
+            ? 'physics'
+            : 'legacy 1.5';
+
       const infoEl = document.createElement('span');
       infoEl.textContent = `@${entry.author} · ${entry.width}×${entry.height} · t=${entry.stepCount} · H=${entry.blockEntropyBits.toFixed(3)}`;
 
       metaEl.appendChild(badgeEl);
+      metaEl.appendChild(tierBadge);
       metaEl.appendChild(infoEl);
       btn.appendChild(titleEl);
       btn.appendChild(metaEl);
@@ -1520,6 +1536,13 @@ export class AppController {
   }
 
   private handleUiSubmit(target: 'issue' | 'pr' | 'copy'): void {
+    if (isPlaceholderHypothesis(this.textareaSubmitHypothesis.value)) {
+      const msg = i18n.t('snap.submitHypothesisRequired');
+      this.submitStatusEl.textContent = msg;
+      this.submitStatusEl.classList.remove('hidden');
+      this.showToast(msg);
+      return;
+    }
     const revSteps = Math.min(2000, Math.max(1, Number(this.selectTestSteps.value) || 100));
     const bundle: BuiltSubmissionBundle = buildSubmissionFromEngine(this.engine, this.params, {
       title: this.inputSubmitTitle.value,
@@ -1560,19 +1583,40 @@ export class AppController {
     );
   }
 
-  private async loadRelayConfig(): Promise<void> {
+  private async loadRelayConfig(fromUrlOverride = false): Promise<void> {
+    let defaultRelayUrl: string | null = null;
     try {
       const resp = await fetch('./relay-config.json');
-      if (!resp.ok) return;
-      const parsed = (await resp.json()) as { relayUrl?: unknown };
-      if (typeof parsed.relayUrl === 'string' && !this.configuredRelayUrl) {
-        const normalized = normalizeRelayUrl(parsed.relayUrl);
-        if (normalized) {
-          this.configuredRelayUrl = normalized;
+      if (resp.ok) {
+        const parsed = (await resp.json()) as { relayUrl?: unknown };
+        if (typeof parsed.relayUrl === 'string') {
+          defaultRelayUrl = normalizeRelayUrl(parsed.relayUrl);
+          if (defaultRelayUrl && !this.configuredRelayUrl) {
+            this.configuredRelayUrl = defaultRelayUrl;
+          }
         }
       }
     } catch {
       // Relay config is optional; fallback remains GitHub Issue/PR links
+    }
+
+    if (fromUrlOverride && this.configuredRelayUrl) {
+      try {
+        const parsedCustom = new URL(this.configuredRelayUrl);
+        const host = parsedCustom.host;
+        const isLocal = parsedCustom.hostname === 'localhost' || parsedCustom.hostname === '127.0.0.1';
+        if (!isLocal && this.configuredRelayUrl !== defaultRelayUrl) {
+          this.urlWarnings.push(
+            `Custom ?relay= host "${host}" overrides default relay; Direct Submit will POST submissions there.`,
+          );
+          if (this.submitStatusEl.classList.contains('hidden')) {
+            this.submitStatusEl.textContent = `Relay override active → ${host}`;
+            this.submitStatusEl.classList.remove('hidden');
+          }
+        }
+      } catch {
+        // normalized already
+      }
     }
   }
 

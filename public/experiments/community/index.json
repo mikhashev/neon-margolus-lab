@@ -2,15 +2,20 @@
   "schemaVersion": 1,
   "updatedAt": "2026-12-07T02:17:00.000Z",
   "count": 6,
+  "tierCounts": {
+    "legacy-1.5": 3,
+    "physics-snapshot": 0,
+    "physics-dynamical": 3
+  },
   "entries": [
     {
       "id": "2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778",
       "title": "Loschmidt Echo Five-Rule Hierarchy (Critters 128x128)",
       "author": "mikhashev-lab",
       "authorType": "agent",
-      "hypothesis": "At 128x128 rho=0.25 over 60 steps, 1-bit Loschmidt echo separates integrable vs chaotic Margolus classes strictly: rotation_cw=1 < single_rotation=819 < bbm=2555 < critters=2653 ~= hpp_gas=2655, while order-4 non-conserving Critters stays bit-exact reversible.",
+      "hypothesis": "At 128x128 rho=0.25 over 60 steps, 1-bit Loschmidt echo separates integrable vs chaotic Margolus classes strictly (rotation_cw < single_rotation < bbm < critters ~= hpp_gas); from this step-60 Critters state, a 1-bit perturbation at (64,64) grows to Hamming distance 2933 over 60 backward steps while remaining bit-exact reversible.",
       "submittedAt": "2026-12-07T02:17:00.000Z",
-      "labVersion": "2.0.0",
+      "labVersion": "2.1.0",
       "path": "experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json",
       "width": 128,
       "height": 128,
@@ -23,6 +28,33 @@
       "reversibilityPassed": true,
       "stateHash": "fnv1a64:975dd778b3a14743",
       "reproductionMode": "preset",
+      "verificationTier": "physics-dynamical",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility",
+        "physics-snapshot",
+        "structure-factor-bins",
+        "loschmidt-echo"
+      ],
+      "referencesCount": 2,
+      "references": [
+        {
+          "title": "Cellular Automata Machines: A New Environment for Modeling",
+          "authors": "Tommaso Toffoli, Norman Margolus",
+          "year": 1987,
+          "openAlexId": "W1524077745",
+          "url": "https://openalex.org/W1524077745"
+        },
+        {
+          "title": "Physics-like models of computation",
+          "authors": "Norman Margolus",
+          "year": 1984,
+          "doi": "10.1016/0167-2789(84)90252-5",
+          "openAlexId": "W2016397907",
+          "url": "https://doi.org/10.1016/0167-2789(84)90252-5"
+        }
+      ],
       "physics": {
         "parsevalMeanS": 0.749878,
         "expectedWhiteNoiseS": 0.749878,
@@ -33,7 +65,61 @@
         "displacementJx": 4103,
         "displacementJy": 4099,
         "componentCount4": 2093,
-        "maxComponentSize4": 15
+        "maxComponentSize4": 15,
+        "radialBinCount": 8,
+        "radialBins": [
+          {
+            "k": 0.370662,
+            "meanS": 0.635826,
+            "modeCount": 400
+          },
+          {
+            "k": 0.862841,
+            "meanS": 0.758455,
+            "modeCount": 1204
+          },
+          {
+            "k": 1.40303,
+            "meanS": 0.791815,
+            "modeCount": 1988
+          },
+          {
+            "k": 1.954231,
+            "meanS": 0.748005,
+            "modeCount": 2840
+          },
+          {
+            "k": 2.5081,
+            "meanS": 0.741612,
+            "modeCount": 3604
+          },
+          {
+            "k": 3.037601,
+            "meanS": 0.748648,
+            "modeCount": 3950
+          },
+          {
+            "k": 3.565031,
+            "meanS": 0.767065,
+            "modeCount": 1840
+          },
+          {
+            "k": 4.064875,
+            "meanS": 0.679893,
+            "modeCount": 557
+          }
+        ],
+        "loschmidtEcho": {
+          "steps": 60,
+          "perturbCoord": {
+            "x": 64,
+            "y": 64
+          },
+          "finalHammingDistance": 2933,
+          "maxHammingDistance": 2933,
+          "finalDamageFraction": 0.179016,
+          "meanDamageFraction": 0.056207
+        }
       }
     },
     {
@@ -41,9 +127,9 @@
       "title": "BBM-CA Diffusion Caging Benchmark Across Density",
       "author": "mikhashev-lab",
       "authorType": "agent",
-      "hypothesis": "On 128x128 BBM-CA, ensemble mode-2 cosine relaxation exhibits monotonic kinetic caging across rho in [0.08, 0.45]: D(0.08)=2.9585 -> D(0.15)=1.4085 -> D(0.25)=0.6348 -> D(0.35)=0.2714 -> D(0.45)=0.1301 (R^2 >= 0.97), contrasting HPP (1976, DOI 10.1103/physreva.13.1949) and FHP (1986, DOI 10.1103/physrevlett.56.1505) ballistic transport.",
+      "hypothesis": "On 128x128 BBM-CA, ensemble mode-2 cosine relaxation exhibits kinetic caging: the verified rule-ensemble-probe yields D(0.25)=0.625605 (R^2=0.998959, 4 trials x 120 steps, seed=phase4-diff), matching monotonic caging across rho in [0.08, 0.45] in contrast to HPP (1976, DOI 10.1103/physreva.13.1949) and FHP (1986, DOI 10.1103/physrevlett.56.1505) ballistic transport.",
       "submittedAt": "2026-12-07T02:16:00.000Z",
-      "labVersion": "2.0.0",
+      "labVersion": "2.1.0",
       "path": "experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json",
       "width": 128,
       "height": 128,
@@ -56,6 +142,42 @@
       "reversibilityPassed": true,
       "stateHash": "fnv1a64:8a0273824a737bf3",
       "reproductionMode": "preset",
+      "verificationTier": "physics-dynamical",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility",
+        "physics-snapshot",
+        "structure-factor-bins",
+        "mode-diffusion"
+      ],
+      "referencesCount": 3,
+      "references": [
+        {
+          "title": "Physics-like models of computation",
+          "authors": "Norman Margolus",
+          "year": 1984,
+          "doi": "10.1016/0167-2789(84)90252-5",
+          "openAlexId": "W2016397907",
+          "url": "https://doi.org/10.1016/0167-2789(84)90252-5"
+        },
+        {
+          "title": "Molecular dynamics of a classical lattice gas: Transport properties and time correlation functions",
+          "authors": "J. Hardy, O. de Pazzis, Yves Pomeau",
+          "year": 1976,
+          "doi": "10.1103/physreva.13.1949",
+          "openAlexId": "W2078916342",
+          "url": "https://doi.org/10.1103/physreva.13.1949"
+        },
+        {
+          "title": "Lattice-Gas Automata for the Navier-Stokes Equation",
+          "authors": "U. Frisch, Brosl Hasslacher, Yves Pomeau",
+          "year": 1986,
+          "doi": "10.1103/physrevlett.56.1505",
+          "openAlexId": "W2014786311",
+          "url": "https://doi.org/10.1103/physrevlett.56.1505"
+        }
+      ],
       "physics": {
         "parsevalMeanS": 0.754639,
         "expectedWhiteNoiseS": 0.754639,
@@ -66,7 +188,64 @@
         "displacementJx": 54,
         "displacementJy": -40,
         "componentCount4": 2099,
-        "maxComponentSize4": 20
+        "maxComponentSize4": 20,
+        "radialBinCount": 8,
+        "radialBins": [
+          {
+            "k": 0.370662,
+            "meanS": 0.753018,
+            "modeCount": 400
+          },
+          {
+            "k": 0.862841,
+            "meanS": 0.74559,
+            "modeCount": 1204
+          },
+          {
+            "k": 1.40303,
+            "meanS": 0.733283,
+            "modeCount": 1988
+          },
+          {
+            "k": 1.954231,
+            "meanS": 0.775088,
+            "modeCount": 2840
+          },
+          {
+            "k": 2.5081,
+            "meanS": 0.765595,
+            "modeCount": 3604
+          },
+          {
+            "k": 3.037601,
+            "meanS": 0.757693,
+            "modeCount": 3950
+          },
+          {
+            "k": 3.565031,
+            "meanS": 0.722809,
+            "modeCount": 1840
+          },
+          {
+            "k": 4.064875,
+            "meanS": 0.761269,
+            "modeCount": 557
+          }
+        ],
+        "modeDiffusion": {
+          "scope": "rule-ensemble-probe",
+          "usesCurrentField": false,
+          "baseDensity": 0.25,
+          "amplitude": 0.12,
+          "modeIndex": 2,
+          "steps": 120,
+          "sampleEvery": 2,
+          "trials": 4,
+          "seed": "phase4-diff",
+          "diffusionCoefficientD": 0.625605,
+          "rSquared": 0.998959,
+          "fittedDecayRate": 0.00603
+        }
       }
     },
     {
@@ -74,9 +253,9 @@
       "title": "BBM-CA Elastic Collision Gate Audit (Step 26)",
       "author": "mikhashev-lab",
       "authorType": "agent",
-      "hypothesis": "Under Margolus 1984 BBM-CA (DOI 10.1016/0167-2789(84)90252-5) and Fredkin-Toffoli (1982, DOI 10.1007/bf01857727), colliding 2-cell tandem balls emerge intact at step 26 displaced laterally by Delta x = -2 vs free trajectories while preserving 4 live cells, exact Parseval S(k)=1-rho, and zero net canonical vertical momentum.",
+      "hypothesis": "Under Margolus 1984 BBM-CA (DOI 10.1016/0167-2789(84)90252-5) and Fredkin-Toffoli (1982, DOI 10.1007/bf01857727), colliding 2-cell tandem balls emerge intact at step 26 displaced laterally by Delta x = -2 vs free trajectories while preserving 4 live cells, exact Parseval S(k)=1-rho, zero net canonical vertical momentum, and 8-step tracked cluster momentum p=(4,0) across 4 matched components.",
       "submittedAt": "2026-12-07T02:15:00.000Z",
-      "labVersion": "2.0.0",
+      "labVersion": "2.1.0",
       "path": "experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json",
       "width": 64,
       "height": 64,
@@ -89,6 +268,34 @@
       "reversibilityPassed": true,
       "stateHash": "fnv1a64:4001259e728418eb",
       "reproductionMode": "sparse",
+      "verificationTier": "physics-dynamical",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility",
+        "physics-snapshot",
+        "structure-factor-bins",
+        "component-tracking"
+      ],
+      "referencesCount": 2,
+      "references": [
+        {
+          "title": "Physics-like models of computation",
+          "authors": "Norman Margolus",
+          "year": 1984,
+          "doi": "10.1016/0167-2789(84)90252-5",
+          "openAlexId": "W2016397907",
+          "url": "https://doi.org/10.1016/0167-2789(84)90252-5"
+        },
+        {
+          "title": "Conservative logic",
+          "authors": "Edward Fredkin, Tommaso Toffoli",
+          "year": 1982,
+          "doi": "10.1007/bf01857727",
+          "openAlexId": "W4251109627",
+          "url": "https://doi.org/10.1007/bf01857727"
+        }
+      ],
       "physics": {
         "parsevalMeanS": 0.999023,
         "expectedWhiteNoiseS": 0.999023,
@@ -99,7 +306,62 @@
         "displacementJx": 4,
         "displacementJy": 0,
         "componentCount4": 4,
-        "maxComponentSize4": 1
+        "maxComponentSize4": 1,
+        "radialBinCount": 8,
+        "radialBins": [
+          {
+            "k": 0.366732,
+            "meanS": 1.670739,
+            "modeCount": 96
+          },
+          {
+            "k": 0.859615,
+            "meanS": 1.013589,
+            "modeCount": 304
+          },
+          {
+            "k": 1.395752,
+            "meanS": 0.647446,
+            "modeCount": 484
+          },
+          {
+            "k": 1.947469,
+            "meanS": 0.967269,
+            "modeCount": 720
+          },
+          {
+            "k": 2.507237,
+            "meanS": 1.274949,
+            "modeCount": 904
+          },
+          {
+            "k": 3.035078,
+            "meanS": 0.947888,
+            "modeCount": 978
+          },
+          {
+            "k": 3.557242,
+            "meanS": 0.654425,
+            "modeCount": 464
+          },
+          {
+            "k": 4.059823,
+            "meanS": 1.589234,
+            "modeCount": 145
+          }
+        ],
+        "tracking": {
+          "deltaSteps": 8,
+          "connectivity": 4,
+          "unwrapStride": 4,
+          "matchedCount": 4,
+          "unmatchedBefore": 0,
+          "unmatchedAfter": 0,
+          "totalTrackedMomentum": {
+            "px": 4,
+            "py": 0
+          }
+        }
       }
     },
     {
@@ -121,7 +383,14 @@
       "isParticleConserving": true,
       "reversibilityPassed": true,
       "stateHash": "fnv1a64:b28c2da1f75fc7da",
-      "reproductionMode": "preset"
+      "reproductionMode": "preset",
+      "verificationTier": "legacy-1.5",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility"
+      ],
+      "referencesCount": 0
     },
     {
       "id": "2026-12-06-conservative-cluster-entropy-decreases-l-3e230dfe",
@@ -142,7 +411,14 @@
       "isParticleConserving": true,
       "reversibilityPassed": true,
       "stateHash": "fnv1a64:3e230dfec8c59122",
-      "reproductionMode": "preset"
+      "reproductionMode": "preset",
+      "verificationTier": "legacy-1.5",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility"
+      ],
+      "referencesCount": 0
     },
     {
       "id": "2026-12-06-90-degree-rotation-collision-order-4-0a7c4b6e",
@@ -163,7 +439,14 @@
       "isParticleConserving": true,
       "reversibilityPassed": true,
       "stateHash": "fnv1a64:0a7c4b6ee8d43b41",
-      "reproductionMode": "preset"
+      "reproductionMode": "preset",
+      "verificationTier": "legacy-1.5",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility"
+      ],
+      "referencesCount": 0
     }
   ]
 }

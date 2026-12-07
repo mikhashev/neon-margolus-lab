@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
@@ -58,7 +58,7 @@
   "errorCodeNotes": {
     "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
     "E_NOT_REVERSIBLE": "Returned when attempting backward stepping, reverse direction, or reverse playback while the active rule is non-reversible.",
-    "E_COMPUTE_LIMIT": "Returned (HTTP 422) by the HTTP relay when width * height * (presetSteps + 2 * reversibilityCheckSteps) > 25,000,000 cell-steps (e.g. for 256x256, keep reversibilityCheckSteps <= 100 on the edge relay or submit heavier runs directly via GitHub Issue)."
+    "E_COMPUTE_LIMIT": "Returned (HTTP 422) by the HTTP relay when width * height * (presetSteps + 2 * reversibilityCheckSteps + dynamicalSteps) > 25,000,000 cell-steps (dynamicalSteps adds tracking.deltaSteps, modeDiffusion.steps*trials, and 2*loschmidtEcho.steps; reduce steps/trials or submit heavier runs via GitHub Issue)."
   },
   "responseSchemas": {
     "executeSuccess": {
@@ -129,7 +129,7 @@
     "componentTracking": "Matches equal-mass localized toroidal connected components across intermediate unwrapping chunks (unwrapStride <= 4) summing to deltaSteps (1..64) so torus crossings never alias, yielding unwrapped (dx, dy), integer winding numbers (windingX, windingY), velocity (vx, vy), and cluster momentum (px, py) = mass * v.",
     "modeDiffusion": "Rule-ensemble probe (scope='rule-ensemble-probe', usesCurrentField=false): initializes ensemble of trials fields from rule table with p(x) = baseDensity + amplitude*cos(k*x), k = 2*pi*modeIndex/width, projects mean cosine amplitude M(t) = (2/(W*H)) * sum cos(k*x)*c(x,y), and fits ln(M(t)/M(0)) = -D*k^2*t over positive decay (M(t)/M(0) > 0.15).",
     "loschmidtEcho": "Evolves isolated clone forward T steps, flips 1 cell at (x, y) in a sibling branch, steps both backward T steps via stepBackward(), and records Hamming distance divergence vs reverseStep.",
-    "claimedPhysics": "Every submission packaged by buildSubmission / submitExperiment / CLI embeds claimed.physics (parsevalMeanS, expectedWhiteNoiseS, fundamentalKx1/Ky1, canonicalPx/Py, displacementJx/Jy, componentCount4, maxComponentSize4) independently recomputed and verified by verifySubmission(), relay, and CI."
+    "claimedPhysics": "Every submission packaged by buildSubmission / submitExperiment / CLI embeds claimed.physics (parsevalMeanS, expectedWhiteNoiseS, fundamentalKx1/Ky1, canonicalPx/Py, displacementJx/Jy, componentCount4, maxComponentSize4, radialBinCount, radialBins[]) plus optional independently verified dynamical sub-blocks (tracking, modeDiffusion, loschmidtEcho) and optional references[] citations. verifySubmission(), relay, CLI, and CI enforce non-placeholder hypothesis >= 15 chars identically across every entry point and classify catalog entries by verificationTier (legacy-1.5 | physics-snapshot | physics-dynamical)."
   },
   "transports": {
     "jsApi": {
@@ -143,7 +143,7 @@
       ]
     },
     "postMessage": {
-      "originPolicy": "Accepts commands from any origin and replies with flat fields to targetOrigin \"*\". If both command and commands are provided, commands takes precedence. When ?agent=0 is set, replies with { type: \"NEON_AGENT_RES\", id, ok: false, code: \"E_AGENT_DISABLED\", error: \"...\" }.",
+      "originPolicy": "Accepts NEON_AGENT_CMD messages from any embedding origin and replies directly to event.origin (falling back to \"*\" only for opaque \"null\" origins) with flat fields. If both command and commands are provided, commands takes precedence. When ?agent=0 is set, replies with { type: \"NEON_AGENT_RES\", id, ok: false, code: \"E_AGENT_DISABLED\", error: \"...\" }.",
       "request": {
         "type": "NEON_AGENT_CMD",
         "id": "optional string | number",
@@ -205,76 +205,96 @@
         "autoplay": "1 | true | 0 | false",
         "speed": "number in 1..240",
         "agent": "1 | true | 0 | false (0 disables window.NEON_AGENT, DOM Agent console, and makes postMessage reply E_AGENT_DISABLED)",
-        "relay": "https://... (or localhost http://...) anonymous HTTP submission relay base URL overriding relay-config.json"
+        "relay": "https://... (or localhost http://...) anonymous HTTP submission relay base URL overriding relay-config.json (non-default remote hosts emit a destination warning in state.urlWarnings and UI)"
       }
     }
   },
   "operations": [
-    { "op": "help" },
-    { "op": "getState" },
-    { "op": "getCells", "format": "liveCoords (default, [[x,y],...]) | array | binary (recommended for large grids)" },
-    { "op": "exportSnapshot" },
-    { "op": "exportConfig" },
-    { "op": "importJson", "json": "string | object", "allowNonReversible": "boolean (default false)" },
-    { "op": "loadExperiment", "path": "experiments/collision-base.json", "allowNonReversible": "boolean (default false)" },
-    { "op": "play" },
-    { "op": "pause" },
-    { "op": "step", "count": "integer 1..10000 (default 1)", "direction": "1 (default) | -1" },
-    { "op": "setDirection", "direction": "1 | -1" },
-    { "op": "setSpeed", "stepsPerSec": "number 1..240" },
-    { "op": "reset" },
+    { "op": "help", "scope": "session-ui", "usesCurrentField": false },
+    { "op": "getState", "scope": "current-field", "usesCurrentField": true },
+    { "op": "getCells", "scope": "current-field", "usesCurrentField": true, "format": "liveCoords (default, [[x,y],...]) | array | binary (recommended for large grids)" },
+    { "op": "exportSnapshot", "scope": "current-field", "usesCurrentField": true },
+    { "op": "exportConfig", "scope": "rule-config", "usesCurrentField": false },
+    { "op": "importJson", "scope": "catalog-io", "usesCurrentField": true, "json": "string | object", "allowNonReversible": "boolean (default false)" },
+    { "op": "loadExperiment", "scope": "catalog-io", "usesCurrentField": true, "path": "experiments/collision-base.json", "allowNonReversible": "boolean (default false)" },
+    { "op": "play", "scope": "current-field", "usesCurrentField": true },
+    { "op": "pause", "scope": "current-field", "usesCurrentField": true },
+    { "op": "step", "scope": "current-field", "usesCurrentField": true, "count": "integer 1..10000 (default 1)", "direction": "1 (default) | -1" },
+    { "op": "setDirection", "scope": "session-ui", "usesCurrentField": false, "direction": "1 | -1" },
+    { "op": "setSpeed", "scope": "session-ui", "usesCurrentField": false, "stepsPerSec": "number 1..240" },
+    { "op": "reset", "scope": "current-field", "usesCurrentField": true },
     {
       "op": "setField",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "size": "64 | 128 | 256 | 512",
       "preset": "single | colliding | cluster | random | empty",
       "seed": "non-empty string | finite number",
       "density": "number 0..1"
     },
-    { "op": "setCells", "cells": [{ "x": 10, "y": 10, "value": 1 }] },
-    { "op": "clear" },
+    { "op": "setCells", "scope": "current-field", "usesCurrentField": true, "cells": [{ "x": 10, "y": 10, "value": 1 }] },
+    { "op": "clear", "scope": "current-field", "usesCurrentField": true },
     {
       "op": "listRules",
+      "scope": "rule-config",
+      "usesCurrentField": false,
       "note": "Returns canonical Margolus rules catalog (bbm, rotation_cw, critters, hpp_gas, single_rotation) with algebraic properties and 16-entry lookup tables."
     },
     {
       "op": "setRule",
+      "scope": "rule-config",
+      "usesCurrentField": false,
       "rule": "optional number[16] ints 0..15",
       "name": "optional canonical name or alias (bbm|base|rotation_cw|rotation|critters|hpp_gas|hpp|tm_gas|single_rotation); mutually exclusive with rule (E_ARGS_CONFLICT)",
       "allowNonReversible": "boolean (default false; rejects non-permutations unless true)"
     },
     {
       "op": "swapRuleOutput",
+      "scope": "rule-config",
+      "usesCurrentField": false,
       "input": "0..15",
       "output": "0..15",
       "note": "Sets rule[input]=output and moves old rule[input] to whichever input previously mapped to output, preserving bijection."
     },
     {
       "op": "generateRule",
+      "scope": "rule-config",
+      "usesCurrentField": false,
       "mode": "conservative (default) | experimental",
       "seed": "non-empty string | finite number"
     },
-    { "op": "inspectBlock", "x": "integer in 0..width-1", "y": "integer in 0..height-1", "phase": "0 | 1 (optional)" },
+    { "op": "inspectBlock", "scope": "current-field", "usesCurrentField": true, "x": "integer in 0..width-1", "y": "integer in 0..height-1", "phase": "0 | 1 (optional)" },
     {
       "op": "testReversibility",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "steps": "integer 1..20000 (default 1000)",
       "note": "Read data.passed for test verdict; ok: true only indicates command execution. For non-reversible rules, mismatchedCells/phaseMatched/stepCountMatched are null."
     },
     {
       "op": "analyzeRule",
+      "scope": "rule-config",
+      "usesCurrentField": false,
       "rule": "optional number[16] (defaults to active rule); returns cycle decomposition, permutation order, parity, fixedPoints, meanHammingDistance, meanAbsPopcountDelta"
     },
     {
       "op": "measureObservables",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "note": "Non-mutating readout of shannonEntropyBits, 2x2 blockHistogram (at nextPhase, bits a=1,b=2,c=4,d=8) & blockEntropyBits, activePerimeterEdges, perimeterPerLiveCell, neighborPairCovariance, neighborPairCorrelation, toroidalCenterOfMass, and nextStepActivity."
     },
     {
       "op": "measureTrajectory",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "steps": "integer 1..2000 (default 50)",
       "sampleEvery": "integer 1..steps (default 1)",
       "restore": "boolean (default true; restores initial state when true, leaves stepped state when false)"
     },
     {
       "op": "setView",
+      "scope": "session-ui",
+      "usesCurrentField": false,
       "camera": "flat | 3d",
       "resetView": "boolean",
       "showBlockGrid": "boolean",
@@ -282,40 +302,56 @@
     },
     {
       "op": "setLanguage",
+      "scope": "session-ui",
+      "usesCurrentField": false,
       "locale": "en | ru | zh",
       "persist": "boolean (default false for API calls so user localStorage is not overwritten)"
     },
     {
       "op": "buildSubmission",
-      "title": "optional string 3..120",
-      "author": "optional string 1..64",
-      "authorType": "human | agent (default \"agent\")",
-      "hypothesis": "optional string 1..2000",
-      "reversibilityCheckSteps": "integer 1..2000 (default 100)",
-      "note": "Packages current field, rule, FNV-1a stateHash, observables, and pre-filled GitHub Issue/PR links into a neon-margolus-submission bundle for CI verification."
-    },
-    {
-      "op": "submitExperiment",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "title": "optional string 3..120",
       "author": "optional string 1..64",
       "authorType": "human | agent (default \"agent\")",
       "hypothesis": "required non-placeholder string 15..2000",
       "reversibilityCheckSteps": "integer 1..2000 (default 100)",
+      "physicsOptions": "optional { radialBins?: 2..128, tracking?: { deltaSteps, connectivity }, modeDiffusion?: {...}, loschmidtEcho?: { steps, x?, y? } }",
+      "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
+      "note": "Packages current field, rule, FNV-1a stateHash, observables, claimed.physics (plus optional dynamical metrics & references), and pre-filled GitHub Issue/PR links into a neon-margolus-submission bundle for CI verification. Enforces identical hypothesis requirements as relay/CLI."
+    },
+    {
+      "op": "submitExperiment",
+      "scope": "current-field",
+      "usesCurrentField": true,
+      "title": "optional string 3..120",
+      "author": "optional string 1..64",
+      "authorType": "human | agent (default \"agent\")",
+      "hypothesis": "required non-placeholder string 15..2000",
+      "reversibilityCheckSteps": "integer 1..2000 (default 100)",
+      "physicsOptions": "optional { radialBins?: 2..128, tracking?: { deltaSteps, connectivity }, modeDiffusion?: {...}, loschmidtEcho?: { steps, x?, y? } }",
+      "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
       "relayUrl": "optional https:// (or localhost) base URL overriding relay-config.json",
-      "note": "Packages current state (including claimed.physics) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Rejects missing/placeholder hypothesis (E_INVALID_HYPOTHESIS / 422). Edge replay enforces width*height*(presetSteps + 2*reversibilityCheckSteps) <= 25,000,000 cell-steps (E_COMPUTE_LIMIT)."
+      "note": "Packages current state (including claimed.physics) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Rejects missing/placeholder hypothesis (E_INVALID_HYPOTHESIS / 422). Edge replay enforces width*height*(presetSteps + 2*reversibilityCheckSteps + dynamicalSteps) <= 25,000,000 cell-steps (E_COMPUTE_LIMIT)."
     },
     {
       "op": "listCommunityExperiments",
-      "note": "Fetches experiments/community/index.json listing CI-verified community experiments stored in the live database."
+      "scope": "catalog-io",
+      "usesCurrentField": false,
+      "note": "Fetches experiments/community/index.json listing CI-verified community experiments with verificationTier, verifiedLayers, and tierCounts."
     },
     {
       "op": "measurePhysics",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "connectivity": "4 (default) | 8",
       "radialBins": "integer 2..128 (default 16)",
-      "note": "Non-mutating Phase 2 statistical-mechanics snapshot executed in background Web Worker: 2D FFT structure factor S(k), canonical block momentum + ruleDisplacementCurrent, and toroidal connected components."
+      "note": "Non-mutating statistical-mechanics snapshot executed in background Web Worker: 2D FFT structure factor S(k), canonical block momentum + ruleDisplacementCurrent, and toroidal connected components."
     },
     {
       "op": "measureDiffusion",
+      "scope": "rule-ensemble-probe",
+      "usesCurrentField": false,
       "baseDensity": "0.05..0.95 (default 0.25)",
       "amplitude": "number >= 0.01 (default min(0.12, baseDensity/2, (1-baseDensity)/2))",
       "modeIndex": "1 (default) | 2 | 4",
@@ -323,10 +359,12 @@
       "sampleEvery": "integer 1..steps (default 2)",
       "trials": "integer 1..16 (default 4)",
       "seed": "non-empty string",
-      "note": "Non-mutating rule-ensemble-probe (usesCurrentField: false) estimating diffusion coefficient D from Fourier cosine mode relaxation exp(-D*k^2*t) in background Web Worker."
+      "note": "Non-mutating rule-ensemble-probe (usesCurrentField: false): ignores the live lattice and initializes an independent synthetic ensemble to estimate diffusion coefficient D from Fourier cosine mode relaxation exp(-D*k^2*t) in background Web Worker."
     },
     {
       "op": "measureLoschmidtEcho",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "steps": "integer 1..2000 (default 100)",
       "sampleEvery": "integer 1..steps (default 1)",
       "x": "integer in 0..width-1 (default width/2)",
@@ -335,6 +373,8 @@
     },
     {
       "op": "trackComponents",
+      "scope": "current-field",
+      "usesCurrentField": true,
       "deltaSteps": "integer 1..64 (default 2)",
       "connectivity": "4 (default) | 8",
       "maxMatchDistance": "optional number >= 1",

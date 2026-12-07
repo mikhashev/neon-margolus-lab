@@ -295,7 +295,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     const manifest = JSON.parse(raw) as {
       protocol: string;
       version: string;
-      operations: Array<{ op: string }>;
+      operations: Array<{ op: string; scope: string; usesCurrentField: boolean }>;
       responseSchemas: { postMessageResponse: Record<string, unknown> };
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
@@ -303,8 +303,19 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(manifest.operations.length).toBe(34);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
 
+    // Every manifest operation explicitly defines scope & usesCurrentField matching AGENT_PROTOCOL_SCHEMA
+    for (const opObj of manifest.operations) {
+      const schemaScope = AGENT_PROTOCOL_SCHEMA.operationScopes[opObj.op];
+      expect(schemaScope, `Missing schema scope for ${opObj.op}`).toBeDefined();
+      expect(opObj.scope).toBe(schemaScope.scope);
+      expect(opObj.usesCurrentField).toBe(schemaScope.usesCurrentField);
+    }
+    const diffOp = manifest.operations.find((o) => o.op === 'measureDiffusion');
+    expect(diffOp?.scope).toBe('rule-ensemble-probe');
+    expect(diffOp?.usesCurrentField).toBe(false);
+
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('2.0.1');
+    expect(llms).toContain('2.1.0');
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
@@ -474,13 +485,25 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(subData.githubIssueUrl).toContain('template=experiment_submission.yml');
     expect(subData.githubPrFileUrl).toContain('public%2Fexperiments%2Fcommunity%2F');
 
-    const badTitle = await bridge.execute({ op: 'buildSubmission', title: 'ab' });
+    const badTitle = await bridge.execute({
+      op: 'buildSubmission',
+      title: 'ab',
+      hypothesis: 'Valid length hypothesis used while testing title validation.',
+    });
     expect(badTitle.ok).toBe(false);
     expect(badTitle.code).toBe('E_INVALID_TITLE');
+
+    const missingHypBuild = await bridge.execute({
+      op: 'buildSubmission',
+      title: 'Build Without Hypothesis',
+    });
+    expect(missingHypBuild.ok).toBe(false);
+    expect(missingHypBuild.code).toBe('E_INVALID_HYPOTHESIS');
 
     const badRelayUrl = await bridge.execute({
       op: 'submitExperiment',
       title: 'Relay Test Run',
+      hypothesis: 'Valid hypothesis while testing invalid http:// relay scheme rejection.',
       relayUrl: 'http://insecure.example.com',
     });
     expect(badRelayUrl.ok).toBe(false);
@@ -599,5 +622,52 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     const bootHpp = parseUrlBootstrapConfig('?rule=hpp_gas');
     expect(bootHpp.warnings).toEqual([]);
     expect(bootHpp.config.rule).toEqual([...HPP_GAS_RULE]);
+  });
+
+  it('scopes postMessage replies to event.origin (falling back to "*" only on opaque null origins)', async () => {
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    const listeners: Array<(ev: MessageEvent) => Promise<void> | void> = [];
+    (globalThis as { window: unknown }).window = {
+      addEventListener: (_type: string, fn: (ev: MessageEvent) => Promise<void> | void) => {
+        listeners.push(fn);
+      },
+    };
+
+    try {
+      const bridge = new AgentBridge(createMockHost());
+      bridge.installBrowserGlobals();
+      expect(listeners.length).toBe(1);
+
+      const sent: Array<{ msg: unknown; targetOrigin: string }> = [];
+      const mockSource = {
+        postMessage: (msg: unknown, targetOrigin: string) => {
+          sent.push({ msg, targetOrigin });
+        },
+      };
+
+      await listeners[0]({
+        origin: 'https://parent.example.org',
+        source: mockSource,
+        data: { type: 'NEON_AGENT_CMD', id: 'origin-1', command: { op: 'getState' } },
+      } as unknown as MessageEvent);
+
+      await listeners[0]({
+        origin: 'null',
+        source: mockSource,
+        data: { type: 'NEON_AGENT_CMD', id: 'origin-2', command: { op: 'getState' } },
+      } as unknown as MessageEvent);
+
+      expect(sent.length).toBe(2);
+      expect(sent[0].targetOrigin).toBe('https://parent.example.org');
+      expect((sent[0].msg as { ok: boolean; id: string }).ok).toBe(true);
+      expect(sent[1].targetOrigin).toBe('*');
+      expect((sent[1].msg as { ok: boolean; id: string }).ok).toBe(true);
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window: unknown }).window = originalWindow;
+      }
+    }
   });
 });

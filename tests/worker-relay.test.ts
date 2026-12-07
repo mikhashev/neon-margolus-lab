@@ -36,7 +36,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     };
     expect(healthJson.ok).toBe(true);
     expect(healthJson.configured).toBe(true);
-    expect(healthJson.version).toBe('2.0.0');
+    expect(healthJson.version).toBe('2.1.0');
     expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
 
     const optRes = await handleRelayRequest(
@@ -242,7 +242,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     expect(((await blocked.json()) as { code: string }).code).toBe('E_RATE_LIMITED');
   });
 
-  it('enforces non-placeholder hypothesis and rejects tampered claimed.physics on POST /submit', async () => {
+  it('enforces non-placeholder hypothesis, accepts v2.1 dynamical claims, rejects tampered dynamical/radial/reference claims, and enforces dynamical compute limit', async () => {
     const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
     const badHyp = JSON.parse(golovaRaw) as { hypothesis: string };
     badHyp.hypothesis = 'too short';
@@ -260,16 +260,29 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     expect(hypJson.code).toBe('E_INVALID_SUBMISSION');
     expect(hypJson.error).toContain('hypothesis');
 
-    // Tampered claimed.physics on v2.0.0 submission
+    // Accepts valid v2.1 dynamical submission (with tracking + radialBins + references)
     const physStudyPath = path.resolve(
       process.cwd(),
       'public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json',
     );
-    const badPhys = JSON.parse(fs.readFileSync(physStudyPath, 'utf8')) as {
-      claimed: { physics: { canonicalPx: number } };
+    const v21Raw = fs.readFileSync(physStudyPath, 'utf8');
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/contents/')) return new Response('Not found', { status: 404 });
+      return new Response(JSON.stringify({ number: 77, html_url: 'https://github.com/issues/77' }), {
+        status: 201,
+      });
     };
-    badPhys.claimed.physics.canonicalPx = 999;
+    const okV21Res = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', { method: 'POST', body: v21Raw }),
+      BASE_ENV,
+      { fetchImpl: mockFetch, rateLimiter: createRateLimiter() },
+    );
+    expect(okV21Res.status).toBe(201);
 
+    // Rejects tampered claimed.physics, tracking, radialBins, and references
+    const badPhys = JSON.parse(v21Raw) as { claimed: { physics: { canonicalPx: number } } };
+    badPhys.claimed.physics.canonicalPx = 999;
     const physRes = await handleRelayRequest(
       new Request('https://relay.example.com/submit', {
         method: 'POST',
@@ -279,8 +292,53 @@ describe('Cloudflare Worker anonymous submission relay', () => {
       { rateLimiter: createRateLimiter() },
     );
     expect(physRes.status).toBe(422);
-    const physJson = (await physRes.json()) as { code: string; error: string };
-    expect(physJson.code).toBe('E_INVALID_SUBMISSION');
-    expect(physJson.error).toContain('physics.canonicalPx');
+    expect(((await physRes.json()) as { error: string }).error).toContain('physics.canonicalPx');
+
+    const badTrack = JSON.parse(v21Raw) as {
+      claimed: { physics: { tracking: { matchedCount: number } } };
+    };
+    badTrack.claimed.physics.tracking.matchedCount = 99;
+    const trackRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: JSON.stringify(badTrack),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(trackRes.status).toBe(422);
+    expect(((await trackRes.json()) as { error: string }).error).toContain('tracking.matchedCount');
+
+    const badRef = JSON.parse(v21Raw) as { references: Array<{ openAlexId: string }> };
+    badRef.references[0].openAlexId = 'INVALID';
+    const refRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: JSON.stringify(badRef),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(refRes.status).toBe(422);
+    expect(((await refRes.json()) as { error: string }).error).toContain('openAlexId');
+
+    // Compute guard includes dynamical modeDiffusion work (128x128 * (200 + 2000*16) >> 25M)
+    const heavyDiff = JSON.parse(v21Raw) as {
+      reproduction: { width: number; height: number };
+      claimed: { physics: { modeDiffusion?: { steps: number; trials: number } } };
+    };
+    heavyDiff.reproduction.width = 128;
+    heavyDiff.reproduction.height = 128;
+    heavyDiff.claimed.physics.modeDiffusion = { steps: 1000, trials: 4 };
+    const heavyDiffRes = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', {
+        method: 'POST',
+        body: JSON.stringify(heavyDiff),
+      }),
+      BASE_ENV,
+      { rateLimiter: createRateLimiter() },
+    );
+    expect(heavyDiffRes.status).toBe(422);
+    expect(((await heavyDiffRes.json()) as { code: string }).code).toBe('E_COMPUTE_LIMIT');
   });
 });

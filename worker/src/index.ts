@@ -6,7 +6,7 @@ import {
   verifySubmission,
 } from '../../src/core/submission.ts';
 
-export const RELAY_VERSION = '2.0.0';
+export const RELAY_VERSION = '2.1.0';
 export const MAX_BODY_BYTES = 512 * 1024;
 export const MAX_EDGE_CELL_STEPS = 25_000_000;
 
@@ -149,7 +149,41 @@ function estimateCellStepsWork(candidate: unknown): number | null {
     return null;
   }
 
-  return width * height * (presetSteps + 2 * revSteps);
+  let dynamicalSteps = 0;
+  const claimed = obj.claimed;
+  if (typeof claimed === 'object' && claimed !== null && !Array.isArray(claimed)) {
+    const phys = (claimed as Record<string, unknown>).physics;
+    if (typeof phys === 'object' && phys !== null && !Array.isArray(phys)) {
+      const p = phys as Record<string, unknown>;
+      if (typeof p.tracking === 'object' && p.tracking !== null && !Array.isArray(p.tracking)) {
+        const ds = (p.tracking as Record<string, unknown>).deltaSteps;
+        if (typeof ds === 'number' && Number.isFinite(ds) && ds > 0) {
+          dynamicalSteps += ds;
+        }
+      }
+      if (typeof p.modeDiffusion === 'object' && p.modeDiffusion !== null && !Array.isArray(p.modeDiffusion)) {
+        const md = p.modeDiffusion as Record<string, unknown>;
+        if (
+          typeof md.steps === 'number' &&
+          Number.isFinite(md.steps) &&
+          md.steps > 0 &&
+          typeof md.trials === 'number' &&
+          Number.isFinite(md.trials) &&
+          md.trials > 0
+        ) {
+          dynamicalSteps += md.steps * md.trials;
+        }
+      }
+      if (typeof p.loschmidtEcho === 'object' && p.loschmidtEcho !== null && !Array.isArray(p.loschmidtEcho)) {
+        const leSteps = (p.loschmidtEcho as Record<string, unknown>).steps;
+        if (typeof leSteps === 'number' && Number.isFinite(leSteps) && leSteps > 0) {
+          dynamicalSteps += 2 * leSteps;
+        }
+      }
+    }
+  }
+
+  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps);
 }
 
 /**

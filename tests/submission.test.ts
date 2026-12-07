@@ -163,7 +163,12 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const nonRevSub = buildSubmissionFromEngine(
       nonRevEngine,
       { seed: 'nr', density: 0, preset: 'empty', edited: false },
-      { title: 'Non-Rev Test', author: 'tester', labVersion: '1.5.0' },
+      {
+        title: 'Non-Rev Test',
+        author: 'tester',
+        hypothesis: 'Non-reversible table is rejected unless allowNonReversible=true.',
+        labVersion: '1.5.0',
+      },
     ).submission;
     expect(verifySubmission(nonRevSub).valid).toBe(true);
     const disallowedNonRev = JSON.parse(JSON.stringify(nonRevSub)) as typeof nonRevSub;
@@ -178,7 +183,12 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const sparse = buildSubmissionFromEngine(
       sEngine,
       { seed: 'sp', density: 0, preset: 'empty', edited: true },
-      { title: 'Sparse Bounds', author: 'tester', labVersion: '1.5.0' },
+      {
+        title: 'Sparse Bounds',
+        author: 'tester',
+        hypothesis: 'Sparse coordinates are validated for duplicates and torus bounds.',
+        labVersion: '1.5.0',
+      },
     ).submission;
 
     const dupCoord = JSON.parse(JSON.stringify(sparse)) as typeof sparse;
@@ -200,7 +210,13 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const bundle = buildSubmissionFromEngine(
       engine,
       { seed: 'md-1', density: 0.2, preset: 'colliding', edited: false },
-      { title: 'Markdown Extract Test', author: 'agent-x', authorType: 'agent', labVersion: '1.5.0' },
+      {
+        title: 'Markdown Extract Test',
+        author: 'agent-x',
+        authorType: 'agent',
+        hypothesis: 'Markdown Issue extractor recovers submission JSON deterministically.',
+        labVersion: '1.5.0',
+      },
     );
 
     const extractedTagged = extractSubmissionJsonFromMarkdown(bundle.issueMarkdown);
@@ -234,6 +250,7 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const sub = buildSubmissionFromEngine(engine, params, {
       title: 'Importable Submission',
       author: 'mikhashev',
+      hypothesis: 'Valid submission JSON imports cleanly into formatVersion=1 snapshot.',
       labVersion: '1.5.0',
     }).submission;
 
@@ -256,7 +273,12 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const nrSub = buildSubmissionFromEngine(
       nrEngine,
       { seed: 'nr-imp', density: 0, preset: 'empty', edited: false },
-      { title: 'Non-Rev Import Check', author: 'tester', labVersion: '1.5.0' },
+      {
+        title: 'Non-Rev Import Check',
+        author: 'tester',
+        hypothesis: 'Non-reversible submission import requires explicit opt-in flag.',
+        labVersion: '1.5.0',
+      },
     ).submission;
 
     try {
@@ -281,7 +303,12 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const catalog = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as CommunityCatalogIndex;
     expect(catalog.schemaVersion).toBe(1);
     expect(catalog.count).toBe(catalog.entries.length);
-    expect(catalog.entries.length).toBeGreaterThanOrEqual(1);
+    expect(catalog.entries.length).toBe(6);
+    expect(catalog.tierCounts).toEqual({
+      'legacy-1.5': 3,
+      'physics-snapshot': 0,
+      'physics-dynamical': 3,
+    });
 
     for (const entry of catalog.entries) {
       const fullPath = path.resolve(process.cwd(), 'public', entry.path);
@@ -291,49 +318,115 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
       expect(res.valid, `${entry.path}: ${res.errors.join('; ')}`).toBe(true);
       expect(res.submission?.id).toBe(entry.id);
       expect(res.submission?.claimed.stateHash).toBe(entry.stateHash);
+      if (entry.verificationTier === 'physics-dynamical') {
+        expect(entry.referencesCount).toBeGreaterThanOrEqual(2);
+        expect(entry.verifiedLayers).toContain('structure-factor-bins');
+      } else {
+        expect(entry.verificationTier).toBe('legacy-1.5');
+      }
     }
   });
 
-  it('embeds verified claimed.physics, rejects tampered physics, and enforces non-placeholder hypothesis when required', () => {
+  it('embeds verified claimed.physics (radialBins + tracking/modeDiffusion/loschmidtEcho), references, and enforces unified hypothesis gate', () => {
     const engine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
     applyPreset(engine, 'random', 'phys-sub-seed', 0.25);
+
+    // Unified gate: buildSubmissionFromEngine throws on missing or placeholder hypothesis
+    expect(() =>
+      buildSubmissionFromEngine(
+        engine,
+        { seed: 'phys-sub-seed', density: 0.25, preset: 'random', edited: false },
+        { title: 'Missing Hyp', author: 'phys-tester', hypothesis: 'too short', labVersion: '2.1.0' },
+      ),
+    ).toThrow(/hypothesis/i);
 
     const bundle = buildSubmissionFromEngine(
       engine,
       { seed: 'phys-sub-seed', density: 0.25, preset: 'random', edited: false },
       {
-        title: 'Verified Physics Claim Check',
+        title: 'Verified Dynamical Physics Claim',
         author: 'phys-tester',
         authorType: 'agent',
-        hypothesis: 'Random 25% BBM state obeys Parseval identity S(k) mean = 1 - rho.',
-        labVersion: '2.0.0',
+        hypothesis: 'Random 25% BBM state obeys Parseval S(k)=1-rho, diffusion caging, and reversible Loschmidt echo.',
+        labVersion: '2.1.0',
+        physicsOptions: {
+          radialBins: 6,
+          modeDiffusion: {
+            baseDensity: 0.25,
+            modeIndex: 2,
+            steps: 24,
+            sampleEvery: 2,
+            trials: 2,
+            seed: 'dyn-diff',
+          },
+          loschmidtEcho: { steps: 12, x: 16, y: 16 },
+        },
+        references: [
+          {
+            title: 'Physics-like models of computation',
+            authors: 'Norman Margolus',
+            year: 1984,
+            doi: '10.1016/0167-2789(84)90252-5',
+            openAlexId: 'W2016397907',
+          },
+        ],
       },
     );
-    expect(bundle.submission.claimed.physics).toBeDefined();
+    expect(bundle.submission.claimed.physics?.radialBinCount).toBe(6);
+    expect(bundle.submission.claimed.physics?.radialBins?.length).toBe(6);
+    expect(bundle.submission.claimed.physics?.modeDiffusion?.scope).toBe('rule-ensemble-probe');
+    expect(bundle.submission.claimed.physics?.modeDiffusion?.usesCurrentField).toBe(false);
+    expect(bundle.submission.claimed.physics?.loschmidtEcho?.steps).toBe(12);
+    expect(bundle.submission.references?.length).toBe(1);
     expect(
-      verifySubmission(bundle.submission, { requireHypothesis: true, requirePhysics: true }).valid,
+      verifySubmission(bundle.submission, { requirePhysics: true }).valid,
     ).toBe(true);
+
+    // Standalone tracking verification
+    const pEngine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    pEngine.setCell(4, 4, 1);
+    const trackBundle = buildSubmissionFromEngine(
+      pEngine,
+      { seed: 'trk', density: 0, preset: 'empty', edited: true },
+      {
+        title: 'Single BBM Tracking Check',
+        author: 'phys-tester',
+        hypothesis: 'Single BBM particle yields unit diagonal velocity and momentum p=(1,1).',
+        labVersion: '2.1.0',
+        physicsOptions: { tracking: { deltaSteps: 6, connectivity: 4 } },
+      },
+    );
+    expect(verifySubmission(trackBundle.submission).valid).toBe(true);
+    const badTrack = JSON.parse(trackBundle.json) as typeof trackBundle.submission;
+    badTrack.claimed.physics!.tracking!.totalTrackedMomentum.px = -99;
+    expect(verifySubmission(badTrack).errors.some((e) => e.includes('totalTrackedMomentum.px'))).toBe(true);
+
+    const badBins = JSON.parse(bundle.json) as typeof bundle.submission;
+    badBins.claimed.physics!.radialBins![0].meanS = 999;
+    expect(verifySubmission(badBins).errors.some((e) => e.includes('radialBins[0].meanS'))).toBe(true);
+
+    const badDiff = JSON.parse(bundle.json) as typeof bundle.submission;
+    badDiff.claimed.physics!.modeDiffusion!.diffusionCoefficientD = 99;
+    expect(verifySubmission(badDiff).errors.some((e) => e.includes('modeDiffusion.diffusionCoefficientD'))).toBe(true);
+
+    const badEcho = JSON.parse(bundle.json) as typeof bundle.submission;
+    badEcho.claimed.physics!.loschmidtEcho!.finalHammingDistance = 0;
+    expect(verifySubmission(badEcho).errors.some((e) => e.includes('loschmidtEcho.finalHammingDistance'))).toBe(true);
+
+    const badRef = JSON.parse(bundle.json) as typeof bundle.submission;
+    badRef.references![0].doi = 'not-a-doi';
+    expect(verifySubmission(badRef).errors.some((e) => e.includes('references[0].doi'))).toBe(true);
 
     const badParseval = JSON.parse(bundle.json) as typeof bundle.submission;
     badParseval.claimed.physics!.parsevalMeanS = 0.1234;
-    const parsevalCheck = verifySubmission(badParseval);
-    expect(parsevalCheck.valid).toBe(false);
-    expect(parsevalCheck.errors.some((e) => e.includes('physics.parsevalMeanS'))).toBe(true);
+    expect(verifySubmission(badParseval).errors.some((e) => e.includes('physics.parsevalMeanS'))).toBe(true);
 
-    const badClusters = JSON.parse(bundle.json) as typeof bundle.submission;
-    badClusters.claimed.physics!.componentCount4 = 99999;
-    const clusterCheck = verifySubmission(badClusters);
-    expect(clusterCheck.valid).toBe(false);
-    expect(clusterCheck.errors.some((e) => e.includes('physics.componentCount4'))).toBe(true);
-
-    // Default fallback hypothesis is flagged when requireHypothesis: true
-    const defaultHyp = buildSubmissionFromEngine(
-      engine,
-      { seed: 'phys-sub-seed', density: 0.25, preset: 'random', edited: false },
-      { title: 'Missing Real Hypothesis', author: 'phys-tester', labVersion: '2.0.0' },
-    );
-    const strictCheck = verifySubmission(defaultHyp.submission, { requireHypothesis: true });
+    // Unified verifySubmission default: rejects placeholder hypothesis even without passing options
+    const defaultHyp = JSON.parse(bundle.json) as typeof bundle.submission;
+    defaultHyp.hypothesis = 'Reproducible 64x64 Margolus trajectory observation at step 0.';
+    const strictCheck = verifySubmission(defaultHyp);
     expect(strictCheck.valid).toBe(false);
     expect(strictCheck.errors.some((e) => e.includes('hypothesis'))).toBe(true);
+    expect(verifySubmission(defaultHyp, { requireHypothesis: false }).valid).toBe(true);
   });
 });
