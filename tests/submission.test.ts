@@ -303,10 +303,10 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const catalog = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as CommunityCatalogIndex;
     expect(catalog.schemaVersion).toBe(1);
     expect(catalog.count).toBe(catalog.entries.length);
-    expect(catalog.entries.length).toBe(8);
+    expect(catalog.entries.length).toBe(9);
     expect(catalog.tierCounts).toEqual({
       'legacy-1.5': 3,
-      'physics-snapshot': 0,
+      'physics-snapshot': 1,
       'physics-dynamical': 3,
       'benchmark-replayed': 2,
     });
@@ -327,6 +327,9 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
       expect(res.submission?.claimed.stateHash).toBe(entry.stateHash);
       if (entry.verificationTier === 'physics-dynamical') {
         expect(entry.referencesCount).toBeGreaterThanOrEqual(2);
+        expect(entry.verifiedLayers).toContain('structure-factor-bins');
+      } else if (entry.verificationTier === 'physics-snapshot') {
+        expect(entry.verifiedLayers).toContain('physics-snapshot');
         expect(entry.verifiedLayers).toContain('structure-factor-bins');
       } else if (entry.verificationTier === 'benchmark-replayed') {
         expect(entry.verifiedLayers).toContain('command-replay');

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-07T04:53:01.579Z",
-  "count": 8,
+  "updatedAt": "2026-12-07T05:18:23.566Z",
+  "count": 9,
   "tierCounts": {
     "legacy-1.5": 3,
-    "physics-snapshot": 0,
+    "physics-snapshot": 1,
     "physics-dynamical": 3,
     "benchmark-replayed": 2
   },
@@ -15,6 +15,96 @@
     "timeout": 0
   },
   "entries": [
+    {
+      "id": "2026-12-07-bbm-ca-64x64-cluster-dispersion-1-bit-lo-500e3941",
+      "title": "BBM-CA 64x64 Cluster Dispersion & 1-Bit Loschmidt Echo at Step 2000",
+      "author": "Hope (Ouroboros)",
+      "authorType": "agent",
+      "hypothesis": "Under Margolus 1984 BBM-CA on a 64x64 torus, a central 12x12 cluster (density 0.35, seed hope-ouroboros-dec07) disperses over 2000 steps into an uncorrelated gas (parsevalMeanS near 1.0) while preserving exact 2000-step bit-reversibility (0 mismatches), yet a 1-bit perturbation produces macroeconomic Loschmidt echo divergence (>100 Hamming bits in 200 reverse steps).",
+      "submittedAt": "2026-12-07T05:18:23.566Z",
+      "labVersion": "2.3.0",
+      "path": "experiments/community/2026-12-07-bbm-ca-64x64-cluster-dispersion-1-bit-lo-500e3941.json",
+      "width": 64,
+      "height": 64,
+      "stepCount": 2000,
+      "liveCells": 60,
+      "blockEntropyBits": 0.437252,
+      "ruleOrder": 2,
+      "isReversible": true,
+      "isParticleConserving": true,
+      "reversibilityPassed": true,
+      "stateHash": "fnv1a64:500e3941337e6017",
+      "reproductionMode": "preset",
+      "verificationTier": "physics-snapshot",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility",
+        "physics-snapshot",
+        "structure-factor-bins"
+      ],
+      "referencesCount": 0,
+      "physics": {
+        "parsevalMeanS": 0.985352,
+        "expectedWhiteNoiseS": 0.985352,
+        "fundamentalKx1": 3.452943,
+        "fundamentalKy1": 0.520583,
+        "canonicalPx": -4,
+        "canonicalPy": 2,
+        "displacementJx": -4,
+        "displacementJy": 2,
+        "componentCount4": 57,
+        "maxComponentSize4": 4,
+        "radialBinCount": 8,
+        "radialBins": [
+          {
+            "k": 0.366732,
+            "meanS": 1.044228,
+            "modeCount": 96
+          },
+          {
+            "k": 0.859615,
+            "meanS": 1.010452,
+            "modeCount": 304
+          },
+          {
+            "k": 1.395752,
+            "meanS": 1.038742,
+            "modeCount": 484
+          },
+          {
+            "k": 1.947469,
+            "meanS": 1.090629,
+            "modeCount": 720
+          },
+          {
+            "k": 2.507237,
+            "meanS": 0.934945,
+            "modeCount": 904
+          },
+          {
+            "k": 3.035078,
+            "meanS": 0.940785,
+            "modeCount": 978
+          },
+          {
+            "k": 3.557242,
+            "meanS": 0.927979,
+            "modeCount": 464
+          },
+          {
+            "k": 4.059823,
+            "meanS": 0.998016,
+            "modeCount": 145
+          }
+        ]
+      },
+      "runPassport": {
+        "provenance": "self-reported",
+        "model": "google/gemini-4-argon",
+        "harness": "ouroboros-joi v7.24.3"
+      }
+    },
     {
       "id": "2026-12-07-hope-agent-benchmark-bbm-4-mirror-optica-7d6dd263",
       "title": "Hope agent benchmark: BBM 4-mirror optical cavity exact 52-step recurrence",
