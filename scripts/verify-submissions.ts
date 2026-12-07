@@ -5,6 +5,7 @@ import {
   MAX_CI_CELL_STEPS,
   SUBMISSION_SCHEMA_VERSION,
   type BenchmarkOutcome,
+  type BenchmarkTaskConditionSpec,
   type CommunityCatalogIndex,
   type CommunityIndexEntry,
   type ExperimentSubmissionV1,
@@ -25,6 +26,19 @@ const ROOT_DIR = process.cwd();
 const COMMUNITY_DIR = path.join(ROOT_DIR, 'public', 'experiments', 'community');
 const INDEX_PATH = path.join(COMMUNITY_DIR, 'index.json');
 const FORMAL_SPEC_PATH = path.join(ROOT_DIR, 'public', 'formal-spec.json');
+const BENCHMARK_TASKS_PATH = path.join(ROOT_DIR, 'public', 'benchmarks', 'tasks.json');
+
+function loadBenchmarkTasks(): BenchmarkTaskConditionSpec[] {
+  if (!fs.existsSync(BENCHMARK_TASKS_PATH)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(BENCHMARK_TASKS_PATH, 'utf8')) as {
+      tasks?: unknown;
+    };
+    return Array.isArray(parsed.tasks) ? (parsed.tasks as BenchmarkTaskConditionSpec[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 function loadFormalSpecReference(): FormalSpecReference | undefined {
   if (!fs.existsSync(FORMAL_SPEC_PATH)) return undefined;
@@ -108,6 +122,7 @@ function collectAndVerifyCommunityFiles(): {
   const entries: CommunityIndexEntry[] = [];
   const seenIds = new Set<string>();
   const formalSpec = loadFormalSpecReference();
+  const benchmarkTasks = loadBenchmarkTasks();
 
   for (const file of files) {
     const fullPath = path.join(COMMUNITY_DIR, file);
@@ -122,6 +137,7 @@ function collectAndVerifyCommunityFiles(): {
     const res = verifySubmission(parsed, {
       maxCellSteps: MAX_CI_CELL_STEPS,
       formalSpec,
+      benchmarkTasks,
     });
     if (!res.valid || !res.submission) {
       errors.push(`${file}: ${res.errors.join(' | ')}`);
@@ -139,7 +155,13 @@ function collectAndVerifyCommunityFiles(): {
       continue;
     }
     seenIds.add(sub.id);
-    entries.push(toCommunityIndexEntry(sub, `experiments/community/${file}`, { formalSpec }));
+    entries.push(
+      toCommunityIndexEntry(sub, `experiments/community/${file}`, {
+        formalSpec,
+        computedBenchmarkOutcome: res.computedBenchmarkOutcome,
+        hypothesisVerdict: res.hypothesisVerdict,
+      }),
+    );
   }
 
   entries.sort((a, b) => {
@@ -197,11 +219,14 @@ function runVerifyIssue(args: CliArgs): number {
   const issueAuthor = process.env.ISSUE_AUTHOR ?? '';
   const rawJson = extractSubmissionJsonFromMarkdown(issueBody);
   const formalSpec = loadFormalSpecReference();
+  const benchmarkTasks = loadBenchmarkTasks();
 
   let valid = false;
   let errors: string[] = [];
   let submission: ExperimentSubmissionV1 | undefined;
   let formalProofStatus: FormalProofVerificationStatus | undefined;
+  let computedBenchmarkOutcome: BenchmarkOutcome | undefined;
+  let hypothesisVerdict: 'holds' | 'fails' | 'not-assessed' | undefined;
 
   if (!rawJson) {
     errors = [
@@ -220,11 +245,14 @@ function runVerifyIssue(args: CliArgs): number {
           requireHypothesis: true,
           maxCellSteps: MAX_CI_CELL_STEPS,
           formalSpec,
+          benchmarkTasks,
         });
         valid = res.valid;
         errors = res.errors;
         submission = res.submission;
         formalProofStatus = res.formalProofStatus;
+        computedBenchmarkOutcome = res.computedBenchmarkOutcome;
+        hypothesisVerdict = res.hypothesisVerdict;
       }
     } catch (err) {
       errors = [`Submission JSON parse error: ${err instanceof Error ? err.message : String(err)}`];
@@ -265,7 +293,9 @@ function runVerifyIssue(args: CliArgs): number {
       '| --- | --- |',
       `| Submission ID | \`${sanitizeCodeSpan(submission.id)}\` |`,
       `| Verification Tier | \`${classifySubmissionVerification(submission).verificationTier}\` (\`${classifySubmissionVerification(submission).verifiedLayers.join(', ')}\`) |`,
-      '| Hypothesis | not assessed: the numbers reproduce; whether the hypothesis holds is not checked (ADR-001) |',
+      hypothesisVerdict === 'holds' || hypothesisVerdict === 'fails'
+        ? `| Hypothesis Verdict | \`${hypothesisVerdict}\` (evaluated from \`checkableHypothesis\` replay clauses) |`
+        : '| Hypothesis | not assessed: the numbers reproduce; whether the hypothesis holds is not checked (ADR-001) |',
       `| Title | ${sanitizeMarkdownInline(submission.title)} |`,
       `| Submitted Author | \`${sanitizeCodeSpan(submission.author)}\` (${submission.authorType})${issueAuthor ? ` via @${sanitizeCodeSpan(issueAuthor)}` : ''} |`,
       `| Reproduction Mode | \`${repro.mode}\` |`,
@@ -303,7 +333,18 @@ function runVerifyIssue(args: CliArgs): number {
         : []),
       ...(submission.benchmarkRun
         ? [
-            `| Benchmark Run | task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\` (self-reported), commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` (submitter field; the evidence of replay is the verified layers above) |`,
+            (() => {
+              const effectiveOutcome =
+                computedBenchmarkOutcome ?? submission.benchmarkRun.outcome ?? 'fail';
+              const outcomeSource =
+                computedBenchmarkOutcome !== undefined
+                  ? submission.benchmarkRun.outcome &&
+                    submission.benchmarkRun.outcome !== computedBenchmarkOutcome
+                    ? `verifier (submitted=${submission.benchmarkRun.outcome.toUpperCase()})`
+                    : 'verifier'
+                  : 'self-reported';
+              return `| Benchmark Run | task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${effectiveOutcome.toUpperCase()}\` (${outcomeSource}), commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` (submitter field; the evidence of replay is the verified layers above) |`;
+            })(),
           ]
         : []),
       ...(submission.formalProof
@@ -329,6 +370,8 @@ function runVerifyIssue(args: CliArgs): number {
       author: sanitizeCodeSpan(submission.author),
       stateHash: submission.claimed.stateHash,
       ...(formalProofStatus ? { formalProofStatus } : {}),
+      ...(computedBenchmarkOutcome ? { computedBenchmarkOutcome } : {}),
+      ...(hypothesisVerdict ? { hypothesisVerdict } : {}),
     });
     return 0;
   }

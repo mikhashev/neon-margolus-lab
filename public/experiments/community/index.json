@@ -201,6 +201,8 @@
         "taskVersion": "1.0.0",
         "seed": "bench-cavity-v1",
         "outcome": "pass",
+        "submittedOutcome": "pass",
+        "outcomeSource": "verifier",
         "commandCount": 4,
         "replayVerified": true,
         "usage": {
@@ -318,6 +320,8 @@
         "taskVersion": "1.0.0",
         "seed": "bench-torus-single-v1",
         "outcome": "pass",
+        "submittedOutcome": "pass",
+        "outcomeSource": "verifier",
         "commandCount": 4,
         "replayVerified": true,
         "usage": {

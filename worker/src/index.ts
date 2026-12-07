@@ -1,8 +1,10 @@
+import benchmarkTasksJson from '../../public/benchmarks/tasks.json';
 import formalSpecJson from '../../public/formal-spec.json';
 import {
   MAX_EDGE_CELL_STEPS,
   REPO_NAME as DEFAULT_REPO_NAME,
   REPO_OWNER as DEFAULT_REPO_OWNER,
+  type BenchmarkTaskConditionSpec,
   type ExperimentSubmissionV1,
   type FormalSpecReference,
   estimateSubmissionCellSteps,
@@ -15,6 +17,9 @@ export { MAX_EDGE_CELL_STEPS };
 export const RELAY_VERSION = '2.3.0';
 export const MAX_BODY_BYTES = 512 * 1024;
 const FORMAL_SPEC_REF: FormalSpecReference = formalSpecJson;
+const BENCHMARK_TASKS: BenchmarkTaskConditionSpec[] = Array.isArray(benchmarkTasksJson.tasks)
+  ? (benchmarkTasksJson.tasks as BenchmarkTaskConditionSpec[])
+  : [];
 
 export interface RelayEnv {
   GITHUB_TOKEN?: string;
@@ -270,13 +275,14 @@ export async function handleRelayRequest(
     requireHypothesis: true,
     maxCellSteps: MAX_EDGE_CELL_STEPS,
     formalSpec: FORMAL_SPEC_REF,
+    benchmarkTasks: BENCHMARK_TASKS,
   });
   if (!verification.valid || !verification.submission) {
     return jsonResponse(
       422,
       {
         ok: false,
-        code: 'E_INVALID_SUBMISSION',
+        code: verification.errorCode ?? 'E_INVALID_SUBMISSION',
         error: verification.errors.join(' '),
         errors: verification.errors,
       },
@@ -318,7 +324,9 @@ export async function handleRelayRequest(
   const issueLabels = ['experiment', 'community-submission', 'relay-submitted'];
   if (sub.benchmarkRun) {
     issueLabels.push('benchmark-run');
-    if (sub.benchmarkRun.outcome !== 'pass') {
+    const effectiveOutcome =
+      verification.computedBenchmarkOutcome ?? sub.benchmarkRun.outcome ?? 'fail';
+    if (effectiveOutcome !== 'pass') {
       issueLabels.push('benchmark-fail');
     }
   }
@@ -365,6 +373,12 @@ export async function handleRelayRequest(
       stateHash: sub.claimed.stateHash,
       ...(verification.formalProofStatus
         ? { formalProofStatus: verification.formalProofStatus }
+        : {}),
+      ...(verification.computedBenchmarkOutcome
+        ? { computedBenchmarkOutcome: verification.computedBenchmarkOutcome }
+        : {}),
+      ...(verification.hypothesisVerdict
+        ? { hypothesisVerdict: verification.hypothesisVerdict }
         : {}),
       issueNumber: created.number ?? null,
       issueUrl: created.html_url ?? null,

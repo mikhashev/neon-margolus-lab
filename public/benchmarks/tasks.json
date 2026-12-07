@@ -247,7 +247,48 @@
         "firstRecurrenceStep": 52,
         "liveCells": 50,
         "reversibilityPassed": true
-      }
+      },
+      "clauses": [
+        {
+          "id": "cavity_recurrence_step",
+          "source": { "kind": "commandLog", "op": "measureTrajectory" },
+          "path": "firstRecurrenceStep",
+          "op": "eq",
+          "value": 52,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "cavity_min_live_cells",
+          "source": { "kind": "commandLog", "op": "measureTrajectory" },
+          "path": "minLiveCells",
+          "op": "eq",
+          "value": 50,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "cavity_max_live_cells",
+          "source": { "kind": "commandLog", "op": "measureTrajectory" },
+          "path": "maxLiveCells",
+          "op": "eq",
+          "value": 50,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "cavity_claimed_live_cells",
+          "source": { "kind": "claimed" },
+          "path": "liveCells",
+          "op": "eq",
+          "value": 50,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "cavity_reversibility",
+          "source": { "kind": "claimed" },
+          "path": "reversibilityPassed",
+          "op": "eq",
+          "value": true
+        }
+      ]
     },
     {
       "taskId": "bbm-collision-momentum-v1",
@@ -311,7 +352,48 @@
         "canonicalPy": 0,
         "trackingDeltaSteps": 8,
         "reversibilityPassed": true
-      }
+      },
+      "clauses": [
+        {
+          "id": "collision_step_count",
+          "source": { "kind": "claimed" },
+          "path": "stepCount",
+          "op": "eq",
+          "value": 26,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "collision_live_cells",
+          "source": { "kind": "claimed" },
+          "path": "liveCells",
+          "op": "eq",
+          "value": 4,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "collision_canonical_py",
+          "source": { "kind": "runOp", "state": "final", "command": { "op": "measurePhysics" } },
+          "path": "momentum.canonicalMomentum.py",
+          "op": "eq",
+          "value": 0,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "collision_tracked_py",
+          "source": { "kind": "commandLog", "op": "trackComponents", "matchArgs": { "deltaSteps": 8 } },
+          "path": "totalTrackedMomentum.py",
+          "op": "eq",
+          "value": 0,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "collision_reversibility",
+          "source": { "kind": "claimed" },
+          "path": "reversibilityPassed",
+          "op": "eq",
+          "value": true
+        }
+      ]
     },
     {
       "taskId": "torus-winding-speedometer-v1",
@@ -353,7 +435,41 @@
         "vy": 1,
         "windingX": 1,
         "windingY": 1
-      }
+      },
+      "clauses": [
+        {
+          "id": "torus_vx",
+          "source": { "kind": "commandLog", "op": "trackComponents", "matchArgs": { "deltaSteps": 64 } },
+          "path": "tracks[0].vx",
+          "op": "eq",
+          "value": 1,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "torus_vy",
+          "source": { "kind": "commandLog", "op": "trackComponents", "matchArgs": { "deltaSteps": 64 } },
+          "path": "tracks[0].vy",
+          "op": "eq",
+          "value": 1,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "torus_winding_x",
+          "source": { "kind": "commandLog", "op": "trackComponents", "matchArgs": { "deltaSteps": 64 } },
+          "path": "tracks[0].windingX",
+          "op": "eq",
+          "value": 1,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "torus_winding_y",
+          "source": { "kind": "commandLog", "op": "trackComponents", "matchArgs": { "deltaSteps": 64 } },
+          "path": "tracks[0].windingY",
+          "op": "eq",
+          "value": 1,
+          "tolerance": 0.0001
+        }
+      ]
     },
     {
       "taskId": "five-rule-loschmidt-hierarchy-v1",
@@ -396,7 +512,117 @@
         "perturbationPoints": [[11, 11], [11, 32], [11, 53], [53, 11], [53, 32], [53, 53]],
         "rotationCwMeanFinalHammingDistance": 1,
         "singleRotationOverBbmCrittersHppGasMeanRatioMax": 0.75
-      }
+      },
+      "clauses": [
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60, "x": 11, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60, "x": 11, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60, "x": 11, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60, "x": 53, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60, "x": 53, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60, "x": 53, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60 } } }, "op": "eq", "value": 6, "tolerance": 0.0001 },
+
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60, "x": 11, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60, "x": 11, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60, "x": 11, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60, "x": 53, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60, "x": 53, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60, "x": 53, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60 } } }, "op": "eq", "value": 6, "tolerance": 0.0001 },
+
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60, "x": 11, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60, "x": 11, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60, "x": 11, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60, "x": 53, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60, "x": 53, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60, "x": 53, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60 } } }, "op": "eq", "value": 6, "tolerance": 0.0001 },
+
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60, "x": 11, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60, "x": 11, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60, "x": 11, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60, "x": 53, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60, "x": 53, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60, "x": 53, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60 } } }, "op": "eq", "value": 6, "tolerance": 0.0001 },
+
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60, "x": 11, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60, "x": 11, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60, "x": 11, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60, "x": 53, "y": 11 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60, "x": 53, "y": 32 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60, "x": 53, "y": 53 } } }, "op": "eq", "value": 1, "tolerance": 0.0001 },
+        { "source": { "kind": "aggregate", "fn": "count", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60 } } }, "op": "eq", "value": 6, "tolerance": 0.0001 },
+
+        {
+          "id": "rot_cw_mean",
+          "source": { "kind": "aggregate", "fn": "mean", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "rotation_cw", "matchArgs": { "steps": 60 } } },
+          "path": "finalHammingDistance",
+          "op": "eq",
+          "value": 1,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "bbm_mean",
+          "source": { "kind": "aggregate", "fn": "mean", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "bbm", "matchArgs": { "steps": 60 } } },
+          "path": "finalHammingDistance",
+          "bindOnly": true
+        },
+        {
+          "id": "critters_mean",
+          "source": { "kind": "aggregate", "fn": "mean", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "critters", "matchArgs": { "steps": 60 } } },
+          "path": "finalHammingDistance",
+          "bindOnly": true
+        },
+        {
+          "id": "hpp_mean",
+          "source": { "kind": "aggregate", "fn": "mean", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "hpp_gas", "matchArgs": { "steps": 60 } } },
+          "path": "finalHammingDistance",
+          "bindOnly": true
+        },
+        {
+          "id": "bch_min",
+          "source": { "kind": "aggregate", "fn": "min", "over": { "kind": "refs", "refs": ["bbm_mean", "critters_mean", "hpp_mean"] } },
+          "bindOnly": true
+        },
+        {
+          "id": "single_rot_hierarchy",
+          "source": { "kind": "aggregate", "fn": "mean", "over": { "kind": "commandLog", "op": "measureLoschmidtEcho", "activeRule": "single_rotation", "matchArgs": { "steps": 60 } } },
+          "path": "finalHammingDistance",
+          "op": "lt",
+          "rhsRef": "bch_min",
+          "scale": 0.75
+        },
+        {
+          "id": "echo_target_steps",
+          "source": { "kind": "claimed" },
+          "path": "stepCount",
+          "op": "eq",
+          "value": 60,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "echo_reversibility",
+          "source": { "kind": "claimed" },
+          "path": "reversibilityPassed",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "id": "echo_final_rule_reversible",
+          "source": { "kind": "claimed" },
+          "path": "isReversible",
+          "op": "eq",
+          "value": true
+        },
+        {
+          "id": "echo_final_rule_nonconserving",
+          "source": { "kind": "claimed" },
+          "path": "isParticleConserving",
+          "op": "eq",
+          "value": false
+        }
+      ]
     },
     {
       "taskId": "bbm-diffusion-caging-v1",
@@ -436,7 +662,104 @@
         "cagingMonotonic": true,
         "minRSquared": 0.9,
         "reversibilityPassed": true
-      }
+      },
+      "clauses": [
+        {
+          "id": "d_low",
+          "source": {
+            "kind": "commandLog",
+            "op": "measureDiffusion",
+            "matchArgs": { "baseDensity": 0.15, "modeIndex": 2, "steps": 100 },
+            "matchTolerance": 0.000001
+          },
+          "path": "diffusionCoefficientD",
+          "bindOnly": true
+        },
+        {
+          "id": "trials_low",
+          "source": {
+            "kind": "commandLog",
+            "op": "measureDiffusion",
+            "matchArgs": { "baseDensity": 0.15, "modeIndex": 2, "steps": 100 },
+            "matchTolerance": 0.000001
+          },
+          "path": "trials",
+          "op": "ge",
+          "value": 4,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "r2_low",
+          "source": {
+            "kind": "commandLog",
+            "op": "measureDiffusion",
+            "matchArgs": { "baseDensity": 0.15, "modeIndex": 2, "steps": 100 },
+            "matchTolerance": 0.000001
+          },
+          "path": "rSquared",
+          "op": "ge",
+          "value": 0.9,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "d_high",
+          "source": {
+            "kind": "commandLog",
+            "op": "measureDiffusion",
+            "matchArgs": { "baseDensity": 0.35, "modeIndex": 2, "steps": 100 },
+            "matchTolerance": 0.000001
+          },
+          "path": "diffusionCoefficientD",
+          "bindOnly": true
+        },
+        {
+          "id": "trials_high",
+          "source": {
+            "kind": "commandLog",
+            "op": "measureDiffusion",
+            "matchArgs": { "baseDensity": 0.35, "modeIndex": 2, "steps": 100 },
+            "matchTolerance": 0.000001
+          },
+          "path": "trials",
+          "op": "ge",
+          "value": 4,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "r2_high",
+          "source": {
+            "kind": "commandLog",
+            "op": "measureDiffusion",
+            "matchArgs": { "baseDensity": 0.35, "modeIndex": 2, "steps": 100 },
+            "matchTolerance": 0.000001
+          },
+          "path": "rSquared",
+          "op": "ge",
+          "value": 0.9,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "caging_monotonic",
+          "source": { "kind": "aggregate", "fn": "min", "over": { "kind": "refs", "refs": ["d_low"] } },
+          "op": "gt",
+          "rhsRef": "d_high"
+        },
+        {
+          "id": "diffusion_step_count",
+          "source": { "kind": "claimed" },
+          "path": "stepCount",
+          "op": "eq",
+          "value": 60,
+          "tolerance": 0.0001
+        },
+        {
+          "id": "diffusion_reversibility",
+          "source": { "kind": "claimed" },
+          "path": "reversibilityPassed",
+          "op": "eq",
+          "value": true
+        }
+      ]
     }
   ]
 }

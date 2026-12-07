@@ -41,6 +41,32 @@ export interface CommandReplayStepResult {
   op: string;
   code?: string;
   data?: unknown;
+  normalizedCommand?: Record<string, unknown>;
+  activeRuleId?: string | null;
+}
+
+export const READ_ONLY_CONDITION_OPS = new Set<string>([
+  'analyzeRule',
+  'testReversibility',
+  'measureObservables',
+  'measureTrajectory',
+  'measurePhysics',
+  'measureDiffusion',
+  'measureLoschmidtEcho',
+  'trackComponents',
+]);
+
+/**
+ * Returns the canonical rule id (`bbm`, `rotation_cw`, `critters`, `hpp_gas`, `single_rotation`)
+ * matching `rule`, or `null` for non-canonical rule tables.
+ */
+export function identifyCanonicalRuleId(rule: ArrayLike<number>): string | null {
+  for (const meta of CANONICAL_RULES) {
+    if (meta.table.length === rule.length && meta.table.every((v, idx) => v === rule[idx])) {
+      return meta.id;
+    }
+  }
+  return null;
 }
 
 export interface CommandReplayResult {
@@ -160,6 +186,68 @@ function getImportDimensions(rawJsonArg: unknown): { width: number; height: numb
 }
 
 /**
+ * Estimates worst-case cell-steps for a single normalized or raw protocol command on an engine of `width x height`.
+ */
+export function estimateSingleCommandCellSteps(
+  width: number,
+  height: number,
+  rawCmd: unknown,
+): number {
+  const cmd = getNormalizedCmdView(rawCmd);
+  if (!cmd || typeof cmd.op !== 'string') return 0;
+  const area = Math.max(1, width * height);
+  switch (cmd.op) {
+    case 'step': {
+      const count = cmd.count ?? 1;
+      return typeof count === 'number' && Number.isInteger(count) && count >= 1 && count <= 10000
+        ? area * count
+        : 0;
+    }
+    case 'testReversibility': {
+      const steps = cmd.steps ?? 1000;
+      return typeof steps === 'number' && Number.isInteger(steps) && steps >= 1 && steps <= 20000
+        ? area * 2 * steps
+        : 0;
+    }
+    case 'measureTrajectory': {
+      const steps = cmd.steps ?? 50;
+      return typeof steps === 'number' && Number.isInteger(steps) && steps >= 1 && steps <= 2000
+        ? area * steps
+        : 0;
+    }
+    case 'measureDiffusion': {
+      const steps = cmd.steps ?? 120;
+      const trials = cmd.trials ?? 4;
+      return typeof steps === 'number' &&
+        Number.isInteger(steps) &&
+        steps >= 10 &&
+        steps <= 2000 &&
+        typeof trials === 'number' &&
+        Number.isInteger(trials) &&
+        trials >= 1 &&
+        trials <= 16
+        ? area * steps * trials
+        : 0;
+    }
+    case 'measureLoschmidtEcho': {
+      const steps = cmd.steps ?? 100;
+      return typeof steps === 'number' && Number.isInteger(steps) && steps >= 1 && steps <= 2000
+        ? area * 2 * steps
+        : 0;
+    }
+    case 'trackComponents': {
+      const ds = cmd.deltaSteps ?? 2;
+      return typeof ds === 'number' && Number.isInteger(ds) && ds >= 1 && ds <= 64 ? area * ds : 0;
+    }
+    case 'measureObservables':
+    case 'measurePhysics':
+      return area;
+    default:
+      return 0;
+  }
+}
+
+/**
  * Estimates worst-case cell-steps required to replay `commandLog` cleanly on edge workers and CI.
  */
 export function estimateCommandLogCellSteps(
@@ -178,82 +266,19 @@ export function estimateCommandLogCellSteps(
     const cmd = getNormalizedCmdView(rawCmd);
     if (!cmd || typeof cmd.op !== 'string') continue;
 
-    const area = Math.max(1, w * h);
-    switch (cmd.op) {
-      case 'setField': {
-        if (typeof cmd.size === 'number' && VALID_SIZES.has(cmd.size)) {
-          w = cmd.size;
-          h = cmd.size;
-        }
-        break;
+    if (cmd.op === 'setField') {
+      if (typeof cmd.size === 'number' && VALID_SIZES.has(cmd.size)) {
+        w = cmd.size;
+        h = cmd.size;
       }
-      case 'importJson': {
-        const dims = getImportDimensions(cmd.json);
-        if (dims) {
-          w = dims.width;
-          h = dims.height;
-        }
-        break;
+    } else if (cmd.op === 'importJson') {
+      const dims = getImportDimensions(cmd.json);
+      if (dims) {
+        w = dims.width;
+        h = dims.height;
       }
-      case 'step': {
-        const count = cmd.count ?? 1;
-        if (typeof count === 'number' && Number.isInteger(count) && count >= 1 && count <= 10000) {
-          total += area * count;
-        }
-        break;
-      }
-      case 'testReversibility': {
-        const steps = cmd.steps ?? 1000;
-        if (typeof steps === 'number' && Number.isInteger(steps) && steps >= 1 && steps <= 20000) {
-          total += area * 2 * steps;
-        }
-        break;
-      }
-      case 'measureTrajectory': {
-        const steps = cmd.steps ?? 50;
-        if (typeof steps === 'number' && Number.isInteger(steps) && steps >= 1 && steps <= 2000) {
-          total += area * steps;
-        }
-        break;
-      }
-      case 'measureDiffusion': {
-        const steps = cmd.steps ?? 120;
-        const trials = cmd.trials ?? 4;
-        if (
-          typeof steps === 'number' &&
-          Number.isInteger(steps) &&
-          steps >= 10 &&
-          steps <= 2000 &&
-          typeof trials === 'number' &&
-          Number.isInteger(trials) &&
-          trials >= 1 &&
-          trials <= 16
-        ) {
-          total += area * steps * trials;
-        }
-        break;
-      }
-      case 'measureLoschmidtEcho': {
-        const steps = cmd.steps ?? 100;
-        if (typeof steps === 'number' && Number.isInteger(steps) && steps >= 1 && steps <= 2000) {
-          total += area * 2 * steps;
-        }
-        break;
-      }
-      case 'trackComponents': {
-        const ds = cmd.deltaSteps ?? 2;
-        if (typeof ds === 'number' && Number.isInteger(ds) && ds >= 1 && ds <= 64) {
-          total += area * ds;
-        }
-        break;
-      }
-      case 'measureObservables':
-      case 'measurePhysics': {
-        total += area;
-        break;
-      }
-      default:
-        break;
+    } else {
+      total += estimateSingleCommandCellSteps(w, h, cmd);
     }
   }
 
@@ -432,6 +457,246 @@ function compareRecordedResponse(
 }
 
 /**
+ * Returns an isolated deep clone of a `MargolusEngine` instance.
+ */
+export function cloneReplayEngine(source: MargolusEngine): MargolusEngine {
+  const cloned = new MargolusEngine({
+    width: source.width,
+    height: source.height,
+    rule: Array.from(source.rule),
+    nextPhase: source.nextPhase,
+    stepCount: source.stepCount,
+  });
+  cloned.loadState(source.cells, source.nextPhase, source.stepCount);
+  return cloned;
+}
+
+function executeMeasurementOp(
+  engine: MargolusEngine,
+  op: string,
+  cmd: Record<string, unknown>,
+  forceRestoreTrajectory = false,
+): CommandReplayStepResult | null {
+  switch (op) {
+    case 'testReversibility': {
+      const steps = cmd.steps ?? 1000;
+      if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 20000) {
+        throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 1 and 20000.');
+      }
+      return { ok: true, op, data: runReversibilitySelfTest(engine, steps, 'en') };
+    }
+    case 'analyzeRule': {
+      if (cmd.rule !== undefined) {
+        const ruleVal = validateRule(cmd.rule);
+        if (!ruleVal.validStructure) {
+          throw new ReplayProtocolError(
+            'E_RULE_INVALID',
+            ruleVal.errors[0] ?? 'Field "rule" must be an array of 16 integers 0..15.',
+          );
+        }
+      }
+      const targetRule = (cmd.rule as number[] | undefined) ?? Array.from(engine.rule);
+      return { ok: true, op, data: analyzeRule(targetRule) };
+    }
+    case 'measureObservables': {
+      return { ok: true, op, data: measureFieldObservables(engine) };
+    }
+    case 'measureTrajectory': {
+      const steps = cmd.steps ?? 50;
+      const sampleEvery = cmd.sampleEvery ?? 1;
+      const restore = forceRestoreTrajectory ? true : (cmd.restore ?? true);
+      if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 2000) {
+        throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 1 and 2000.');
+      }
+      if (typeof sampleEvery !== 'number' || !Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
+        throw new ReplayProtocolError(
+          'E_INVALID_SAMPLE_EVERY',
+          `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+        );
+      }
+      if (typeof restore !== 'boolean') {
+        throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "restore" must be a boolean.');
+      }
+      return { ok: true, op, data: measureTrajectory(engine, steps, sampleEvery, restore) };
+    }
+    case 'measurePhysics': {
+      const connectivity = cmd.connectivity ?? 4;
+      if (connectivity !== 4 && connectivity !== 8) {
+        throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "connectivity" must be 4 or 8.');
+      }
+      const radialBins = cmd.radialBins ?? 16;
+      if (typeof radialBins !== 'number' || !Number.isInteger(radialBins) || radialBins < 2 || radialBins > 128) {
+        throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "radialBins" must be an integer between 2 and 128.');
+      }
+      return { ok: true, op, data: measurePhysicsSnapshot(engine, { connectivity, radialBins }) };
+    }
+    case 'measureDiffusion': {
+      const baseDensity = cmd.baseDensity ?? 0.25;
+      if (typeof baseDensity !== 'number' || !Number.isFinite(baseDensity) || baseDensity < 0.05 || baseDensity > 0.95) {
+        throw new ReplayProtocolError(
+          'E_INVALID_DENSITY',
+          'Field "baseDensity" must be a finite number between 0.05 and 0.95.',
+        );
+      }
+      if (cmd.amplitude !== undefined) {
+        if (
+          typeof cmd.amplitude !== 'number' ||
+          !Number.isFinite(cmd.amplitude) ||
+          cmd.amplitude < 0.01 ||
+          cmd.amplitude > 0.45 ||
+          baseDensity + cmd.amplitude > 1 ||
+          baseDensity - cmd.amplitude < 0
+        ) {
+          throw new ReplayProtocolError(
+            'E_INVALID_DENSITY',
+            'Field "amplitude" must be >= 0.01, <= 0.45, and satisfy 0 <= baseDensity +/- amplitude <= 1.',
+          );
+        }
+      }
+      const modeIndex = cmd.modeIndex ?? 1;
+      if (modeIndex !== 1 && modeIndex !== 2 && modeIndex !== 4) {
+        throw new ReplayProtocolError('E_INVALID_MODE', 'Field "modeIndex" must be 1, 2, or 4.');
+      }
+      const steps = cmd.steps ?? 120;
+      if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 10 || steps > 2000) {
+        throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 10 and 2000.');
+      }
+      const sampleEvery = cmd.sampleEvery ?? 2;
+      if (typeof sampleEvery !== 'number' || !Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
+        throw new ReplayProtocolError(
+          'E_INVALID_SAMPLE_EVERY',
+          `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+        );
+      }
+      const trials = cmd.trials ?? 4;
+      if (typeof trials !== 'number' || !Number.isInteger(trials) || trials < 1 || trials > 16) {
+        throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "trials" must be an integer between 1 and 16.');
+      }
+      const seed = cmd.seed !== undefined ? normalizeSeed(cmd.seed) : undefined;
+      return {
+        ok: true,
+        op,
+        data: measureModeDiffusion(engine, {
+          baseDensity,
+          amplitude: cmd.amplitude as number | undefined,
+          modeIndex,
+          steps,
+          sampleEvery,
+          trials,
+          seed,
+        }),
+      };
+    }
+    case 'measureLoschmidtEcho': {
+      if (!engine.inverseRule) {
+        throw new ReplayProtocolError('E_NOT_REVERSIBLE', 'Loschmidt echo requires a reversible rule (bijection 0..15).');
+      }
+      const steps = cmd.steps ?? 100;
+      if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 2000) {
+        throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 1 and 2000.');
+      }
+      const sampleEvery = cmd.sampleEvery ?? 1;
+      if (typeof sampleEvery !== 'number' || !Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
+        throw new ReplayProtocolError(
+          'E_INVALID_SAMPLE_EVERY',
+          `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+        );
+      }
+      if (cmd.x !== undefined && !Number.isInteger(cmd.x)) {
+        throw new ReplayProtocolError('E_INVALID_COORDS', 'Field "x" must be an integer.');
+      }
+      if (cmd.y !== undefined && !Number.isInteger(cmd.y)) {
+        throw new ReplayProtocolError('E_INVALID_COORDS', 'Field "y" must be an integer.');
+      }
+      const px = (cmd.x as number | undefined) ?? (engine.width >> 1);
+      const py = (cmd.y as number | undefined) ?? (engine.height >> 1);
+      if (px < 0 || px >= engine.width || py < 0 || py >= engine.height) {
+        throw new ReplayProtocolError(
+          'E_OUT_OF_BOUNDS',
+          `Coordinates (${px}, ${py}) are out of bounds for ${engine.width}x${engine.height}.`,
+        );
+      }
+      return {
+        ok: true,
+        op,
+        data: measureLoschmidtEcho(engine, { steps, sampleEvery, x: px, y: py }),
+      };
+    }
+    case 'trackComponents': {
+      const deltaSteps = cmd.deltaSteps ?? 2;
+      if (typeof deltaSteps !== 'number' || !Number.isInteger(deltaSteps) || deltaSteps < 1 || deltaSteps > 64) {
+        throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "deltaSteps" must be an integer between 1 and 64.');
+      }
+      const connectivity = cmd.connectivity ?? 4;
+      if (connectivity !== 4 && connectivity !== 8) {
+        throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "connectivity" must be 4 or 8.');
+      }
+      if (cmd.maxMatchDistance !== undefined) {
+        if (
+          typeof cmd.maxMatchDistance !== 'number' ||
+          !Number.isFinite(cmd.maxMatchDistance) ||
+          cmd.maxMatchDistance < 1
+        ) {
+          throw new ReplayProtocolError(
+            'E_INVALID_TYPE',
+            'Field "maxMatchDistance" must be a finite number >= 1.',
+          );
+        }
+      }
+      return {
+        ok: true,
+        op,
+        data: trackConnectedComponents(engine, {
+          deltaSteps,
+          connectivity,
+          maxMatchDistance: cmd.maxMatchDistance as number | undefined,
+        }),
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Executes a single read-only condition measurement operation on an isolated clone of `engine`.
+ */
+export function runReadOnlyReplayOp(
+  engine: MargolusEngine,
+  rawCmd: unknown,
+): CommandReplayStepResult {
+  const clone = cloneReplayEngine(engine);
+  const activeRuleId = identifyCanonicalRuleId(clone.rule);
+  try {
+    const cmd = normalizeCommandObject(rawCmd);
+    if (typeof cmd.op !== 'string' || cmd.op.trim() === '') {
+      return { ok: false, op: 'unknown', code: 'E_MISSING_OP', activeRuleId };
+    }
+    const op = cmd.op;
+    if (!READ_ONLY_CONDITION_OPS.has(op)) {
+      return {
+        ok: false,
+        op,
+        code: 'E_UNKNOWN_CONDITION_METRIC',
+        normalizedCommand: cmd,
+        activeRuleId,
+      };
+    }
+    const result = executeMeasurementOp(clone, op, cmd, true);
+    if (!result) {
+      return { ok: false, op, code: 'E_UNKNOWN_OP', normalizedCommand: cmd, activeRuleId };
+    }
+    return { ...result, normalizedCommand: cmd, activeRuleId };
+  } catch (err) {
+    const code =
+      err instanceof ReplayProtocolError || err instanceof ImportValidationError ? err.code : 'E_INVALID_COMMAND';
+    const opGuess =
+      isPlainRecord(rawCmd) && typeof rawCmd.op === 'string' ? rawCmd.op : 'unknown';
+    return { ok: false, op: opGuess, code, activeRuleId };
+  }
+}
+
+/**
  * Replays an offline sequence of Agent Control Protocol commands starting from `initialEngine`
  * and verifies that every command's `ok` / error `code` matches the recorded log.
  * Does not mutate `initialEngine` or `initialParams`.
@@ -442,14 +707,7 @@ export function replayCommandLog(
   commandLog: BenchmarkCommandLogEntry[],
 ): CommandReplayResult {
   const errors: string[] = [];
-  let engine = new MargolusEngine({
-    width: initialEngine.width,
-    height: initialEngine.height,
-    rule: Array.from(initialEngine.rule),
-    nextPhase: initialEngine.nextPhase,
-    stepCount: initialEngine.stepCount,
-  });
-  engine.loadState(initialEngine.cells, initialEngine.nextPhase, initialEngine.stepCount);
+  let engine = cloneReplayEngine(initialEngine);
 
   let params: SnapshotParams = { ...initialParams };
   let direction: 1 | -1 = 1;
@@ -458,13 +716,16 @@ export function replayCommandLog(
   for (let idx = 0; idx < commandLog.length; idx += 1) {
     const logEntry = commandLog[idx];
     let stepRes: CommandReplayStepResult;
+    let normalizedCmd: Record<string, unknown> | undefined;
 
     try {
       const cmd = normalizeCommandObject(logEntry.command);
+      normalizedCmd = cmd;
       if (typeof cmd.op !== 'string' || cmd.op.trim() === '') {
         throw new ReplayProtocolError('E_MISSING_OP', 'Command must contain a string "op" field.');
       }
       const op = cmd.op;
+      const activeRuleId = identifyCanonicalRuleId(engine.rule);
 
       if (NON_REPLAYABLE_OPS.has(op)) {
         errors.push(
@@ -474,11 +735,17 @@ export function replayCommandLog(
           ok: false,
           op,
           code: 'E_NON_REPLAYABLE_OP',
+          normalizedCommand: cmd,
+          activeRuleId,
         });
         continue;
       }
 
-      switch (op) {
+      const measurementRes = executeMeasurementOp(engine, op, cmd, false);
+      if (measurementRes) {
+        stepRes = measurementRes;
+      } else {
+        switch (op) {
         case 'help': {
           stepRes = { ok: true, op, data: { protocol: 'neon-margolus-agent-v1' } };
           break;
@@ -916,147 +1183,12 @@ export function replayCommandLog(
           stepRes = { ok: true, op };
           break;
         }
-        case 'measurePhysics': {
-          const connectivity = cmd.connectivity ?? 4;
-          if (connectivity !== 4 && connectivity !== 8) {
-            throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "connectivity" must be 4 or 8.');
-          }
-          const radialBins = cmd.radialBins ?? 16;
-          if (typeof radialBins !== 'number' || !Number.isInteger(radialBins) || radialBins < 2 || radialBins > 128) {
-            throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "radialBins" must be an integer between 2 and 128.');
-          }
-          stepRes = { ok: true, op, data: measurePhysicsSnapshot(engine, { connectivity, radialBins }) };
-          break;
-        }
-        case 'measureDiffusion': {
-          const baseDensity = cmd.baseDensity ?? 0.25;
-          if (typeof baseDensity !== 'number' || !Number.isFinite(baseDensity) || baseDensity < 0.05 || baseDensity > 0.95) {
-            throw new ReplayProtocolError(
-              'E_INVALID_DENSITY',
-              'Field "baseDensity" must be a finite number between 0.05 and 0.95.',
-            );
-          }
-          if (cmd.amplitude !== undefined) {
-            if (
-              typeof cmd.amplitude !== 'number' ||
-              !Number.isFinite(cmd.amplitude) ||
-              cmd.amplitude < 0.01 ||
-              cmd.amplitude > 0.45 ||
-              baseDensity + cmd.amplitude > 1 ||
-              baseDensity - cmd.amplitude < 0
-            ) {
-              throw new ReplayProtocolError(
-                'E_INVALID_DENSITY',
-                'Field "amplitude" must be >= 0.01, <= 0.45, and satisfy 0 <= baseDensity +/- amplitude <= 1.',
-              );
-            }
-          }
-          const modeIndex = cmd.modeIndex ?? 1;
-          if (modeIndex !== 1 && modeIndex !== 2 && modeIndex !== 4) {
-            throw new ReplayProtocolError('E_INVALID_MODE', 'Field "modeIndex" must be 1, 2, or 4.');
-          }
-          const steps = cmd.steps ?? 120;
-          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 10 || steps > 2000) {
-            throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 10 and 2000.');
-          }
-          const sampleEvery = cmd.sampleEvery ?? 2;
-          if (typeof sampleEvery !== 'number' || !Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
-            throw new ReplayProtocolError(
-              'E_INVALID_SAMPLE_EVERY',
-              `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
-            );
-          }
-          const trials = cmd.trials ?? 4;
-          if (typeof trials !== 'number' || !Number.isInteger(trials) || trials < 1 || trials > 16) {
-            throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "trials" must be an integer between 1 and 16.');
-          }
-          const seed = cmd.seed !== undefined ? normalizeSeed(cmd.seed) : undefined;
-          stepRes = {
-            ok: true,
-            op,
-            data: measureModeDiffusion(engine, {
-              baseDensity,
-              amplitude: cmd.amplitude as number | undefined,
-              modeIndex,
-              steps,
-              sampleEvery,
-              trials,
-              seed,
-            }),
-          };
-          break;
-        }
-        case 'measureLoschmidtEcho': {
-          if (!engine.inverseRule) {
-            throw new ReplayProtocolError('E_NOT_REVERSIBLE', 'Loschmidt echo requires a reversible rule (bijection 0..15).');
-          }
-          const steps = cmd.steps ?? 100;
-          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 2000) {
-            throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 1 and 2000.');
-          }
-          const sampleEvery = cmd.sampleEvery ?? 1;
-          if (typeof sampleEvery !== 'number' || !Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
-            throw new ReplayProtocolError(
-              'E_INVALID_SAMPLE_EVERY',
-              `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
-            );
-          }
-          if (cmd.x !== undefined && !Number.isInteger(cmd.x)) {
-            throw new ReplayProtocolError('E_INVALID_COORDS', 'Field "x" must be an integer.');
-          }
-          if (cmd.y !== undefined && !Number.isInteger(cmd.y)) {
-            throw new ReplayProtocolError('E_INVALID_COORDS', 'Field "y" must be an integer.');
-          }
-          const px = (cmd.x as number | undefined) ?? (engine.width >> 1);
-          const py = (cmd.y as number | undefined) ?? (engine.height >> 1);
-          if (px < 0 || px >= engine.width || py < 0 || py >= engine.height) {
-            throw new ReplayProtocolError(
-              'E_OUT_OF_BOUNDS',
-              `Coordinates (${px}, ${py}) are out of bounds for ${engine.width}x${engine.height}.`,
-            );
-          }
-          stepRes = {
-            ok: true,
-            op,
-            data: measureLoschmidtEcho(engine, { steps, sampleEvery, x: px, y: py }),
-          };
-          break;
-        }
-        case 'trackComponents': {
-          const deltaSteps = cmd.deltaSteps ?? 2;
-          if (typeof deltaSteps !== 'number' || !Number.isInteger(deltaSteps) || deltaSteps < 1 || deltaSteps > 64) {
-            throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "deltaSteps" must be an integer between 1 and 64.');
-          }
-          const connectivity = cmd.connectivity ?? 4;
-          if (connectivity !== 4 && connectivity !== 8) {
-            throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "connectivity" must be 4 or 8.');
-          }
-          if (cmd.maxMatchDistance !== undefined) {
-            if (
-              typeof cmd.maxMatchDistance !== 'number' ||
-              !Number.isFinite(cmd.maxMatchDistance) ||
-              cmd.maxMatchDistance < 1
-            ) {
-              throw new ReplayProtocolError(
-                'E_INVALID_TYPE',
-                'Field "maxMatchDistance" must be a finite number >= 1.',
-              );
-            }
-          }
-          stepRes = {
-            ok: true,
-            op,
-            data: trackConnectedComponents(engine, {
-              deltaSteps,
-              connectivity,
-              maxMatchDistance: cmd.maxMatchDistance as number | undefined,
-            }),
-          };
-          break;
-        }
         default:
           throw new ReplayProtocolError('E_UNKNOWN_OP', `Unknown agent operation "${op}".`);
       }
+      }
+      stepRes.normalizedCommand = normalizedCmd;
+      stepRes.activeRuleId = identifyCanonicalRuleId(engine.rule);
     } catch (err) {
       const code =
         err instanceof ReplayProtocolError || err instanceof ImportValidationError ? err.code : 'E_INVALID_COMMAND';
@@ -1066,7 +1198,13 @@ export function replayCommandLog(
         typeof (logEntry.command as { op?: unknown }).op === 'string'
           ? String((logEntry.command as { op?: unknown }).op)
           : 'unknown';
-      stepRes = { ok: false, op: opGuess, code };
+      stepRes = {
+        ok: false,
+        op: opGuess,
+        code,
+        ...(normalizedCmd ? { normalizedCommand: normalizedCmd } : {}),
+        activeRuleId: identifyCanonicalRuleId(engine.rule),
+      };
     }
 
     stepResults.push(stepRes);

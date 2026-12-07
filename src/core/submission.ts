@@ -1,9 +1,20 @@
 import {
   type BenchmarkCommandLogEntry,
+  type CommandReplayStepResult,
   MAX_COMMAND_LOG_LENGTH,
+  cloneReplayEngine,
   estimateCommandLogCellSteps,
   replayCommandLog,
 } from './commandReplay.ts';
+import {
+  type BenchmarkTaskConditionSpec,
+  type CheckableHypothesisReplay,
+  type ClauseEvaluationResult,
+  type ConditionErrorCode,
+  estimateCheckableHypothesisCellSteps,
+  evaluateConditionClauses,
+  validateCheckableHypothesis,
+} from './conditions.ts';
 import { MargolusEngine } from './engine.ts';
 import { analyzeRule, measureFieldObservables } from './observables.ts';
 import {
@@ -196,12 +207,19 @@ export interface BenchmarkUsageMetrics {
   attempts?: number | null;
 }
 
+export type {
+  BenchmarkTaskConditionSpec,
+  CheckableHypothesisReplay,
+  ClauseEvaluationResult,
+  ConditionErrorCode,
+};
+
 export interface SubmissionBenchmarkRun {
   taskId: string;
   taskVersion?: string | null;
   taskPrompt: string;
   seed: string;
-  outcome: BenchmarkOutcome;
+  outcome?: BenchmarkOutcome;
   failureReason?: string | null;
   initialState: SubmissionReproduction;
   commandLog: BenchmarkCommandLogEntry[];
@@ -214,6 +232,8 @@ export interface CommunityBenchmarkSummary {
   taskVersion?: string | null;
   seed: string;
   outcome: BenchmarkOutcome;
+  submittedOutcome?: BenchmarkOutcome;
+  outcomeSource?: 'verifier' | 'self-reported';
   failureReason?: string | null;
   commandCount: number;
   replayVerified: boolean;
@@ -292,6 +312,7 @@ export interface VerifySubmissionOptions {
   requirePhysics?: boolean;
   maxCellSteps?: number;
   formalSpec?: FormalSpecReference;
+  benchmarkTasks?: readonly BenchmarkTaskConditionSpec[];
 }
 
 export interface ExperimentSubmissionV1 {
@@ -302,6 +323,7 @@ export interface ExperimentSubmissionV1 {
   author: string;
   authorType: SubmissionAuthorType;
   hypothesis: string;
+  checkableHypothesis?: CheckableHypothesisReplay;
   submittedAt: string;
   labVersion: string;
   reproduction: SubmissionReproduction;
@@ -318,6 +340,7 @@ export interface BuildSubmissionInput {
   author?: string;
   authorType?: SubmissionAuthorType;
   hypothesis: string;
+  checkableHypothesis?: CheckableHypothesisReplay;
   reversibilityCheckSteps?: number;
   labVersion: string;
   submittedAt?: string;
@@ -343,10 +366,16 @@ export interface BuiltSubmissionBundle {
 export interface SubmissionVerificationResult {
   valid: boolean;
   errors: string[];
+  errorCode?: ConditionErrorCode;
   recomputed?: SubmissionClaimedMetrics;
   engine?: MargolusEngine;
   submission?: ExperimentSubmissionV1;
   formalProofStatus?: FormalProofVerificationStatus;
+  computedBenchmarkOutcome?: BenchmarkOutcome;
+  submittedBenchmarkOutcome?: BenchmarkOutcome;
+  benchmarkClauseResults?: ClauseEvaluationResult[];
+  hypothesisVerdict?: 'holds' | 'fails' | 'not-assessed';
+  hypothesisClauseResults?: ClauseEvaluationResult[];
 }
 
 export interface CommunityIndexEntry {
@@ -355,6 +384,7 @@ export interface CommunityIndexEntry {
   author: string;
   authorType: SubmissionAuthorType;
   hypothesis: string;
+  hypothesisVerdict?: 'holds' | 'fails' | 'not-assessed';
   submittedAt: string;
   labVersion: string;
   path: string;
@@ -614,7 +644,10 @@ export function validateBenchmarkRun(
   if (typeof raw.seed !== 'string' || raw.seed.trim().length < 1 || raw.seed.length > 128) {
     errors.push('Field "benchmarkRun.seed" must be a non-empty string of 1..128 characters.');
   }
-  if (typeof raw.outcome !== 'string' || !BENCHMARK_OUTCOMES.has(raw.outcome as BenchmarkOutcome)) {
+  if (
+    raw.outcome !== undefined &&
+    (typeof raw.outcome !== 'string' || !BENCHMARK_OUTCOMES.has(raw.outcome as BenchmarkOutcome))
+  ) {
     errors.push('Field "benchmarkRun.outcome" must be "pass", "fail", "error", or "timeout".');
   }
   if (raw.failureReason !== undefined && raw.failureReason !== null) {
@@ -678,9 +711,7 @@ export function validateBenchmarkRun(
     }
   }
 
-  if (raw.replayVerified === false) {
-    errors.push('Field "benchmarkRun.replayVerified" cannot be false.');
-  } else if (raw.replayVerified !== undefined && typeof raw.replayVerified !== 'boolean') {
+  if (raw.replayVerified !== undefined && typeof raw.replayVerified !== 'boolean') {
     errors.push('Field "benchmarkRun.replayVerified" must be a boolean.');
   }
 
@@ -1046,7 +1077,9 @@ export function estimateSubmissionCellSteps(candidate: unknown): number | null {
     benchCellSteps += estimateCommandLogCellSteps(initW, initH, bench.commandLog);
   }
 
-  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps) + benchCellSteps;
+  const hypCellSteps = estimateCheckableHypothesisCellSteps(width, height, candidate.checkableHypothesis);
+
+  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps) + benchCellSteps + hypCellSteps;
 }
 
 /**
@@ -1117,7 +1150,7 @@ export function formatSubmissionIssueMarkdown(
       : []),
     ...(submission.benchmarkRun
       ? [
-          `- **Benchmark Run:** task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\`${submission.benchmarkRun.failureReason ? `, reason="${sanitizeMarkdownInline(submission.benchmarkRun.failureReason)}"` : ''}`,
+          `- **Benchmark Run:** task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${(submission.benchmarkRun.outcome ?? 'unspecified').toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\`${submission.benchmarkRun.failureReason ? `, reason="${sanitizeMarkdownInline(submission.benchmarkRun.failureReason)}"` : ''}`,
         ]
       : []),
     ...(submission.formalProof
@@ -1180,6 +1213,15 @@ export function buildSubmissionFromEngine(
     if (passErrors.length > 0 || !runPassport) {
       throw new Error(passErrors.join(' '));
     }
+  }
+
+  let checkableHypothesis: CheckableHypothesisReplay | undefined;
+  if (input.checkableHypothesis !== undefined) {
+    const hypCheck = validateCheckableHypothesis(input.checkableHypothesis);
+    if (!hypCheck.ok || !hypCheck.hypothesis) {
+      throw new Error(hypCheck.errors.join(' '));
+    }
+    checkableHypothesis = hypCheck.hypothesis;
   }
 
   let formalProof: SubmissionFormalProof | undefined;
@@ -1342,7 +1384,7 @@ export function buildSubmissionFromEngine(
   }
 
   const baseSlug =
-    benchmarkRun && benchmarkRun.outcome !== 'pass'
+    benchmarkRun && benchmarkRun.outcome && benchmarkRun.outcome !== 'pass'
       ? `${title} ${benchmarkRun.outcome}`
       : title;
   const slug = sanitizeSlug(baseSlug);
@@ -1358,6 +1400,7 @@ export function buildSubmissionFromEngine(
     author,
     authorType,
     hypothesis,
+    ...(checkableHypothesis ? { checkableHypothesis } : {}),
     submittedAt,
     labVersion: input.labVersion,
     reproduction,
@@ -1961,6 +2004,17 @@ export function verifySubmission(
       `Field "hypothesis" must be a non-placeholder statement (>= ${MIN_HYPOTHESIS_LENGTH} characters). Its shape is checked, not its truth.`,
     );
   }
+  let validatedCheckableHypothesis: CheckableHypothesisReplay | undefined;
+  let conditionErrorCode: ConditionErrorCode | undefined;
+  if (raw.checkableHypothesis !== undefined) {
+    const hypCheck = validateCheckableHypothesis(raw.checkableHypothesis);
+    if (!hypCheck.ok) {
+      conditionErrorCode = hypCheck.code;
+      errors.push(...hypCheck.errors);
+    } else {
+      validatedCheckableHypothesis = hypCheck.hypothesis;
+    }
+  }
   if (raw.references !== undefined) {
     validateReferences(raw.references, errors);
   }
@@ -1995,7 +2049,11 @@ export function verifySubmission(
   }
 
   if (errors.length > 0) {
-    return { valid: false, errors };
+    return {
+      valid: false,
+      errors,
+      ...(conditionErrorCode ? { errorCode: conditionErrorCode } : {}),
+    };
   }
 
   const budgetLimit = options?.maxCellSteps ?? MAX_CI_CELL_STEPS;
@@ -2108,7 +2166,14 @@ export function verifySubmission(
     }
   }
 
+  let benchInitialEngine: MargolusEngine | undefined;
+  let benchStepResults: readonly CommandReplayStepResult[] | undefined;
+  let computedBenchmarkOutcome: BenchmarkOutcome | undefined;
+  let submittedBenchmarkOutcome: BenchmarkOutcome | undefined;
+  let benchmarkClauseResults: ClauseEvaluationResult[] | undefined;
+
   if (validatedBench) {
+    submittedBenchmarkOutcome = validatedBench.outcome;
     const initErrs: string[] = [];
     const initRec = reconstructEngineFromReproduction(
       validatedBench.initialState as unknown as Record<string, unknown>,
@@ -2118,7 +2183,9 @@ export function verifySubmission(
     if (initErrs.length > 0 || !initRec.engine || !initRec.params) {
       errors.push(...initErrs);
     } else {
+      benchInitialEngine = cloneReplayEngine(initRec.engine);
       const replay = replayCommandLog(initRec.engine, initRec.params, validatedBench.commandLog);
+      benchStepResults = replay.stepResults;
       if (!replay.ok) {
         errors.push(...replay.errors);
       } else {
@@ -2149,7 +2216,110 @@ export function verifySubmission(
             `benchmarkRun replay liveCells mismatch: replayed ${replay.engine.getLiveCount()}, submission ${recomputed.liveCells}.`,
           );
         }
+
+        const taskById = options?.benchmarkTasks?.find((task) => task.taskId === validatedBench.taskId);
+        const matchedTask =
+          taskById &&
+          (validatedBench.taskVersion === undefined ||
+            validatedBench.taskVersion === null ||
+            taskById.taskVersion === undefined ||
+            taskById.taskVersion === validatedBench.taskVersion)
+            ? taskById
+            : undefined;
+
+        if (taskById && !matchedTask) {
+          errors.push(
+            `benchmarkRun.taskVersion "${String(validatedBench.taskVersion)}" does not match benchmark task "${taskById.taskId}" (${String(taskById.taskVersion)}).`,
+          );
+        }
+
+        if (matchedTask?.initialState && errors.length === 0) {
+          const taskInitErrs: string[] = [];
+          const taskInitRec = reconstructEngineFromReproduction(
+            matchedTask.initialState,
+            taskInitErrs,
+            `benchmarkTask("${matchedTask.taskId}").initialState`,
+          );
+          if (taskInitErrs.length > 0 || !taskInitRec.engine) {
+            errors.push(...taskInitErrs);
+          } else {
+            const submittedInitHash = computeStateHash(
+              benchInitialEngine.width,
+              benchInitialEngine.height,
+              benchInitialEngine.nextPhase,
+              benchInitialEngine.rule,
+              benchInitialEngine.cells,
+            );
+            const expectedInitHash = computeStateHash(
+              taskInitRec.engine.width,
+              taskInitRec.engine.height,
+              taskInitRec.engine.nextPhase,
+              taskInitRec.engine.rule,
+              taskInitRec.engine.cells,
+            );
+            if (
+              submittedInitHash !== expectedInitHash ||
+              benchInitialEngine.stepCount !== taskInitRec.engine.stepCount
+            ) {
+              errors.push(
+                `benchmarkRun.initialState does not match task "${matchedTask.taskId}" initialState.`,
+              );
+            }
+          }
+        }
+
+        if (matchedTask?.clauses && matchedTask.clauses.length > 0 && errors.length === 0) {
+          const taskEval = evaluateConditionClauses(
+            matchedTask.clauses,
+            {
+              recomputed,
+              stepResults: benchStepResults,
+              finalEngine: engine,
+              initialEngine: benchInitialEngine,
+            },
+            { allowMembers: false, forbidVerdictKeys: false },
+          );
+          if (!taskEval.ok) {
+            conditionErrorCode ??= taskEval.code;
+            errors.push(...taskEval.errors);
+          } else {
+            benchmarkClauseResults = taskEval.clauseResults;
+            computedBenchmarkOutcome =
+              submittedBenchmarkOutcome === 'error' || submittedBenchmarkOutcome === 'timeout'
+                ? submittedBenchmarkOutcome
+                : taskEval.holds
+                  ? 'pass'
+                  : 'fail';
+          }
+        }
       }
+    }
+  }
+
+  let hypothesisVerdict: 'holds' | 'fails' | 'not-assessed' | undefined;
+  let hypothesisClauseResults: ClauseEvaluationResult[] | undefined;
+
+  if (errors.length === 0) {
+    if (validatedCheckableHypothesis) {
+      const hypEval = evaluateConditionClauses(
+        validatedCheckableHypothesis.clauses,
+        {
+          recomputed,
+          stepResults: benchStepResults,
+          finalEngine: engine,
+          initialEngine: benchInitialEngine,
+        },
+        { allowMembers: false, forbidVerdictKeys: true },
+      );
+      if (!hypEval.ok) {
+        conditionErrorCode ??= hypEval.code;
+        errors.push(...hypEval.errors);
+      } else {
+        hypothesisVerdict = hypEval.holds ? 'holds' : 'fails';
+        hypothesisClauseResults = hypEval.clauseResults;
+      }
+    } else {
+      hypothesisVerdict = 'not-assessed';
     }
   }
 
@@ -2160,9 +2330,15 @@ export function verifySubmission(
   return {
     valid: errors.length === 0,
     errors,
+    ...(conditionErrorCode ? { errorCode: conditionErrorCode } : {}),
     recomputed,
     engine,
     ...(formalProofStatus ? { formalProofStatus } : {}),
+    ...(computedBenchmarkOutcome !== undefined ? { computedBenchmarkOutcome } : {}),
+    ...(submittedBenchmarkOutcome !== undefined ? { submittedBenchmarkOutcome } : {}),
+    ...(benchmarkClauseResults !== undefined ? { benchmarkClauseResults } : {}),
+    ...(errors.length === 0 && hypothesisVerdict !== undefined ? { hypothesisVerdict } : {}),
+    ...(hypothesisClauseResults !== undefined ? { hypothesisClauseResults } : {}),
     ...(errors.length === 0 ? { submission: raw as unknown as ExperimentSubmissionV1 } : {}),
   };
 }
@@ -2242,7 +2418,11 @@ export function extractSubmissionJsonFromMarkdown(markdown: string): string | nu
 export function toCommunityIndexEntry(
   submission: ExperimentSubmissionV1,
   relativePath: string,
-  options?: { formalSpec?: FormalSpecReference },
+  options?: {
+    formalSpec?: FormalSpecReference;
+    computedBenchmarkOutcome?: BenchmarkOutcome;
+    hypothesisVerdict?: 'holds' | 'fails' | 'not-assessed';
+  },
 ): CommunityIndexEntry {
   const repro = submission.reproduction;
   const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
@@ -2253,12 +2433,40 @@ export function toCommunityIndexEntry(
       ? evaluateFormalProofStatus(submission.formalProof, options.formalSpec)
       : undefined;
 
+  const benchmarkSummary: CommunityBenchmarkSummary | undefined = submission.benchmarkRun
+    ? (() => {
+        const submittedOutcome = submission.benchmarkRun.outcome;
+        const outcome = options?.computedBenchmarkOutcome ?? submittedOutcome ?? 'fail';
+        const outcomeSource: 'verifier' | 'self-reported' =
+          options?.computedBenchmarkOutcome !== undefined ? 'verifier' : 'self-reported';
+        return {
+          taskId: submission.benchmarkRun.taskId,
+          ...(submission.benchmarkRun.taskVersion !== undefined
+            ? { taskVersion: submission.benchmarkRun.taskVersion }
+            : {}),
+          seed: submission.benchmarkRun.seed,
+          outcome,
+          ...(submittedOutcome !== undefined ? { submittedOutcome } : {}),
+          outcomeSource,
+          ...(submission.benchmarkRun.failureReason !== undefined
+            ? { failureReason: submission.benchmarkRun.failureReason }
+            : {}),
+          commandCount: submission.benchmarkRun.commandLog.length,
+          replayVerified: submission.benchmarkRun.replayVerified ?? true,
+          ...(submission.benchmarkRun.usage ? { usage: submission.benchmarkRun.usage } : {}),
+        };
+      })()
+    : undefined;
+
   return {
     id: submission.id,
     title: submission.title,
     author: submission.author,
     authorType: submission.authorType,
     hypothesis: submission.hypothesis,
+    ...(options?.hypothesisVerdict === 'holds' || options?.hypothesisVerdict === 'fails'
+      ? { hypothesisVerdict: options.hypothesisVerdict }
+      : {}),
     submittedAt: submission.submittedAt,
     labVersion: submission.labVersion,
     path: relativePath.replace(/^\.?\//, ''),
@@ -2283,23 +2491,6 @@ export function toCommunityIndexEntry(
     ...(submission.runPassport ? { runPassport: submission.runPassport } : {}),
     ...(submission.formalProof ? { formalProof: submission.formalProof } : {}),
     ...(formalProofStatus ? { formalProofStatus } : {}),
-    ...(submission.benchmarkRun
-      ? {
-          benchmarkSummary: {
-            taskId: submission.benchmarkRun.taskId,
-            ...(submission.benchmarkRun.taskVersion !== undefined
-              ? { taskVersion: submission.benchmarkRun.taskVersion }
-              : {}),
-            seed: submission.benchmarkRun.seed,
-            outcome: submission.benchmarkRun.outcome,
-            ...(submission.benchmarkRun.failureReason !== undefined
-              ? { failureReason: submission.benchmarkRun.failureReason }
-              : {}),
-            commandCount: submission.benchmarkRun.commandLog.length,
-            replayVerified: submission.benchmarkRun.replayVerified ?? true,
-            ...(submission.benchmarkRun.usage ? { usage: submission.benchmarkRun.usage } : {}),
-          },
-        }
-      : {}),
+    ...(benchmarkSummary ? { benchmarkSummary } : {}),
   };
 }

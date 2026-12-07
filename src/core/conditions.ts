@@ -1,0 +1,965 @@
+import {
+  type CommandReplayStepResult,
+  READ_ONLY_CONDITION_OPS,
+  estimateSingleCommandCellSteps,
+  identifyCanonicalRuleId,
+  runReadOnlyReplayOp,
+} from './commandReplay.ts';
+import type { MargolusEngine } from './engine.ts';
+import { resolveRuleName } from './rules.ts';
+import type { SubmissionClaimedMetrics } from './submission.ts';
+
+export const MIN_REPLAY_CONDITION_TOLERANCE = 1e-5;
+export const MIN_ENTROPY_CONDITION_TOLERANCE = 1e-4;
+export const MAX_CONDITION_TOLERANCE = 10;
+export const MAX_CONDITION_CLAUSES = 64;
+
+export type ConditionOp = 'eq' | 'lt' | 'le' | 'gt' | 'ge';
+export type ConditionAggregateFn = 'mean' | 'min' | 'max' | 'share' | 'count';
+export type ConditionScalar = number | boolean | null;
+export type ConditionErrorCode =
+  | 'E_HYPOTHESIS_VERDICT_FORBIDDEN'
+  | 'E_UNKNOWN_CONDITION_METRIC'
+  | 'E_INVALID_CONDITION_SCHEMA';
+
+export interface AggregatePredicate {
+  op: ConditionOp;
+  value?: ConditionScalar;
+  tolerance?: number;
+}
+
+export interface CommandLogSelector {
+  op: string;
+  activeRule?: string;
+  matchArgs?: Record<string, unknown>;
+  matchTolerance?: number;
+  index?: number;
+}
+
+export type ConditionAggregateOver =
+  | ({ kind: 'commandLog' } & Omit<CommandLogSelector, 'index'> & {
+        predicate?: AggregatePredicate;
+      })
+  | {
+      kind: 'refs';
+      refs: string[];
+      predicate?: AggregatePredicate;
+    }
+  | {
+      kind: 'members';
+      metric?: string;
+      predicate?: AggregatePredicate;
+    };
+
+export type ConditionSource =
+  | { kind: 'claimed' }
+  | ({ kind: 'commandLog' } & CommandLogSelector)
+  | {
+      kind: 'runOp';
+      state?: 'final' | 'initial';
+      command: Record<string, unknown>;
+    }
+  | {
+      kind: 'aggregate';
+      fn: ConditionAggregateFn;
+      over: ConditionAggregateOver;
+    };
+
+export interface ConditionClause {
+  id?: string;
+  source: ConditionSource;
+  path?: string;
+  op?: ConditionOp;
+  bindOnly?: boolean;
+  value?: ConditionScalar;
+  rhsRef?: string;
+  scale?: number;
+  tolerance?: number;
+}
+
+export interface CheckableHypothesisReplay {
+  form: 'replay';
+  clauses: ConditionClause[];
+}
+
+export interface ConditionEvaluationMember {
+  memberId: string;
+  values: Record<string, ConditionScalar>;
+  holds?: boolean;
+}
+
+export interface BenchmarkTaskConditionSpec {
+  taskId: string;
+  taskVersion?: string;
+  initialState?: Record<string, unknown>;
+  clauses?: ConditionClause[];
+}
+
+export interface ClauseEvaluationResult {
+  id?: string;
+  observed: ConditionScalar | undefined;
+  expected?: ConditionScalar;
+  holds: boolean;
+  error?: string;
+}
+
+export interface ConditionEvaluationResult {
+  ok: boolean;
+  code?: ConditionErrorCode;
+  errors: string[];
+  holds: boolean;
+  clauseResults: ClauseEvaluationResult[];
+}
+
+export interface ConditionValidationResult {
+  ok: boolean;
+  code?: ConditionErrorCode;
+  errors: string[];
+  clauses: ConditionClause[];
+}
+
+export interface ConditionEvaluationContext {
+  recomputed: SubmissionClaimedMetrics;
+  stepResults?: readonly CommandReplayStepResult[];
+  finalEngine: MargolusEngine;
+  initialEngine?: MargolusEngine;
+  members?: readonly ConditionEvaluationMember[];
+}
+
+const VALID_OPS = new Set<ConditionOp>(['eq', 'lt', 'le', 'gt', 'ge']);
+const VALID_AGG_FNS = new Set<ConditionAggregateFn>(['mean', 'min', 'max', 'share', 'count']);
+const FORBIDDEN_VERDICT_KEYS = new Set([
+  'verdict',
+  'holds',
+  'outcome',
+  'passed',
+  'status',
+  'result',
+  'submittedOutcome',
+]);
+
+const ALLOWED_CLAIMED_PATHS = new Set<string>([
+  'stepCount',
+  'nextPhase',
+  'liveCells',
+  'stateHash',
+  'ruleOrder',
+  'isReversible',
+  'isParticleConserving',
+  'blockEntropyBits',
+  'activePerimeterEdges',
+  'reversibilityPassed',
+  'physics.parsevalMeanS',
+  'physics.expectedWhiteNoiseS',
+  'physics.fundamentalKx1',
+  'physics.fundamentalKy1',
+  'physics.canonicalPx',
+  'physics.canonicalPy',
+  'physics.displacementJx',
+  'physics.displacementJy',
+  'physics.componentCount4',
+  'physics.maxComponentSize4',
+  'physics.radialBinCount',
+  'physics.tracking.deltaSteps',
+  'physics.tracking.matchedCount',
+  'physics.tracking.unmatchedBefore',
+  'physics.tracking.unmatchedAfter',
+  'physics.tracking.unwrapStride',
+  'physics.tracking.connectivity',
+  'physics.tracking.totalTrackedMomentum.px',
+  'physics.tracking.totalTrackedMomentum.py',
+  'physics.modeDiffusion.baseDensity',
+  'physics.modeDiffusion.amplitude',
+  'physics.modeDiffusion.modeIndex',
+  'physics.modeDiffusion.steps',
+  'physics.modeDiffusion.sampleEvery',
+  'physics.modeDiffusion.trials',
+  'physics.modeDiffusion.diffusionCoefficientD',
+  'physics.modeDiffusion.rSquared',
+  'physics.modeDiffusion.fittedDecayRate',
+  'physics.loschmidtEcho.steps',
+  'physics.loschmidtEcho.perturbCoord.x',
+  'physics.loschmidtEcho.perturbCoord.y',
+  'physics.loschmidtEcho.finalHammingDistance',
+  'physics.loschmidtEcho.maxHammingDistance',
+  'physics.loschmidtEcho.finalDamageFraction',
+  'physics.loschmidtEcho.meanDamageFraction',
+]);
+
+const ALLOWED_COMMAND_LOG_OPS = new Set<string>([
+  'getState',
+  'analyzeRule',
+  'testReversibility',
+  'measureObservables',
+  'measureTrajectory',
+  'measurePhysics',
+  'measureDiffusion',
+  'measureLoschmidtEcho',
+  'trackComponents',
+]);
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+function isScalar(val: unknown): val is ConditionScalar {
+  return (
+    val === null ||
+    typeof val === 'boolean' ||
+    (typeof val === 'number' && Number.isFinite(val))
+  );
+}
+
+function findForbiddenVerdictKey(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findForbiddenVerdictKey(item);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (!isPlainRecord(value)) return null;
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_VERDICT_KEYS.has(key)) {
+      return key;
+    }
+    const nested = findForbiddenVerdictKey(value[key]);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function parsePathSegments(pathStr: string): string[] | null {
+  if (typeof pathStr !== 'string' || pathStr.trim().length === 0 || pathStr.length > 160) {
+    return null;
+  }
+  const segments: string[] = [];
+  for (const rawPart of pathStr.split('.')) {
+    if (!rawPart) return null;
+    const match = rawPart.match(/^([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?$/);
+    if (!match) return null;
+    segments.push(match[1]);
+    if (match[2] !== undefined) {
+      segments.push(match[2]);
+    }
+  }
+  return segments;
+}
+
+/**
+ * Resolves a dot/index path such as `tracks[0].vx` cleanly against an object.
+ */
+export function resolveConditionPath(root: unknown, pathStr: string): unknown {
+  const segments = parsePathSegments(pathStr);
+  if (!segments) return undefined;
+  let cur: unknown = root;
+  for (const seg of segments) {
+    if (Array.isArray(cur)) {
+      const idx = Number.parseInt(seg, 10);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length || String(idx) !== seg) {
+        return undefined;
+      }
+      cur = cur[idx];
+    } else if (isPlainRecord(cur)) {
+      if (!Object.prototype.hasOwnProperty.call(cur, seg)) {
+        return undefined;
+      }
+      cur = cur[seg];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
+}
+
+export function getMinConditionTolerance(source: ConditionSource, pathStr?: string): number {
+  if (source.kind === 'claimed' && pathStr === 'blockEntropyBits') {
+    return MIN_ENTROPY_CONDITION_TOLERANCE;
+  }
+  return MIN_REPLAY_CONDITION_TOLERANCE;
+}
+
+function validateToleranceValue(
+  tol: unknown,
+  minTol: number,
+  label: string,
+  errors: string[],
+): void {
+  if (tol === undefined) return;
+  if (typeof tol !== 'number' || !Number.isFinite(tol) || tol < minTol || tol > MAX_CONDITION_TOLERANCE) {
+    errors.push(
+      `${label} must be a finite number within [${minTol}, ${MAX_CONDITION_TOLERANCE}].`,
+    );
+  }
+}
+
+function canonicalizeRuleFilter(rawRule: string): string | null {
+  if (
+    rawRule === 'bbm' ||
+    rawRule === 'rotation_cw' ||
+    rawRule === 'critters' ||
+    rawRule === 'hpp_gas' ||
+    rawRule === 'single_rotation'
+  ) {
+    return rawRule;
+  }
+  return resolveRuleName(rawRule)?.id ?? null;
+}
+
+function validateAggregatePredicate(
+  rawPred: unknown,
+  label: string,
+  errors: string[],
+): boolean {
+  if (!isPlainRecord(rawPred)) {
+    errors.push(`${label} must be a JSON object.`);
+    return false;
+  }
+  if (typeof rawPred.op !== 'string' || !VALID_OPS.has(rawPred.op as ConditionOp)) {
+    errors.push(`${label}.op must be one of: eq, lt, le, gt, ge.`);
+    return false;
+  }
+  if (!isScalar(rawPred.value)) {
+    errors.push(`${label}.value must be a finite number, boolean, or null.`);
+    return false;
+  }
+  if (rawPred.op !== 'eq' && typeof rawPred.value !== 'number') {
+    errors.push(`${label}.value must be a finite number when op is "${rawPred.op}".`);
+    return false;
+  }
+  validateToleranceValue(rawPred.tolerance, MIN_REPLAY_CONDITION_TOLERANCE, `${label}.tolerance`, errors);
+  return true;
+}
+
+function validateCommandLogSelectorFields(
+  obj: Record<string, unknown>,
+  label: string,
+  allowIndex: boolean,
+): ConditionErrorCode | null {
+  if (typeof obj.op !== 'string' || !ALLOWED_COMMAND_LOG_OPS.has(obj.op)) {
+    return 'E_UNKNOWN_CONDITION_METRIC';
+  }
+  if (obj.activeRule !== undefined) {
+    if (typeof obj.activeRule !== 'string' || !canonicalizeRuleFilter(obj.activeRule)) {
+      return 'E_INVALID_CONDITION_SCHEMA';
+    }
+  }
+  if (obj.matchArgs !== undefined && !isPlainRecord(obj.matchArgs)) {
+    return 'E_INVALID_CONDITION_SCHEMA';
+  }
+  if (obj.matchTolerance !== undefined) {
+    if (
+      typeof obj.matchTolerance !== 'number' ||
+      !Number.isFinite(obj.matchTolerance) ||
+      obj.matchTolerance < 0 ||
+      obj.matchTolerance > MAX_CONDITION_TOLERANCE
+    ) {
+      return 'E_INVALID_CONDITION_SCHEMA';
+    }
+  }
+  if (allowIndex && obj.index !== undefined) {
+    if (typeof obj.index !== 'number' || !Number.isInteger(obj.index) || obj.index < 0) {
+      return 'E_INVALID_CONDITION_SCHEMA';
+    }
+  }
+  void label;
+  return null;
+}
+
+/**
+ * Validates an array of declarative ADR-002 condition clauses cleanly without evaluation.
+ */
+export function validateConditionClauses(
+  rawClauses: unknown,
+  options?: { allowMembers?: boolean; forbidVerdictKeys?: boolean },
+): ConditionValidationResult {
+  const errors: string[] = [];
+  if (options?.forbidVerdictKeys) {
+    const hit = findForbiddenVerdictKey(rawClauses);
+    if (hit) {
+      return {
+        ok: false,
+        code: 'E_HYPOTHESIS_VERDICT_FORBIDDEN',
+        errors: [`Forbidden self-reported verdict key "${hit}" in checkableHypothesis clauses.`],
+        clauses: [],
+      };
+    }
+  }
+
+  if (!Array.isArray(rawClauses) || rawClauses.length < 1 || rawClauses.length > MAX_CONDITION_CLAUSES) {
+    return {
+      ok: false,
+      code: 'E_INVALID_CONDITION_SCHEMA',
+      errors: [`Field "clauses" must be a non-empty array of 1..${MAX_CONDITION_CLAUSES} clause objects.`],
+      clauses: [],
+    };
+  }
+
+  const seenIds = new Set<string>();
+  let firstCode: ConditionErrorCode = 'E_INVALID_CONDITION_SCHEMA';
+
+  for (let i = 0; i < rawClauses.length; i += 1) {
+    const raw = rawClauses[i];
+    const label = `clauses[${i}]`;
+    if (!isPlainRecord(raw)) {
+      errors.push(`${label} must be a JSON object.`);
+      continue;
+    }
+
+    if (raw.id !== undefined) {
+      if (typeof raw.id !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$/.test(raw.id)) {
+        errors.push(`${label}.id must match /^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$/.`);
+      } else if (seenIds.has(raw.id)) {
+        errors.push(`Duplicate clause id "${raw.id}".`);
+      }
+    }
+
+    if (!isPlainRecord(raw.source) || typeof raw.source.kind !== 'string') {
+      errors.push(`${label}.source must be an object with a string "kind".`);
+      continue;
+    }
+
+    const src = raw.source;
+    const minTol = getMinConditionTolerance(src as ConditionSource, typeof raw.path === 'string' ? raw.path : undefined);
+    validateToleranceValue(raw.tolerance, minTol, `${label}.tolerance`, errors);
+
+    if (src.kind === 'claimed') {
+      if (typeof raw.path !== 'string' || !ALLOWED_CLAIMED_PATHS.has(raw.path)) {
+        firstCode = 'E_UNKNOWN_CONDITION_METRIC';
+        errors.push(`${label}.path "${String(raw.path)}" is not an allowlisted recomputed claimed metric.`);
+      }
+    } else if (src.kind === 'commandLog') {
+      const selErr = validateCommandLogSelectorFields(src, `${label}.source`, true);
+      if (selErr) {
+        firstCode = selErr;
+        errors.push(`${label}.source specifies an unsupported or malformed commandLog selector (${String(src.op)}).`);
+      }
+      if (typeof raw.path !== 'string' || !parsePathSegments(raw.path)) {
+        errors.push(`${label}.path must be a valid field path on the command response.`);
+      }
+    } else if (src.kind === 'runOp') {
+      if (src.state !== undefined && src.state !== 'final' && src.state !== 'initial') {
+        errors.push(`${label}.source.state must be "final" or "initial".`);
+      }
+      if (!isPlainRecord(src.command) || typeof src.command.op !== 'string') {
+        errors.push(`${label}.source.command must be an object with a string "op".`);
+      } else if (!READ_ONLY_CONDITION_OPS.has(src.command.op)) {
+        firstCode = 'E_UNKNOWN_CONDITION_METRIC';
+        errors.push(`${label}.source.command.op "${src.command.op}" is not an allowlisted read-only measurement op.`);
+      }
+      if (typeof raw.path !== 'string' || !parsePathSegments(raw.path)) {
+        errors.push(`${label}.path must be a valid field path on the measurement result.`);
+      }
+    } else if (src.kind === 'aggregate') {
+      if (typeof src.fn !== 'string' || !VALID_AGG_FNS.has(src.fn as ConditionAggregateFn)) {
+        errors.push(`${label}.source.fn must be one of: mean, min, max, share, count.`);
+      }
+      if (!isPlainRecord(src.over) || typeof src.over.kind !== 'string') {
+        errors.push(`${label}.source.over must be an object with a string "kind".`);
+      } else if (src.over.kind === 'commandLog') {
+        const selErr = validateCommandLogSelectorFields(src.over, `${label}.source.over`, false);
+        if (selErr) {
+          firstCode = selErr;
+          errors.push(`${label}.source.over specifies an unsupported commandLog selector (${String(src.over.op)}).`);
+        }
+        if (src.fn !== 'count') {
+          if (typeof raw.path !== 'string' || !parsePathSegments(raw.path)) {
+            errors.push(`${label}.path is required when aggregate.fn is "${String(src.fn)}".`);
+          }
+        }
+        if (src.fn === 'share') {
+          if (src.over.predicate === undefined) {
+            errors.push(`${label}.source.over.predicate is required for aggregate.fn="share".`);
+          } else {
+            validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+          }
+        } else if (src.over.predicate !== undefined) {
+          validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+        }
+      } else if (src.over.kind === 'refs') {
+        if (!Array.isArray(src.over.refs) || src.over.refs.length < 1) {
+          errors.push(`${label}.source.over.refs must be a non-empty array of prior clause ids.`);
+        } else {
+          for (const refId of src.over.refs) {
+            if (typeof refId !== 'string' || !seenIds.has(refId)) {
+              errors.push(`${label}.source.over.refs references unknown or later clause "${String(refId)}".`);
+            }
+          }
+        }
+        if (src.over.predicate !== undefined) {
+          validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+        }
+      } else if (src.over.kind === 'members') {
+        if (!options?.allowMembers) {
+          errors.push(`${label}.source.over.kind="members" requires an ensemble evaluation context.`);
+        }
+        if (
+          src.over.metric !== undefined &&
+          (typeof src.over.metric !== 'string' || !parsePathSegments(src.over.metric))
+        ) {
+          errors.push(`${label}.source.over.metric must be a valid metric path.`);
+        }
+        if (src.over.predicate !== undefined) {
+          validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+        }
+      } else {
+        errors.push(`${label}.source.over.kind "${String(src.over.kind)}" is not supported.`);
+      }
+    } else {
+      firstCode = 'E_UNKNOWN_CONDITION_METRIC';
+      errors.push(`${label}.source.kind "${String(src.kind)}" is not supported.`);
+    }
+
+    const bindOnly = raw.bindOnly === true;
+    if (raw.bindOnly !== undefined && typeof raw.bindOnly !== 'boolean') {
+      errors.push(`${label}.bindOnly must be a boolean.`);
+    }
+
+    if (bindOnly) {
+      if (typeof raw.id !== 'string') {
+        errors.push(`${label} with bindOnly=true must define an "id".`);
+      }
+      if (raw.op !== undefined || raw.value !== undefined || raw.rhsRef !== undefined || raw.scale !== undefined) {
+        errors.push(`${label} with bindOnly=true cannot specify op, value, rhsRef, or scale.`);
+      }
+    } else {
+      if (typeof raw.op !== 'string' || !VALID_OPS.has(raw.op as ConditionOp)) {
+        errors.push(`${label}.op must be one of: eq, lt, le, gt, ge.`);
+      }
+      const hasValue = raw.value !== undefined;
+      const hasRhsRef = raw.rhsRef !== undefined;
+      if (hasValue === hasRhsRef) {
+        errors.push(`${label} must specify exactly one of "value" or "rhsRef".`);
+      } else if (hasValue) {
+        if (!isScalar(raw.value)) {
+          errors.push(`${label}.value must be a finite number, boolean, or null.`);
+        } else if (raw.op && raw.op !== 'eq' && typeof raw.value !== 'number') {
+          errors.push(`${label}.value must be a finite number for comparator "${String(raw.op)}".`);
+        }
+      } else if (typeof raw.rhsRef !== 'string' || !seenIds.has(raw.rhsRef)) {
+        errors.push(`${label}.rhsRef "${String(raw.rhsRef)}" must reference an earlier clause id.`);
+      }
+      if (raw.scale !== undefined) {
+        if (!hasRhsRef) {
+          errors.push(`${label}.scale is allowed only with "rhsRef".`);
+        } else if (typeof raw.scale !== 'number' || !Number.isFinite(raw.scale)) {
+          errors.push(`${label}.scale must be a finite number.`);
+        }
+      }
+    }
+
+    if (typeof raw.id === 'string') {
+      seenIds.add(raw.id);
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    ...(errors.length > 0 ? { code: firstCode } : {}),
+    errors,
+    clauses: errors.length === 0 ? (rawClauses as ConditionClause[]) : [],
+  };
+}
+
+/**
+ * Validates a submission's `checkableHypothesis` block, strictly rejecting self-reported verdict keys.
+ */
+export function validateCheckableHypothesis(raw: unknown): {
+  ok: boolean;
+  code?: ConditionErrorCode;
+  errors: string[];
+  hypothesis?: CheckableHypothesisReplay;
+} {
+  const verdictKey = findForbiddenVerdictKey(raw);
+  if (verdictKey) {
+    return {
+      ok: false,
+      code: 'E_HYPOTHESIS_VERDICT_FORBIDDEN',
+      errors: [
+        `Field "checkableHypothesis" cannot carry self-reported verdict key "${verdictKey}" (ADR-002 D3).`,
+      ],
+    };
+  }
+  if (!isPlainRecord(raw)) {
+    return {
+      ok: false,
+      code: 'E_INVALID_CONDITION_SCHEMA',
+      errors: ['Field "checkableHypothesis" must be a JSON object.'],
+    };
+  }
+  if (raw.form !== 'replay') {
+    return {
+      ok: false,
+      code: 'E_INVALID_CONDITION_SCHEMA',
+      errors: [`Unsupported checkableHypothesis.form "${String(raw.form)}". Expected "replay".`],
+    };
+  }
+  const clauseCheck = validateConditionClauses(raw.clauses, {
+    allowMembers: false,
+    forbidVerdictKeys: true,
+  });
+  if (!clauseCheck.ok) {
+    return {
+      ok: false,
+      code: clauseCheck.code,
+      errors: clauseCheck.errors,
+    };
+  }
+  return {
+    ok: true,
+    errors: [],
+    hypothesis: { form: 'replay', clauses: clauseCheck.clauses },
+  };
+}
+
+/**
+ * Estimates compute cost (in cell-steps) of any `runOp` clauses inside a `checkableHypothesis`.
+ */
+export function estimateCheckableHypothesisCellSteps(
+  width: number,
+  height: number,
+  rawHypothesis: unknown,
+): number {
+  if (!isPlainRecord(rawHypothesis) || !Array.isArray(rawHypothesis.clauses)) return 0;
+  let total = 0;
+  for (const clause of rawHypothesis.clauses) {
+    if (!isPlainRecord(clause) || !isPlainRecord(clause.source)) continue;
+    if (clause.source.kind === 'runOp' && isPlainRecord(clause.source.command)) {
+      total += estimateSingleCommandCellSteps(width, height, clause.source.command);
+    }
+  }
+  return total;
+}
+
+function argsMatch(
+  normalizedCmd: Record<string, unknown> | undefined,
+  matchArgs: Record<string, unknown> | undefined,
+  tolerance = 0,
+): boolean {
+  if (!matchArgs) return true;
+  if (!normalizedCmd) return false;
+  for (const key of Object.keys(matchArgs)) {
+    const expected = matchArgs[key];
+    const actual = normalizedCmd[key];
+    if (typeof expected === 'number' && typeof actual === 'number') {
+      if (Math.abs(actual - expected) > tolerance) return false;
+    } else if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function selectCommandLogSteps(
+  stepResults: readonly CommandReplayStepResult[],
+  selector: Omit<CommandLogSelector, 'index'>,
+): CommandReplayStepResult[] {
+  const canonicalRule = selector.activeRule ? canonicalizeRuleFilter(selector.activeRule) : null;
+  return stepResults.filter((step) => {
+    if (!step.ok || step.op !== selector.op) return false;
+    if (canonicalRule !== null && step.activeRuleId !== canonicalRule) return false;
+    if (!argsMatch(step.normalizedCommand, selector.matchArgs, selector.matchTolerance ?? 0)) return false;
+    return true;
+  });
+}
+
+function compareScalar(
+  observed: ConditionScalar,
+  op: ConditionOp,
+  expected: ConditionScalar,
+  tolerance: number,
+): boolean {
+  if (op === 'eq') {
+    if (typeof observed === 'number' && typeof expected === 'number') {
+      return Math.abs(observed - expected) <= tolerance;
+    }
+    return observed === expected;
+  }
+  if (typeof observed !== 'number' || typeof expected !== 'number') {
+    return false;
+  }
+  switch (op) {
+    case 'lt':
+      return observed < expected;
+    case 'le':
+      return observed <= expected + tolerance;
+    case 'gt':
+      return observed > expected;
+    case 'ge':
+      return observed >= expected - tolerance;
+  }
+}
+
+function evaluateAggregateOver(
+  fn: ConditionAggregateFn,
+  over: ConditionAggregateOver,
+  pathStr: string | undefined,
+  ctx: ConditionEvaluationContext,
+  boundValues: Map<string, ConditionScalar>,
+  boundResults: Map<string, ClauseEvaluationResult>,
+): { ok: boolean; value?: ConditionScalar; error?: string } {
+  if (over.kind === 'commandLog') {
+    const matched = selectCommandLogSteps(ctx.stepResults ?? [], over);
+    if (fn === 'count') {
+      if (!over.predicate) return { ok: true, value: matched.length };
+      let cnt = 0;
+      for (const step of matched) {
+        const val = pathStr ? resolveConditionPath(step.data, pathStr) : undefined;
+        if (
+          isScalar(val) &&
+          compareScalar(
+            val,
+            over.predicate.op,
+            over.predicate.value ?? null,
+            over.predicate.tolerance ?? MIN_REPLAY_CONDITION_TOLERANCE,
+          )
+        ) {
+          cnt += 1;
+        }
+      }
+      return { ok: true, value: cnt };
+    }
+    if (matched.length === 0) {
+      return { ok: false, error: `No matching commandLog step found for op "${over.op}".` };
+    }
+    const vals: ConditionScalar[] = [];
+    for (const step of matched) {
+      const val = pathStr ? resolveConditionPath(step.data, pathStr) : undefined;
+      if (!isScalar(val)) {
+        return { ok: false, error: `Missing scalar at path "${String(pathStr)}" in matched "${over.op}" result.` };
+      }
+      vals.push(val);
+    }
+    if (fn === 'share') {
+      const pred = over.predicate!;
+      const passed = vals.filter((v) =>
+        compareScalar(v, pred.op, pred.value ?? null, pred.tolerance ?? MIN_REPLAY_CONDITION_TOLERANCE),
+      ).length;
+      return { ok: true, value: passed / vals.length };
+    }
+    const nums = vals.filter((v): v is number => typeof v === 'number');
+    if (nums.length !== vals.length) {
+      return { ok: false, error: `Non-numeric values encountered for aggregate "${fn}" at path "${String(pathStr)}".` };
+    }
+    if (fn === 'mean') {
+      return { ok: true, value: nums.reduce((acc, n) => acc + n, 0) / nums.length };
+    }
+    if (fn === 'min') {
+      return { ok: true, value: Math.min(...nums) };
+    }
+    return { ok: true, value: Math.max(...nums) };
+  }
+
+  if (over.kind === 'refs') {
+    if (fn === 'count' || fn === 'share') {
+      let passed = 0;
+      for (const refId of over.refs) {
+        const refRes = boundResults.get(refId);
+        if (!refRes) return { ok: false, error: `Missing referenced clause "${refId}".` };
+        if (over.predicate) {
+          if (
+            isScalar(refRes.observed) &&
+            compareScalar(
+              refRes.observed,
+              over.predicate.op,
+              over.predicate.value ?? null,
+              over.predicate.tolerance ?? MIN_REPLAY_CONDITION_TOLERANCE,
+            )
+          ) {
+            passed += 1;
+          }
+        } else if (refRes.holds) {
+          passed += 1;
+        }
+      }
+      return { ok: true, value: fn === 'count' ? passed : passed / over.refs.length };
+    }
+    const nums: number[] = [];
+    for (const refId of over.refs) {
+      const val = boundValues.get(refId);
+      if (typeof val !== 'number' || !Number.isFinite(val)) {
+        return { ok: false, error: `Referenced clause "${refId}" did not yield a finite number.` };
+      }
+      nums.push(val);
+    }
+    if (fn === 'mean') {
+      return { ok: true, value: nums.reduce((acc, n) => acc + n, 0) / nums.length };
+    }
+    if (fn === 'min') {
+      return { ok: true, value: Math.min(...nums) };
+    }
+    return { ok: true, value: Math.max(...nums) };
+  }
+
+  // Members aggregate (ensemble evaluation support)
+  const members = ctx.members ?? [];
+  if (members.length === 0) {
+    return { ok: false, error: 'No ensemble members available for aggregate.over.kind="members".' };
+  }
+  const metric = over.metric ?? pathStr;
+  if (fn === 'count' || fn === 'share') {
+    let passed = 0;
+    for (const m of members) {
+      if (over.predicate) {
+        const val = metric ? m.values[metric] : undefined;
+        if (
+          isScalar(val) &&
+          compareScalar(
+            val,
+            over.predicate.op,
+            over.predicate.value ?? null,
+            over.predicate.tolerance ?? MIN_REPLAY_CONDITION_TOLERANCE,
+          )
+        ) {
+          passed += 1;
+        }
+      } else if (m.holds) {
+        passed += 1;
+      }
+    }
+    return { ok: true, value: fn === 'count' ? passed : passed / members.length };
+  }
+  const nums: number[] = [];
+  for (const m of members) {
+    const val = metric ? m.values[metric] : undefined;
+    if (typeof val !== 'number' || !Number.isFinite(val)) {
+      return { ok: false, error: `Member "${m.memberId}" missing numeric value for "${String(metric)}".` };
+    }
+    nums.push(val);
+  }
+  if (fn === 'mean') return { ok: true, value: nums.reduce((a, b) => a + b, 0) / nums.length };
+  if (fn === 'min') return { ok: true, value: Math.min(...nums) };
+  return { ok: true, value: Math.max(...nums) };
+}
+
+/**
+ * Validates and evaluates declarative condition clauses against recomputed state/replay outputs.
+ */
+export function evaluateConditionClauses(
+  rawClauses: unknown,
+  ctx: ConditionEvaluationContext,
+  options?: { allowMembers?: boolean; forbidVerdictKeys?: boolean },
+): ConditionEvaluationResult {
+  const validation = validateConditionClauses(rawClauses, options);
+  if (!validation.ok) {
+    return {
+      ok: false,
+      code: validation.code,
+      errors: validation.errors,
+      holds: false,
+      clauseResults: [],
+    };
+  }
+
+  const runOpCache = new Map<string, CommandReplayStepResult>();
+  const boundValues = new Map<string, ConditionScalar>();
+  const boundResults = new Map<string, ClauseEvaluationResult>();
+  const clauseResults: ClauseEvaluationResult[] = [];
+  let allHold = true;
+
+  for (const clause of validation.clauses) {
+    let observed: unknown;
+    let errMsg: string | undefined;
+
+    if (clause.source.kind === 'claimed') {
+      observed = resolveConditionPath(ctx.recomputed, clause.path!);
+      if (!isScalar(observed)) {
+        errMsg = `Recomputed claimed metric "${clause.path!}" is missing.`;
+      }
+    } else if (clause.source.kind === 'commandLog') {
+      const matched = selectCommandLogSteps(ctx.stepResults ?? [], clause.source);
+      const targetIdx = clause.source.index ?? 0;
+      const step = matched[targetIdx];
+      if (!step) {
+        errMsg = `Missing commandLog step[${targetIdx}] for op "${clause.source.op}".`;
+      } else {
+        observed = resolveConditionPath(step.data, clause.path!);
+        if (!isScalar(observed)) {
+          errMsg = `Missing scalar at "${clause.path!}" in commandLog "${clause.source.op}".`;
+        }
+      }
+    } else if (clause.source.kind === 'runOp') {
+      const stateKind = clause.source.state ?? 'final';
+      const targetEngine = stateKind === 'initial' ? ctx.initialEngine : ctx.finalEngine;
+      if (!targetEngine) {
+        errMsg = `Engine state "${stateKind}" is unavailable for runOp "${String(clause.source.command.op)}".`;
+      } else {
+        const cacheKey = `${stateKind}:${identifyCanonicalRuleId(targetEngine.rule) ?? 'custom'}:${JSON.stringify(clause.source.command)}`;
+        let stepRes = runOpCache.get(cacheKey);
+        if (!stepRes) {
+          stepRes = runReadOnlyReplayOp(targetEngine, clause.source.command);
+          runOpCache.set(cacheKey, stepRes);
+        }
+        if (!stepRes.ok) {
+          errMsg = `runOp "${stepRes.op}" failed with ${stepRes.code ?? 'error'}.`;
+        } else {
+          observed = resolveConditionPath(stepRes.data, clause.path!);
+          if (!isScalar(observed)) {
+            errMsg = `Missing scalar at "${clause.path!}" in runOp "${stepRes.op}".`;
+          }
+        }
+      }
+    } else if (clause.source.kind === 'aggregate') {
+      const agg = evaluateAggregateOver(
+        clause.source.fn,
+        clause.source.over,
+        clause.path,
+        ctx,
+        boundValues,
+        boundResults,
+      );
+      if (!agg.ok) {
+        errMsg = agg.error;
+      } else {
+        observed = agg.value;
+      }
+    }
+
+    const obsScalar = isScalar(observed) ? observed : undefined;
+    let expected: ConditionScalar | undefined;
+    let holds = false;
+
+    if (!errMsg && obsScalar !== undefined) {
+      if (clause.bindOnly) {
+        holds = true;
+      } else if (clause.rhsRef !== undefined) {
+        const refVal = boundValues.get(clause.rhsRef);
+        if (typeof refVal !== 'number' || !Number.isFinite(refVal)) {
+          errMsg = `rhsRef "${clause.rhsRef}" did not produce a finite numeric value.`;
+        } else {
+          expected = refVal * (clause.scale ?? 1);
+          const tol = clause.tolerance ?? getMinConditionTolerance(clause.source, clause.path);
+          holds = compareScalar(obsScalar, clause.op!, expected, tol);
+        }
+      } else {
+        expected = clause.value;
+        const tol = clause.tolerance ?? getMinConditionTolerance(clause.source, clause.path);
+        holds = compareScalar(obsScalar, clause.op!, expected ?? null, tol);
+      }
+    }
+
+    if (!holds) allHold = false;
+
+    const cRes: ClauseEvaluationResult = {
+      ...(clause.id ? { id: clause.id } : {}),
+      observed: obsScalar,
+      ...(expected !== undefined ? { expected } : {}),
+      holds,
+      ...(errMsg ? { error: errMsg } : {}),
+    };
+    clauseResults.push(cRes);
+    if (clause.id && obsScalar !== undefined) {
+      boundValues.set(clause.id, obsScalar);
+    }
+    if (clause.id) {
+      boundResults.set(clause.id, cRes);
+    }
+  }
+
+  return {
+    ok: true,
+    errors: [],
+    holds: allHold,
+    clauseResults,
+  };
+}
