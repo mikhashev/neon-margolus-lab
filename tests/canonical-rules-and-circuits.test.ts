@@ -59,7 +59,9 @@ describe('Phase 3: Canonical Margolus rule families & bundled BBM-CA circuits', 
     expect(resolveRuleName('base')?.id).toBe('bbm');
     expect(resolveRuleName('rot90')?.table).toEqual(ROTATION_CW_RULE);
     expect(resolveRuleName('Critters')?.table).toEqual(CRITTERS_RULE);
-    expect(resolveRuleName('tm-gas')?.table).toEqual(HPP_GAS_RULE);
+    expect(resolveRuleName('hpp')?.table).toEqual(HPP_GAS_RULE);
+    // tm_gas was a misattribution: the book's TM-GAS (section 12.7) is a different, phase-dependent rule.
+    expect(resolveRuleName('tm-gas')).toBeNull();
     expect(resolveRuleName('single_rot')?.table).toEqual(SINGLE_ROTATION_RULE);
     expect(resolveRuleName('nonexistent-rule')).toBeNull();
   });

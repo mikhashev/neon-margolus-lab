@@ -39,7 +39,9 @@ export const CRITTERS_RULE: readonly number[] = [
 ];
 
 /**
- * HPP-Margolus lattice gas rule (Toffoli & Margolus 1987, Chapter 13):
+ * HPP-GAS (Toffoli & Margolus 1987, section 12.3, table 12.4): the Margolus-neighborhood,
+ * single-sublattice realisation of the HPP lattice gas (Hardy, de Pazzis, Pomeau 1976; book
+ * section 16.5). Not the book's TM-GAS (section 12.7), which needs two phase-dependent tables.
  * swaps 1<->8, 2<->4, 6<->9, 3<->12, 5<->10, 7<->14, 11<->13 (keeps 0 and 15 fixed).
  * Exact particle-hole symmetry (rule[15 - x] === 15 - rule[x]), order 2, self-inverse,
  * particle-conserving. Produces undamped ballistic standing density waves alongside
@@ -98,10 +100,10 @@ export const CANONICAL_RULES: readonly CanonicalRuleMeta[] = [
   },
   {
     id: 'hpp_gas',
-    name: 'HPP Gas (TM-Gas)',
-    aliases: ['hpp', 'tm_gas', 'tm-gas'],
+    name: 'HPP Gas',
+    aliases: ['hpp'],
     table: HPP_GAS_RULE,
-    reference: 'Hardy, de Pazzis, Pomeau (1976); Toffoli & Margolus (1987), Ch. 13',
+    reference: 'Hardy, de Pazzis, Pomeau (1976); Toffoli & Margolus (1987), section 12.3, table 12.4',
     summary:
       'Particle-hole symmetric reversible lattice gas supporting undamped cosine acoustic waves and nonlinear microscopic mixing.',
     order: 2,

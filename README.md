@@ -21,7 +21,7 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
   - Strict block encoding `code = a + 2*b + 4*c + 8*d`, alternating partitions `offsets = [[0, 0], [1, 1]]` (`nextPhase ∈ {0, 1}`).
   - Time-reversible forward & backward stepping without frame history (`inverse[rule[i]] = i`), including non-self-inverse rules (e.g. 90° clockwise rotation, Critters, Single Rotation) and stepping backward into negative step counts.
 - **Canonical Rule Families (`src/core/rules.ts`):**
-  - `BBM-CA (Base)` (`bbm` / `base`), `90° Rotation` (`rotation_cw`), `Critters` (`critters`, order-4 universal invertible CA with period-2 gliders), `HPP Gas / TM-Gas` (`hpp_gas`, particle-hole symmetric acoustic gas), and `Single Rotation` (`single_rotation`).
+  - `BBM-CA (Base)` (`bbm` / `base`), `90° Rotation` (`rotation_cw`), `Critters` (`critters`, order-4 universal invertible CA with period-2 gliders), `HPP Gas` (`hpp_gas`, particle-hole symmetric acoustic gas), and `Single Rotation` (`single_rotation`).
 - **Scientific Observables & Rule Algebra (`src/core/observables.ts`, `src/core/physics.ts`):**
   - `analyzeRule`: cycle decomposition, permutation order, parity, fixed points, mean Hamming distance, and `meanAbsPopcountDelta`.
   - `measureFieldObservables`: Shannon binary entropy $H_1(\rho)$, 16-bin 2×2 block histogram and block entropy $H_{2\times2}$, active torus perimeter edges (`activePerimeterEdges` & `perimeterPerLiveCell`), `neighborPairCovariance` ($P(1,1)-\rho^2$) and normalized `neighborPairCorrelation` ($\frac{P(1,1)-\rho^2}{\rho(1-\rho)}$), toroidal circular center of mass (returning `null` per axis when resultant $\le 10^{-9}$), and non-mutating 1-step forward activity.
