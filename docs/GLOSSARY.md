@@ -7,6 +7,14 @@ does not belong here, and a term whose only source is code says so. Before namin
 file, function, field, operation or concept, search this file first (`AGENTS.md` section 7);
 a word the glossary lacks is a question to the maintainer before the code, not after it.
 
+**Names are checked against the science, not only against this file.** A new name for a
+physical quantity, procedure, model or result is taken from the primary literature and must
+mean there what it means here. Cite the source (DOI, arXiv or OpenAlex id) in the commit or
+review that introduces the name, and in **Defined in** when the term enters this file. A name
+that is invented, or that the literature uses in another sense, is not used; where the code
+already carries such a name, its term here says so and the rename goes to the board. Check
+with a literature search, not from memory.
+
 Each term is a `###` heading with labelled lines under it, in this order: **Met in**,
 **Meaning**, **Defined in**. The layout is the one dpc-messenger uses, and its
 `tools/backlog/glossary_check.py` reads it: a term without a **Defined in** line is refused,
@@ -92,7 +100,7 @@ meanings.
 ### canonical momentum
 
 - **Met in:** code, protocol
-- **Meaning:** `(px, py)` counted from single-cell blocks on the active partition (`px = n1 − n2 + n4 − n8`, `py = n1 + n2 − n4 − n8`). Distinct from the rule displacement current `(jx, jy)`.
+- **Meaning:** `(px, py)` counted from single-cell blocks on the active partition (`px = n1 − n2 + n4 − n8`, `py = n1 + n2 − n4 − n8`). Distinct from the rule displacement current `(jx, jy)`. Not the canonical (conjugate) momentum of Hamiltonian mechanics, which is what the phrase means in physics; the name is under review on the board.
 - **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measurePhysics.momentum`).
 
 ### mode diffusion
