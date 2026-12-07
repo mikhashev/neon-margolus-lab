@@ -1,4 +1,4 @@
-# Roadmap (`v2.0` — Verifiable Statistical-Mechanics Workbench)
+# Roadmap (Verifiable Statistical-Mechanics Workbench & Agent Evaluation Polygon)
 
 > Goal: evolve **Neon Margolus Lab** from an interactive visualization + reversible sandbox into a **verifiable statistical-mechanics workbench for reversible 2×2 Margolus systems**, built strictly on pure core computation (`src/core/`), explicit mathematical definitions, and reproducible hypothesis testing.
 
@@ -64,3 +64,46 @@ Used the verifiable pipeline (`hypothesis` preregistration + deterministic `stat
    - **Elastic Collision & Momentum Audit:** [`2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json`](./public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json)
    - **Density-Dependent Diffusion Caging $D(\rho)$:** [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json)
    - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json)
+
+---
+
+## Phase 5: Verifiable Dynamical Physics & Agent Evaluation Polygon (`v2.0.1`–`v2.2.0`) *(Implemented)*
+
+Closed the remaining dynamical-verification gaps and turned the lab into a reproducible agent evaluation polygon:
+
+1. **Unwrapped Toroidal Cluster Winding (`v2.0.1`):** *(Done)*
+   - Updated `trackConnectedComponents` in [`src/core/physics.ts`](./src/core/physics.ts) to unwrap periodic boundary crossings (`windingX`, `windingY`) cleanly across multi-step runs, fixing the `-0.6` / `0` speedometer wraparound error on `64×64`.
+2. **Dynamical `claimed.physics`, Scopes & Literature Pinning (`v2.1.0`):** *(Done)*
+   - Extended `claimed.physics` and `verifySubmission()` with dynamical metrics (tracked momentum, diffusion coefficient $D$, Loschmidt echo, radial $S(k)$ bins), structured `scope` / `usesCurrentField` metadata in [`public/agent-protocol.json`](./public/agent-protocol.json), unified hypothesis gating across CLI and relay, OpenAlex DOIs in published studies, and explicit catalog verification tiers.
+3. **Agent Evaluation Polygon (`v2.2.0`):** *(Done)*
+   - Added optional self-reported `runPassport` (`provenance: "self-reported"`) and command-replay-verified `benchmarkRun` ([`src/core/commandReplay.ts`](./src/core/commandReplay.ts), [`src/core/submission.ts`](./src/core/submission.ts)) preserving `pass`, `fail`, `error`, and `timeout` outcomes.
+   - Published the standardized task catalog [`public/benchmarks/tasks.json`](./public/benchmarks/tasks.json), upgraded the Cloudflare relay to `2.2.0`, and enforced documentation parity between [`public/llms.txt`](./public/llms.txt) and [`public/agent-protocol.json`](./public/agent-protocol.json) in Vitest.
+
+---
+
+## Phase 6: Lean 4 Formal Core & TypeScript Differential Oracle (`v2.3.0`) *(Planned)*
+
+Establish machine-checked mathematical proofs over **all** even torus dimensions $(W, H \ge 2)$, all $2^{W \cdot H}$ configurations, both phases, and arbitrary step horizons $n \in \mathbb{N}$, directly linked to the TypeScript simulation engine via differential testing:
+
+1. **Mathlib-free Lean 4 Formal Core (`lean-core/`, `leanprover/lean4:v4.36.0`):**
+   - `NeonCore/Block.lean` & `NeonCore/Rules.lean`: 4-bit block encoding ($a + 2b + 4c + 8d$), `popcount4`, `IsBijective`, `PreservesPopcount`, exact rule inversion `invertRule`, and kernel-checked verification of all 5 canonical rules (`BBM_RULE` / `BASE_RULE`, `CRITTERS_RULE`, `HPP_GAS_RULE`, `ROTATION_CW_RULE`, `SINGLE_ROTATION_RULE`).
+   - `NeonCore/Torus.lean`: phase-alternating (`0` / `1`) 2×2 Margolus torus step for arbitrary even `W, H >= 2` with boundary and corner wrap-around, proving universally:
+     - exact forward/backward reversibility for every bijective rule (`stepBackward (stepForward s) = s` and `stepForward (stepBackward s) = s`, generalizing to $n$-step trajectories);
+     - exact particle-number conservation for every `popcount4`-preserving rule (`liveCount (stepForward s) = liveCount s`).
+   - `NeonCore/VerifyAxioms.lean`: programmatic audit enforcing `0` `sorry` and standard Lean axioms only (`propext`, `Classical.choice`, `Quot.sound`).
+2. **TypeScript ↔ Lean 4 Differential Conformance Bridge (Differential Oracle Pattern):**
+   - Compile a persistent JSON-lines oracle (`margolus-oracle`) and cross-check [`src/core/engine.ts`](./src/core/engine.ts) against it in Vitest across thousands of seeded random even grids, rules, phases, and multi-step forward/backward command sequences with `0` bit mismatches (following the AWS `cedar-spec` / `cedar-drt` pattern, Cutler et al., OOPSLA 2024, [arXiv:2403.04651](https://arxiv.org/abs/2403.04651)).
+3. **CI Enforcement & Submission Formal Attestation:**
+   - Run `lake build`, `VerifyAxioms.lean`, and the Lean-vs-TS differential test suite in GitHub Actions.
+   - Publish `public/formal-spec.json` (`leanVersion`, `formalSpecHash` SHA-256 over `lean-core/`, verified theorem inventory) and support optional `formalProof` attestation metadata (`theorem`, `specHash`, `leanVersion`, `axiomsVerified`) on submissions.
+
+---
+
+## Phase 7: Independent Multi-Kernel & Cross-Prover Checking (`leanchecker` / `nanoda` / Rocq) *(Planned — Research)*
+
+Add independent kernel checking so proof soundness does not rest on a single C++ kernel implementation:
+
+1. **Independent Lean 4 Kernel Re-checking (First Priority):**
+   - Export compiled environments via `lean4export` and re-check proofs in CI with an independent checker (`leanchecker`, Rust-based `nanoda`, or verified `Lean4Lean`, Mario Carneiro, TYPES 2025, [doi:10.4230/lipics.types.2025.2](https://doi.org/10.4230/lipics.types.2025.2)) before introducing cross-prover translation.
+2. **Rocq (formerly Coq) Cross-Checking (Post-Phase 6):**
+   - Either maintain a compact standalone Rocq formalization (`rocq/MargolusCore.v`) independently proving the three headline theorems (rule bijectivity, toroidal step reversibility, mass conservation), inspired by MetaCoq/MetaRocq ([doi:10.1007/s10817-019-09540-0](https://doi.org/10.1007/s10817-019-09540-0), [doi:10.1145/3371076](https://doi.org/10.1145/3371076)), or evaluate the experimental [`coq-community/rocq-lean-import`](https://github.com/coq-community/rocq-lean-import) bridge on the Mathlib-free Lean core once Phase 6 stabilizes.
