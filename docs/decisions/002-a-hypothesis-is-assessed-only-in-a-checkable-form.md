@@ -1,7 +1,7 @@
 ---
 adr: 002
 title: "A hypothesis is assessed only in a checkable form, by that form's judge"
-status: proposed
+status: accepted
 date: 2026-12-07
 axis: claims, proof, measurement
 deciders: [Mike]
@@ -19,10 +19,9 @@ session: "Neon Margolus Lab group chat, 2026-12-07"
 > day after review by Ark (#105, #108), Johnny (#106), Anti (#107, #124) and Zcode (#110, #121).** Ark (#95)
 > and Anti (#97) proposed the author. The division of the work is theirs: Anti owns the exact
 > schema, the budget, the runner and the CI protection; Ark and Johnny own the criterion "this form
-> is checkable" and the falsifier for each form. Status moves to `accepted` on Mike's word about the
-> final text, and **after ADR-001** (Johnny #106, Anti #107, Ark #108): this record gives the
-> verdict words, ADR-001 the badge words, and two competing vocabularies in public documents are
-> worse than two steps.
+> is checkable" and the falsifier for each form. Accepted **after ADR-001** (Johnny #106, Anti #107,
+> Ark #108): this record gives the verdict words, ADR-001 the badge words. **Accepted by Mike, team
+> chat #142, 2026-12-07**, after ADR-001 (#128).
 >
 > **Pinned to `c40f1c5` on `main`** (`git status -sb` = `## main...origin/main [ahead 12]`). Every
 > address is a symbol anchor plus what my search returned at that commit. I ran searches and file
@@ -286,8 +285,7 @@ not the rule.
 
 `AGENTS.md` section 7: a word the glossary lacks is a question to the maintainer before the code.
 None of these is a glossary term yet (Ark #108: a search for these headings in `docs/` returns
-nothing). Until acceptance they live only in this record; on acceptance they enter
-`docs/GLOSSARY.md` with the sources below.
+nothing). They entered `docs/GLOSSARY.md` with the sources below on acceptance (#142).
 
 | Word | Sense here | Source |
 |---|---|---|
@@ -347,7 +345,7 @@ What would show this record implemented. None of it exists at `c40f1c5`.
 
 ## Implementation Status
 
-**Proposed.** Nothing in this record is implemented. On acceptance:
+**Accepted (team chat #142).** Nothing in this record is implemented yet. What follows:
 
 - The board entry `HYPOTHESES-ARE-FREE-TEXT-THAT-NO-JUDGE-CAN-CHECK` leaves BLOCKED ON DECISION and
   splits into work: the condition language with ADR-001 D3 step 2 (Anti), the ensemble class and

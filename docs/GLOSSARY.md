@@ -138,6 +138,12 @@ meanings.
 - **Meaning:** Project unit of compute cost: one lattice cell advanced one step (equivalent to one *site update* in cellular-automata performance literature, typically benchmarked in MUPS — million site updates per second). The relay refuses a submission above `25,000,000` estimated cell-steps and CI refuses above `50,000,000` cell-steps.
 - **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (relay CPU guard, `E_COMPUTE_LIMIT`); [src/core/submission.ts](../src/core/submission.ts) (`MAX_EDGE_CELL_STEPS`, `MAX_CI_CELL_STEPS`); CA site-update conventions in Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)).
 
+### ensemble
+
+- **Met in:** rules, protocol
+- **Meaning:** A collection of runs prepared under the same plan and averaged over, in the statistical-mechanics sense. Two objects carry the one sense: the protocol scope `rule-ensemble-probe` averages over synthetic fields generated from the rule, and the ensemble form of a checkable hypothesis averages over the members of a plan. Who fixed the members is said by *preregistered* or "not preregistered", not by a second word.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); primary literature: Gibbs (1902), *Elementary Principles in Statistical Mechanics*, reissued Cambridge University Press 2010, [doi:10.1017/CBO9780511686948](https://doi.org/10.1017/CBO9780511686948).
+
 ## Submission and verification
 
 ### submission
@@ -155,7 +161,7 @@ meanings.
 ### hypothesis
 
 - **Met in:** protocol, rules, screen
-- **Meaning:** The submitter's stated claim, required non-placeholder and at least 15 characters. The verifier checks its presence and shape, not its truth.
+- **Meaning:** The submitter's stated claim, required non-placeholder and at least 15 characters. Today the verifier checks its presence and shape, not its truth. A hypothesis stated in one of the three checkable forms is assessed by that form's judge once ADR-002 is implemented; free text stays the author's reading (see *checkable hypothesis*, *interpretation*).
 - **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) ("non-placeholder `hypothesis` (`>= 15` chars)"); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity).
 
 ### claimed.physics
@@ -211,6 +217,48 @@ meanings.
 - **Met in:** code, protocol, screen
 - **Meaning:** The anonymous HTTP submission endpoint (a Cloudflare Worker): `POST /submit` opens a GitHub Issue without the submitter holding GitHub credentials. Enforces the cell-step guard, duplicates and rate limits.
 - **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans); code at `worker/src/index.ts`.
+
+### checkable hypothesis
+
+- **Met in:** rules
+- **Meaning:** A hypothesis stated in one of three forms, each with its own judge: **theorem** (a universal statement about a rule, judged by the Lean kernel or refuted by a replayed counterexample), **replay** (a condition on one run, evaluated by the verifier on recomputed values) and **ensemble** (a condition over a stated share of a plan's runs). A form is checkable only if a concrete observation would make its verdict negative.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1, accepted, team chat #142).
+
+### interpretation
+
+- **Met in:** rules
+- **Meaning:** The free-text part of a submission that no form states: allowed, published, labelled as the author's reading, never assessed.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); [VISION.md — The Idea](../VISION.md#the-idea).
+
+### condition
+
+- **Met in:** rules
+- **Meaning:** A conjunction of **clauses**; each clause names where the verifier recomputes a value (`claimed`, `commandLog`, `runOp`, `aggregate`), a comparator (`eq`, `lt`, `le`, `gt`, `ge`) and a value or a reference to another clause's value, with a tolerance no smaller than the recomputation tolerance. Closed declarative JSON, no expressions. The same language computes the benchmark `outcome`.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D2); a predicate in the logical sense.
+
+### preregistered
+
+- **Met in:** rules
+- **Meaning:** Said of an ensemble whose plan (condition, threshold and members) sits in a commit that was on `main` before the submission arrived, either as a task in `tasks.json` or as a committed rule for deriving the members. A plan written inside the submission, or kept on a branch, is not preregistered.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); primary literature: Nosek, Ebersole, DeHaven & Mellor (2018), PNAS 115, 2600-2606, [doi:10.1073/pnas.1708274114](https://doi.org/10.1073/pnas.1708274114).
+
+### counterexample
+
+- **Met in:** rules
+- **Meaning:** One configuration on which a universal statement's condition fails, published as a replay-form record whose condition is the negation. Against a statement no theorem covers it gives `refuted`; against a proved theorem it gives `model-engine mismatch`.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1).
+
+### verdict
+
+- **Met in:** rules, screen
+- **Meaning:** A judge's output, computed by the lab and never submitted: `proved`, `refuted`, `open` (no theorem for the statement or its negation in `formal-spec.json`, not "unprovable") or `model-engine mismatch` for a theorem; `holds` or `fails` for a replay or an ensemble; `not assessed` for free text.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1, D3, D6).
+
+### submittedOutcome
+
+- **Met in:** rules
+- **Meaning:** Proposed index name for the benchmark outcome the submitter wrote, kept apart from `outcome` once the verifier computes `outcome` from the task's clauses (ADR-001 D3 step 2). Not in the code yet.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D3).
 
 ## Agent protocol
 

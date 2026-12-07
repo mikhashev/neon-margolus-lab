@@ -118,7 +118,7 @@ of the three forms above; free text is never certified.
 *Today:* numbers only. The verifier recomputes and lists `verifiedLayers` for every catalog entry;
 no hypothesis is assessed. *Target:* the levels and wording of ADR-001 (accepted, not implemented), a badge that
 shows what was recomputed rather than the submitter's `outcome`, and checkable hypotheses in the
-three forms (ADR-002, proposed).
+three forms (ADR-002, accepted).
 
 **C7: Failures are published like successes.**
 A failed, errored or timed-out run is accepted and kept, so no accuracy figure can be inflated by
@@ -166,7 +166,7 @@ Five parts, each answering one of the constraints above.
   not to conserve), with a compiled oracle cross-checked against the engine in the Lean CI
   workflow. (C3)
 
-Still to build for the idea above (target, not shipped; ADR-002, proposed): a condition the
+Still to build for the idea above (target, not shipped; ADR-002, accepted): a condition the
 verifier evaluates on recomputed values (the same machinery as the benchmark's verifier-computed
 `outcome`, ADR-001 D3 step 2); an ensemble runner with plans preregistered in the repository, a
 compute class of its own and per-member results; and a path for a new Lean theorem with its proof,
@@ -192,7 +192,7 @@ dynamical claims, benchmark findings.
 *Today:* the verifier recomputes state hashes, observables, physics claims, dynamical claims and
 every recorded command response. *Target:* the benchmark `outcome`, still the submitter's word, is
 computed by the verifier from the task's criteria (ADR-001 D3 step 2), and so is the verdict on a
-checkable hypothesis (ADR-002, proposed).
+checkable hypothesis (ADR-002, accepted).
 
 **From claims to calibrated claims** — axis `claims` (not the submission field `claimed.physics`;
 `calibration` collides with metrology and `scope` with a protocol field)
@@ -202,7 +202,7 @@ A published sentence is no wider than the check behind it.
 literature: every Model and Measurement term in the glossary carries a source or says it is
 project-coined, enforced by a test; whether the source is right is a review question.
 *Target:* hypotheses stated in the three checkable forms, with what remains prose labelled as
-interpretation (ADR-002, proposed); a record whose claim outran its numbers corrected by errata or
+interpretation (ADR-002, accepted); a record whose claim outran its numbers corrected by errata or
 superseded, never edited in place (ADR-001 D4, accepted). Neither the `errata` nor the
 `supersededBy` field exists in the schema yet.
 
@@ -213,7 +213,7 @@ these checks run on (Mike, team chat #129).
 *Today:* the core rules are proved in Lean (bijectivity, reversibility, conservation for
 popcount-preserving rules) and the proofs are cross-checked against the engine where the oracle
 binary runs (C3). *Target:* universal hypotheses become theorems that anyone can propose through a
-reviewed pull request and the kernel checks (ADR-002 D5, proposed), and the proofs do not rest on
+reviewed pull request and the kernel checks (ADR-002 D5, accepted), and the proofs do not rest on
 one kernel either (independent re-checking and a second prover, roadmap Phase 7).
 
 **From one lab to many contributors** — axis `access`
