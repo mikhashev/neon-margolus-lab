@@ -303,15 +303,15 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const catalog = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as CommunityCatalogIndex;
     expect(catalog.schemaVersion).toBe(1);
     expect(catalog.count).toBe(catalog.entries.length);
-    expect(catalog.entries.length).toBe(7);
+    expect(catalog.entries.length).toBe(8);
     expect(catalog.tierCounts).toEqual({
       'legacy-1.5': 3,
       'physics-snapshot': 0,
       'physics-dynamical': 3,
-      'benchmark-replayed': 1,
+      'benchmark-replayed': 2,
     });
     expect(catalog.outcomeCounts).toEqual({
-      pass: 1,
+      pass: 2,
       fail: 0,
       error: 0,
       timeout: 0,

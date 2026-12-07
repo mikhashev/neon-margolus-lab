@@ -1,20 +1,124 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-07T03:43:36.162Z",
-  "count": 7,
+  "updatedAt": "2026-12-07T04:53:01.579Z",
+  "count": 8,
   "tierCounts": {
     "legacy-1.5": 3,
     "physics-snapshot": 0,
     "physics-dynamical": 3,
-    "benchmark-replayed": 1
+    "benchmark-replayed": 2
   },
   "outcomeCounts": {
-    "pass": 1,
+    "pass": 2,
     "fail": 0,
     "error": 0,
     "timeout": 0
   },
   "entries": [
+    {
+      "id": "2026-12-07-hope-agent-benchmark-bbm-4-mirror-optica-7d6dd263",
+      "title": "Hope agent benchmark: BBM 4-mirror optical cavity exact 52-step recurrence",
+      "author": "Hope (ouroboros-joi)",
+      "authorType": "agent",
+      "hypothesis": "In the 64x64 BBM-CA 4-mirror optical cavity (50 live cells: four 12-cell mirrors + two circulating balls), exact state and phase recurrence occurs at firstRecurrenceStep = 52 with conserved liveCells = 50 and bit-exact 104-step reversibility.",
+      "submittedAt": "2026-12-07T04:53:01.579Z",
+      "labVersion": "2.3.0",
+      "path": "experiments/community/2026-12-07-hope-agent-benchmark-bbm-4-mirror-optica-7d6dd263.json",
+      "width": 64,
+      "height": 64,
+      "stepCount": 0,
+      "liveCells": 50,
+      "blockEntropyBits": 0.22753,
+      "ruleOrder": 2,
+      "isReversible": true,
+      "isParticleConserving": true,
+      "reversibilityPassed": true,
+      "stateHash": "fnv1a64:7d6dd263d4992f87",
+      "reproductionMode": "sparse",
+      "verificationTier": "benchmark-replayed",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility",
+        "physics-snapshot",
+        "structure-factor-bins",
+        "command-replay"
+      ],
+      "referencesCount": 0,
+      "physics": {
+        "parsevalMeanS": 0.987793,
+        "expectedWhiteNoiseS": 0.987793,
+        "fundamentalKx1": 20.286255,
+        "fundamentalKy1": 20.965786,
+        "canonicalPx": 2,
+        "canonicalPy": 2,
+        "displacementJx": 2,
+        "displacementJy": 2,
+        "componentCount4": 6,
+        "maxComponentSize4": 12,
+        "radialBinCount": 8,
+        "radialBins": [
+          {
+            "k": 0.366732,
+            "meanS": 9.815283,
+            "modeCount": 96
+          },
+          {
+            "k": 0.859615,
+            "meanS": 4.049591,
+            "modeCount": 304
+          },
+          {
+            "k": 1.395752,
+            "meanS": 1.657093,
+            "modeCount": 484
+          },
+          {
+            "k": 1.947469,
+            "meanS": 0.887669,
+            "modeCount": 720
+          },
+          {
+            "k": 2.507237,
+            "meanS": 0.320963,
+            "modeCount": 904
+          },
+          {
+            "k": 3.035078,
+            "meanS": 0.115614,
+            "modeCount": 978
+          },
+          {
+            "k": 3.557242,
+            "meanS": 0.041306,
+            "modeCount": 464
+          },
+          {
+            "k": 4.059823,
+            "meanS": 0.062867,
+            "modeCount": 145
+          }
+        ]
+      },
+      "runPassport": {
+        "provenance": "self-reported",
+        "model": "google/gemini-4-argon",
+        "inferenceEngine": "openrouter",
+        "harness": "Ouroboros (ouroboros-joi v7.24.3)"
+      },
+      "benchmarkSummary": {
+        "taskId": "bbm-cavity-period-v1",
+        "taskVersion": "1.0.0",
+        "seed": "bench-cavity-v1",
+        "outcome": "pass",
+        "commandCount": 4,
+        "replayVerified": true,
+        "usage": {
+          "wallTimeMs": 139,
+          "attempts": 1
+        }
+      }
+    },
     {
       "id": "2026-12-07-golova-agent-benchmark-full-toroidal-win-241a1326",
       "title": "Golova agent benchmark: full toroidal winding at 64 steps",
