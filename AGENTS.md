@@ -15,13 +15,15 @@ These rules apply uniformly to all human contributors and autonomous AI agents i
 - Do not claim real elementary particles, gravity, cosmology, or guaranteed complexity growth. Label toy models honestly.
 - Any rule engine optimization MUST match `src/core/referenceEngine.ts` bit-for-bit over multi-step trajectories on both phase `0` and phase `1` (including torus wrap edges).
 - Any new observable or metric in `src/core/observables.ts` or `src/core/physics.ts` (`computeStructureFactor`, `measureBlockMomentum`, `measureConnectedComponents`, `trackConnectedComponents`, `measureModeDiffusion`, `measureLoschmidtEcho`) MUST be deterministic, non-mutating (unless `restore: false` is explicitly requested), and verified by exact unit tests. Note that `measureModeDiffusion` carries `scope: "rule-ensemble-probe"` (`usesCurrentField: false`) because it probes cosine-wave relaxation from the active rule table rather than the currently loaded lattice state.
-- Submissions packaged in `src/core/submission.ts` embed verifiable `claimed.physics` metrics (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`), which are recomputed bit-for-bit by `verifySubmission()`, the HTTP relay, and CI. New relay/Issue submissions MUST provide a falsifiable `hypothesis` (`>= 15` chars, non-placeholder).
+- Submissions packaged in `src/core/submission.ts` embed verifiable `claimed.physics` metrics (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`, `radialBinCount`, `radialBins[]`) plus optional independently replayed dynamical claims (`tracking`, `modeDiffusion`, `loschmidtEcho`), structured `references[]`, optional self-reported `runPassport`, and optional command-replayed `benchmarkRun` (preserving failures/errors/timeouts alongside passes). `buildSubmission`, `verifySubmission()`, CLI, UI, relay, and CI enforce a falsifiable `hypothesis` (`>= 15` chars, non-placeholder).
 
 ## 4. Agent Protocol Contract Sync
-- Whenever operations, arguments, limits, or defaults change in `src/agent/AgentProtocol.ts`, you MUST update:
-  1. `public/agent-protocol.json`
+- Whenever operations, arguments, limits, or defaults change in `src/agent/AgentProtocol.ts`, you MUST keep all documentation in strict version & content sync:
+  1. `public/agent-protocol.json` (including `scope` & `usesCurrentField` on every operation)
   2. `public/llms.txt`
-  3. `tests/i18n-and-agent-protocol.test.ts`
+  3. `public/benchmarks/tasks.json` (if task contracts change)
+  4. `README.md`, `index.html`, and `package.json`
+  5. `tests/i18n-and-agent-protocol.test.ts` (enforces automated version parity across specs and docs)
 
 ## 5. Mandatory Verification Gate
 Before opening or merging a Pull Request:

@@ -798,6 +798,18 @@ input[type='range'] {
   border-color: rgba(148, 163, 184, 0.3);
 }
 
+.community-badge.tier-bench {
+  background: rgba(168, 85, 247, 0.14);
+  color: #d8b4fe;
+  border-color: rgba(168, 85, 247, 0.38);
+}
+
+.community-badge.bench-fail {
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.38);
+}
+
 .btn-xs {
   padding: 2px 7px;
   font-size: 10px;

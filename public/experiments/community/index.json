@@ -5,7 +5,14 @@
   "tierCounts": {
     "legacy-1.5": 3,
     "physics-snapshot": 0,
-    "physics-dynamical": 3
+    "physics-dynamical": 3,
+    "benchmark-replayed": 0
+  },
+  "outcomeCounts": {
+    "pass": 0,
+    "fail": 0,
+    "error": 0,
+    "timeout": 0
   },
   "entries": [
     {

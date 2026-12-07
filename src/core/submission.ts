@@ -1,3 +1,8 @@
+import {
+  type BenchmarkCommandLogEntry,
+  MAX_COMMAND_LOG_LENGTH,
+  replayCommandLog,
+} from './commandReplay.ts';
 import { MargolusEngine } from './engine.ts';
 import { analyzeRule, measureFieldObservables } from './observables.ts';
 import {
@@ -135,7 +140,8 @@ export interface SubmissionPhysicsOptions {
 export type SubmissionVerificationTier =
   | 'legacy-1.5'
   | 'physics-snapshot'
-  | 'physics-dynamical';
+  | 'physics-dynamical'
+  | 'benchmark-replayed';
 
 export type VerifiedLayer =
   | 'state-hash'
@@ -145,7 +151,63 @@ export type VerifiedLayer =
   | 'structure-factor-bins'
   | 'component-tracking'
   | 'mode-diffusion'
-  | 'loschmidt-echo';
+  | 'loschmidt-echo'
+  | 'command-replay';
+
+export interface SubmissionRunPassport {
+  provenance: 'self-reported';
+  model?: string | null;
+  modelRevision?: string | null;
+  quantFile?: string | null;
+  lora?: string | null;
+  controlVector?: string | null;
+  inferenceEngine?: string | null;
+  inferenceEngineVersion?: string | null;
+  harness?: string | null;
+  harnessVersion?: string | null;
+  reasoningEffort?: string | null;
+  temperature?: number | null;
+  maxTokens?: number | null;
+}
+
+export type SubmissionRunPassportInput = Omit<SubmissionRunPassport, 'provenance'> & {
+  provenance?: 'self-reported';
+};
+
+export type BenchmarkOutcome = 'pass' | 'fail' | 'error' | 'timeout';
+
+export interface BenchmarkUsageMetrics {
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  reasoningTokens?: number | null;
+  totalTokens?: number | null;
+  wallTimeMs?: number | null;
+  attempts?: number | null;
+}
+
+export interface SubmissionBenchmarkRun {
+  taskId: string;
+  taskVersion?: string | null;
+  taskPrompt: string;
+  seed: string;
+  outcome: BenchmarkOutcome;
+  failureReason?: string | null;
+  initialState: SubmissionReproduction;
+  commandLog: BenchmarkCommandLogEntry[];
+  usage?: BenchmarkUsageMetrics;
+  replayVerified?: boolean;
+}
+
+export interface CommunityBenchmarkSummary {
+  taskId: string;
+  taskVersion?: string | null;
+  seed: string;
+  outcome: BenchmarkOutcome;
+  failureReason?: string | null;
+  commandCount: number;
+  replayVerified: boolean;
+  usage?: BenchmarkUsageMetrics;
+}
 
 export interface SubmissionClaimedPhysics {
   parsevalMeanS: number;
@@ -206,6 +268,8 @@ export interface ExperimentSubmissionV1 {
   reversibilityCheckSteps: number;
   claimed: SubmissionClaimedMetrics;
   references?: SubmissionReference[];
+  runPassport?: SubmissionRunPassport;
+  benchmarkRun?: SubmissionBenchmarkRun;
 }
 
 export interface BuildSubmissionInput {
@@ -218,6 +282,8 @@ export interface BuildSubmissionInput {
   submittedAt?: string;
   physicsOptions?: SubmissionPhysicsOptions;
   references?: SubmissionReference[];
+  runPassport?: SubmissionRunPassportInput;
+  benchmarkRun?: SubmissionBenchmarkRun;
 }
 
 export interface BuiltSubmissionBundle {
@@ -265,6 +331,8 @@ export interface CommunityIndexEntry {
   referencesCount: number;
   references?: SubmissionReference[];
   physics?: SubmissionClaimedPhysics;
+  runPassport?: SubmissionRunPassport;
+  benchmarkSummary?: CommunityBenchmarkSummary;
 }
 
 const DOI_REGEX = /^10\.\d{4,9}\/\S+$/;
@@ -345,6 +413,178 @@ export function validateReferences(
   return errors.length === 0 ? normalized : undefined;
 }
 
+const TASK_ID_REGEX = /^[a-z0-9][a-z0-9._-]{1,79}$/;
+const BENCHMARK_OUTCOMES = new Set<BenchmarkOutcome>(['pass', 'fail', 'error', 'timeout']);
+const PASSPORT_STRING_FIELDS = [
+  'model',
+  'modelRevision',
+  'quantFile',
+  'lora',
+  'controlVector',
+  'inferenceEngine',
+  'inferenceEngineVersion',
+  'harness',
+  'harnessVersion',
+  'reasoningEffort',
+] as const;
+
+export function validateRunPassport(
+  raw: unknown,
+  errors: string[],
+): SubmissionRunPassport | undefined {
+  if (!isPlainObject(raw)) {
+    errors.push('Field "runPassport" must be a JSON object.');
+    return undefined;
+  }
+  if (raw.provenance !== 'self-reported') {
+    errors.push('Field "runPassport.provenance" must equal "self-reported".');
+  }
+
+  const out: SubmissionRunPassport = { provenance: 'self-reported' };
+
+  for (const key of PASSPORT_STRING_FIELDS) {
+    const val = raw[key];
+    if (val === undefined) continue;
+    if (val === null) {
+      out[key] = null;
+      continue;
+    }
+    if (typeof val !== 'string' || val.length > 200) {
+      errors.push(`Field "runPassport.${key}" must be null or a string of at most 200 characters.`);
+    } else {
+      out[key] = val.trim();
+    }
+  }
+
+  if (raw.temperature !== undefined) {
+    if (raw.temperature === null) {
+      out.temperature = null;
+    } else if (
+      typeof raw.temperature !== 'number' ||
+      !Number.isFinite(raw.temperature) ||
+      raw.temperature < 0 ||
+      raw.temperature > 5
+    ) {
+      errors.push('Field "runPassport.temperature" must be null or a finite number in 0..5.');
+    } else {
+      out.temperature = raw.temperature;
+    }
+  }
+
+  if (raw.maxTokens !== undefined) {
+    if (raw.maxTokens === null) {
+      out.maxTokens = null;
+    } else if (
+      typeof raw.maxTokens !== 'number' ||
+      !Number.isInteger(raw.maxTokens) ||
+      raw.maxTokens < 1 ||
+      raw.maxTokens > 10_000_000
+    ) {
+      errors.push('Field "runPassport.maxTokens" must be null or an integer in 1..10000000.');
+    } else {
+      out.maxTokens = raw.maxTokens;
+    }
+  }
+
+  return errors.length === 0 ? out : undefined;
+}
+
+export function validateBenchmarkRun(
+  raw: unknown,
+  errors: string[],
+): SubmissionBenchmarkRun | undefined {
+  if (!isPlainObject(raw)) {
+    errors.push('Field "benchmarkRun" must be a JSON object.');
+    return undefined;
+  }
+
+  if (typeof raw.taskId !== 'string' || !TASK_ID_REGEX.test(raw.taskId)) {
+    errors.push('Field "benchmarkRun.taskId" must match /^[a-z0-9][a-z0-9._-]{1,79}$/.');
+  }
+  if (raw.taskVersion !== undefined && raw.taskVersion !== null) {
+    if (typeof raw.taskVersion !== 'string' || raw.taskVersion.length > 32) {
+      errors.push('Field "benchmarkRun.taskVersion" must be null or a string of at most 32 characters.');
+    }
+  }
+  if (typeof raw.taskPrompt !== 'string' || raw.taskPrompt.trim().length < 1 || raw.taskPrompt.length > 4000) {
+    errors.push('Field "benchmarkRun.taskPrompt" must be a non-empty string of 1..4000 characters.');
+  }
+  if (typeof raw.seed !== 'string' || raw.seed.trim().length < 1 || raw.seed.length > 128) {
+    errors.push('Field "benchmarkRun.seed" must be a non-empty string of 1..128 characters.');
+  }
+  if (typeof raw.outcome !== 'string' || !BENCHMARK_OUTCOMES.has(raw.outcome as BenchmarkOutcome)) {
+    errors.push('Field "benchmarkRun.outcome" must be "pass", "fail", "error", or "timeout".');
+  }
+  if (raw.failureReason !== undefined && raw.failureReason !== null) {
+    if (typeof raw.failureReason !== 'string' || raw.failureReason.length > 2000) {
+      errors.push('Field "benchmarkRun.failureReason" must be null or a string of at most 2000 characters.');
+    }
+  }
+  if (!isPlainObject(raw.initialState)) {
+    errors.push('Field "benchmarkRun.initialState" must be a JSON object.');
+  }
+  if (!Array.isArray(raw.commandLog) || raw.commandLog.length > MAX_COMMAND_LOG_LENGTH) {
+    errors.push(`Field "benchmarkRun.commandLog" must be an array of at most ${MAX_COMMAND_LOG_LENGTH} commands.`);
+  } else {
+    for (let i = 0; i < raw.commandLog.length; i += 1) {
+      const entry = raw.commandLog[i];
+      if (!isPlainObject(entry)) {
+        errors.push(`benchmarkRun.commandLog[${i}] must be a JSON object.`);
+        continue;
+      }
+      if (!isPlainObject(entry.command)) {
+        errors.push(`benchmarkRun.commandLog[${i}].command must be a JSON object.`);
+      }
+      if (typeof entry.ok !== 'boolean') {
+        errors.push(`benchmarkRun.commandLog[${i}].ok must be a boolean.`);
+      }
+      if (entry.code !== undefined && entry.code !== null && typeof entry.code !== 'string') {
+        errors.push(`benchmarkRun.commandLog[${i}].code must be null or a string.`);
+      }
+    }
+  }
+
+  if (raw.usage !== undefined) {
+    if (!isPlainObject(raw.usage)) {
+      errors.push('Field "benchmarkRun.usage" must be a JSON object.');
+    } else {
+      const u = raw.usage;
+      for (const tokKey of ['inputTokens', 'outputTokens', 'reasoningTokens', 'totalTokens'] as const) {
+        const tv = u[tokKey];
+        if (
+          tv !== undefined &&
+          tv !== null &&
+          (typeof tv !== 'number' || !Number.isSafeInteger(tv) || tv < 0)
+        ) {
+          errors.push(`Field "benchmarkRun.usage.${tokKey}" must be null or a non-negative integer.`);
+        }
+      }
+      if (
+        u.wallTimeMs !== undefined &&
+        u.wallTimeMs !== null &&
+        (typeof u.wallTimeMs !== 'number' || !Number.isFinite(u.wallTimeMs) || u.wallTimeMs < 0)
+      ) {
+        errors.push('Field "benchmarkRun.usage.wallTimeMs" must be null or a non-negative number.');
+      }
+      if (
+        u.attempts !== undefined &&
+        u.attempts !== null &&
+        (typeof u.attempts !== 'number' || !Number.isInteger(u.attempts) || u.attempts < 1)
+      ) {
+        errors.push('Field "benchmarkRun.usage.attempts" must be null or an integer >= 1.');
+      }
+    }
+  }
+
+  if (raw.replayVerified === false) {
+    errors.push('Field "benchmarkRun.replayVerified" cannot be false.');
+  } else if (raw.replayVerified !== undefined && typeof raw.replayVerified !== 'boolean') {
+    errors.push('Field "benchmarkRun.replayVerified" must be a boolean.');
+  }
+
+  return errors.length === 0 ? (raw as unknown as SubmissionBenchmarkRun) : undefined;
+}
+
 export function classifySubmissionVerification(sub: ExperimentSubmissionV1): {
   verificationTier: SubmissionVerificationTier;
   verifiedLayers: VerifiedLayer[];
@@ -366,13 +606,18 @@ export function classifySubmissionVerification(sub: ExperimentSubmissionV1): {
       verifiedLayers.push('loschmidt-echo');
     }
   }
+  if (sub.benchmarkRun) {
+    verifiedLayers.push('command-replay');
+  }
 
   const hasDynamical = Boolean(phys && (phys.tracking || phys.modeDiffusion || phys.loschmidtEcho));
-  const verificationTier: SubmissionVerificationTier = hasDynamical
-    ? 'physics-dynamical'
-    : phys
-      ? 'physics-snapshot'
-      : 'legacy-1.5';
+  const verificationTier: SubmissionVerificationTier = sub.benchmarkRun
+    ? 'benchmark-replayed'
+    : hasDynamical
+      ? 'physics-dynamical'
+      : phys
+        ? 'physics-snapshot'
+        : 'legacy-1.5';
 
   return { verificationTier, verifiedLayers };
 }
@@ -461,6 +706,7 @@ export interface CommunityCatalogIndex {
   updatedAt: string;
   count: number;
   tierCounts: Record<SubmissionVerificationTier, number>;
+  outcomeCounts: Record<BenchmarkOutcome, number>;
   entries: CommunityIndexEntry[];
 }
 
@@ -613,6 +859,16 @@ export function formatSubmissionIssueMarkdown(
             .join('; ')}`,
         ]
       : []),
+    ...(submission.runPassport
+      ? [
+          `- **Run Passport (self-reported):** model=\`${submission.runPassport.model || 'N/A'}\` rev=\`${submission.runPassport.modelRevision || 'N/A'}\`, quant=\`${submission.runPassport.quantFile || 'N/A'}\`, engine=\`${submission.runPassport.inferenceEngine || 'N/A'}\` (\`${submission.runPassport.inferenceEngineVersion || 'N/A'}\`), harness=\`${submission.runPassport.harness || 'N/A'}\`, reasoning=\`${submission.runPassport.reasoningEffort || 'N/A'}\`, temp=\`${submission.runPassport.temperature ?? 'N/A'}\`, maxTokens=\`${submission.runPassport.maxTokens ?? 'N/A'}\``,
+        ]
+      : []),
+    ...(submission.benchmarkRun
+      ? [
+          `- **Benchmark Run:** task=\`${submission.benchmarkRun.taskId}\`, seed=\`${submission.benchmarkRun.seed}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\`${submission.benchmarkRun.failureReason ? `, reason="${submission.benchmarkRun.failureReason}"` : ''}`,
+        ]
+      : []),
     `- **State Hash:** \`${c.stateHash}\``,
     ...(reproductionUrl ? [`- **Reproduce Live:** ${reproductionUrl}`] : []),
     '',
@@ -655,6 +911,18 @@ export function buildSubmissionFromEngine(
     references = validateReferences(input.references, refErrors);
     if (refErrors.length > 0 || !references) {
       throw new Error(refErrors.join(' '));
+    }
+  }
+
+  let runPassport: SubmissionRunPassport | undefined;
+  if (input.runPassport !== undefined) {
+    const passErrors: string[] = [];
+    runPassport = validateRunPassport(
+      { ...input.runPassport, provenance: input.runPassport.provenance ?? 'self-reported' },
+      passErrors,
+    );
+    if (passErrors.length > 0 || !runPassport) {
+      throw new Error(passErrors.join(' '));
     }
   }
 
@@ -769,7 +1037,50 @@ export function buildSubmissionFromEngine(
     };
   }
 
-  const slug = sanitizeSlug(title);
+  let benchmarkRun: SubmissionBenchmarkRun | undefined;
+  if (input.benchmarkRun !== undefined) {
+    const benchErrors: string[] = [];
+    const validatedBench = validateBenchmarkRun(input.benchmarkRun, benchErrors);
+    if (benchErrors.length > 0 || !validatedBench) {
+      throw new Error(benchErrors.join(' '));
+    }
+    const initCheck = reconstructEngineFromReproduction(
+      validatedBench.initialState as unknown as Record<string, unknown>,
+      benchErrors,
+      'benchmarkRun.initialState',
+    );
+    if (benchErrors.length > 0 || !initCheck.engine || !initCheck.params) {
+      throw new Error(benchErrors.join(' '));
+    }
+    const replay = replayCommandLog(initCheck.engine, initCheck.params, validatedBench.commandLog);
+    if (!replay.ok) {
+      throw new Error(`benchmarkRun command replay failed: ${replay.errors.join(' ')}`);
+    }
+    const replayedHash = computeStateHash(
+      replay.engine.width,
+      replay.engine.height,
+      replay.engine.nextPhase,
+      replay.engine.rule,
+      replay.engine.cells,
+    );
+    if (
+      replayedHash !== stateHash ||
+      replay.engine.stepCount !== probe.stepCount ||
+      replay.engine.nextPhase !== probe.nextPhase ||
+      replay.engine.getLiveCount() !== obs.liveCells
+    ) {
+      throw new Error(
+        `benchmarkRun replayed state (${replayedHash}, step=${replay.engine.stepCount}) does not match submission state (${stateHash}, step=${probe.stepCount}).`,
+      );
+    }
+    benchmarkRun = { ...validatedBench, replayVerified: true };
+  }
+
+  const baseSlug =
+    benchmarkRun && benchmarkRun.outcome !== 'pass'
+      ? `${title} ${benchmarkRun.outcome}`
+      : title;
+  const slug = sanitizeSlug(baseSlug);
   const hashShort = stateHash.slice('fnv1a64:'.length, 'fnv1a64:'.length + 8);
   const id = `${datePrefix}-${slug}-${hashShort}`;
   const filename = `${id}.json`;
@@ -788,6 +1099,8 @@ export function buildSubmissionFromEngine(
     reversibilityCheckSteps: revSteps,
     claimed,
     ...(references && references.length > 0 ? { references } : {}),
+    ...(runPassport ? { runPassport } : {}),
+    ...(benchmarkRun ? { benchmarkRun } : {}),
   };
 
   const json = JSON.stringify(submission, null, 2);
@@ -1143,6 +1456,199 @@ function verifyClaimedPhysics(
   return recomputedPhysics;
 }
 
+function reconstructEngineFromReproduction(
+  reproRaw: Record<string, unknown>,
+  errors: string[],
+  fieldLabel = 'reproduction',
+): { engine?: MargolusEngine; params?: SnapshotParams } {
+  const errCountStart = errors.length;
+  let engine: MargolusEngine | undefined;
+  let params: SnapshotParams | undefined;
+
+  if (reproRaw.mode === 'preset') {
+    const w = reproRaw.width;
+    const h = reproRaw.height;
+    if (typeof w !== 'number' || typeof h !== 'number' || w !== h || !VALID_FIELD_SIZES.has(w)) {
+      errors.push(`${fieldLabel}: Preset requires square size width === height in {64, 128, 256, 512}.`);
+    }
+    if (typeof reproRaw.preset !== 'string' || !VALID_PRESETS.has(reproRaw.preset as PresetId)) {
+      errors.push(`${fieldLabel}: Preset has unsupported "preset".`);
+    }
+    if (typeof reproRaw.seed !== 'string' || reproRaw.seed.trim().length === 0) {
+      errors.push(`${fieldLabel}: Preset requires a non-empty string "seed".`);
+    }
+    if (
+      typeof reproRaw.density !== 'number' ||
+      !Number.isFinite(reproRaw.density) ||
+      reproRaw.density < 0 ||
+      reproRaw.density > 1
+    ) {
+      errors.push(`${fieldLabel}: Preset requires finite "density" in 0..1.`);
+    }
+    if (
+      typeof reproRaw.steps !== 'number' ||
+      !Number.isInteger(reproRaw.steps) ||
+      reproRaw.steps < 0 ||
+      reproRaw.steps > 5000
+    ) {
+      errors.push(`${fieldLabel}: Preset requires integer "steps" between 0 and 5000.`);
+    }
+    const allowNonRev = Boolean(reproRaw.allowNonReversible);
+    const rv = validateRule(reproRaw.rule);
+    if (!rv.validStructure) {
+      errors.push(rv.errors[0] ?? `${fieldLabel}: Preset has invalid "rule".`);
+    } else if (!rv.isReversible && !allowNonRev) {
+      errors.push(`Non-reversible rule rejected unless ${fieldLabel}.allowNonReversible is true.`);
+    }
+
+    if (errors.length === errCountStart) {
+      engine = new MargolusEngine({
+        width: w as number,
+        height: h as number,
+        rule: reproRaw.rule as number[],
+      });
+      applyPreset(
+        engine,
+        reproRaw.preset as PresetId,
+        reproRaw.seed as string,
+        reproRaw.density as number,
+      );
+      const steps = reproRaw.steps as number;
+      for (let i = 0; i < steps; i += 1) {
+        engine.stepForward();
+      }
+      params = {
+        seed: reproRaw.seed as string,
+        density: reproRaw.density as number,
+        preset: reproRaw.preset as PresetId,
+        edited: false,
+      };
+    }
+  } else if (reproRaw.mode === 'sparse') {
+    const w = reproRaw.width;
+    const h = reproRaw.height;
+    if (
+      typeof w !== 'number' ||
+      !Number.isInteger(w) ||
+      w < 2 ||
+      w > 2048 ||
+      w % 2 !== 0 ||
+      typeof h !== 'number' ||
+      !Number.isInteger(h) ||
+      h < 2 ||
+      h > 2048 ||
+      h % 2 !== 0
+    ) {
+      errors.push(`${fieldLabel}: Sparse requires even integer width and height in 2..2048.`);
+    }
+    if (reproRaw.nextPhase !== 0 && reproRaw.nextPhase !== 1) {
+      errors.push(`${fieldLabel}: Sparse requires nextPhase to be 0 or 1.`);
+    }
+    if (typeof reproRaw.stepCount !== 'number' || !Number.isSafeInteger(reproRaw.stepCount)) {
+      errors.push(`${fieldLabel}: Sparse requires safe integer "stepCount".`);
+    }
+    const allowNonRev = Boolean(reproRaw.allowNonReversible);
+    const rv = validateRule(reproRaw.rule);
+    if (!rv.validStructure) {
+      errors.push(rv.errors[0] ?? `${fieldLabel}: Sparse has invalid "rule".`);
+    } else if (!rv.isReversible && !allowNonRev) {
+      errors.push(`Non-reversible rule rejected unless ${fieldLabel}.allowNonReversible is true.`);
+    }
+    if (!Array.isArray(reproRaw.liveCoords)) {
+      errors.push(`${fieldLabel}: Sparse requires array "liveCoords".`);
+    } else if (reproRaw.liveCoords.length > MAX_SPARSE_COORDS) {
+      errors.push(`${fieldLabel}: Sparse supports at most ${MAX_SPARSE_COORDS} coordinates.`);
+    }
+
+    if (errors.length === errCountStart) {
+      const width = w as number;
+      const height = h as number;
+      const cells = new Uint8Array(width * height);
+      const seen = new Set<number>();
+      const coords = reproRaw.liveCoords as unknown[];
+      for (let i = 0; i < coords.length; i += 1) {
+        const pair = coords[i];
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          typeof pair[0] !== 'number' ||
+          typeof pair[1] !== 'number' ||
+          !Number.isInteger(pair[0]) ||
+          !Number.isInteger(pair[1]) ||
+          pair[0] < 0 ||
+          pair[0] >= width ||
+          pair[1] < 0 ||
+          pair[1] >= height
+        ) {
+          errors.push(`Invalid liveCoords[${i}] coordinate pair.`);
+          break;
+        }
+        const idx = pair[1] * width + pair[0];
+        if (seen.has(idx)) {
+          errors.push(`Duplicate coordinate (${pair[0]}, ${pair[1]}) in liveCoords.`);
+          break;
+        }
+        seen.add(idx);
+        cells[idx] = 1;
+      }
+
+      if (errors.length === errCountStart) {
+        engine = new MargolusEngine({
+          width,
+          height,
+          rule: reproRaw.rule as number[],
+          nextPhase: reproRaw.nextPhase as Phase,
+          stepCount: reproRaw.stepCount as number,
+        });
+        engine.loadState(cells, reproRaw.nextPhase as Phase, reproRaw.stepCount as number);
+        const rawP = isPlainObject(reproRaw.params) ? reproRaw.params : {};
+        params = {
+          seed: typeof rawP.seed === 'string' && rawP.seed.trim() ? rawP.seed : 'sparse',
+          density: typeof rawP.density === 'number' && Number.isFinite(rawP.density) ? rawP.density : 0,
+          preset:
+            typeof rawP.preset === 'string' && VALID_PRESETS.has(rawP.preset as PresetId)
+              ? (rawP.preset as PresetId)
+              : 'empty',
+          edited: rawP.edited !== undefined ? Boolean(rawP.edited) : true,
+        };
+      }
+    }
+  } else if (reproRaw.mode === 'snapshot') {
+    if (!isPlainObject(reproRaw.snapshot)) {
+      errors.push(`${fieldLabel}: Snapshot requires object "snapshot".`);
+    } else {
+      try {
+        const parsed = parseAndValidateImport(JSON.stringify(reproRaw.snapshot), 'en', {
+          allowNonReversible: Boolean(reproRaw.allowNonReversible),
+        });
+        if (!parsed.snapshot) {
+          errors.push(`${fieldLabel}: Snapshot must contain full cell data (kind "neon-margolus-snapshot").`);
+        } else {
+          engine = new MargolusEngine({
+            width: parsed.config.width,
+            height: parsed.config.height,
+            rule: parsed.config.rule,
+            nextPhase: parsed.snapshot.nextPhase,
+            stepCount: parsed.snapshot.stepCount,
+          });
+          engine.loadState(
+            parsed.snapshot.cells,
+            parsed.snapshot.nextPhase,
+            parsed.snapshot.stepCount,
+          );
+          params = { ...parsed.snapshot.params };
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+  } else {
+    errors.push(`Unsupported ${fieldLabel} mode: ${String(reproRaw.mode)}.`);
+  }
+
+  return { engine, params };
+}
+
 /**
  * Independently replays and verifies a candidate submission against the Margolus core engine.
  */
@@ -1192,6 +1698,13 @@ export function verifySubmission(
   if (raw.references !== undefined) {
     validateReferences(raw.references, errors);
   }
+  if (raw.runPassport !== undefined) {
+    validateRunPassport(raw.runPassport, errors);
+  }
+  let validatedBench: SubmissionBenchmarkRun | undefined;
+  if (raw.benchmarkRun !== undefined) {
+    validatedBench = validateBenchmarkRun(raw.benchmarkRun, errors);
+  }
   if (typeof raw.submittedAt !== 'string' || Number.isNaN(Date.parse(raw.submittedAt))) {
     errors.push('Field "submittedAt" must be a valid ISO timestamp.');
   }
@@ -1217,171 +1730,7 @@ export function verifySubmission(
 
   const reproRaw = raw.reproduction as Record<string, unknown>;
   const claimedRaw = raw.claimed as Record<string, unknown>;
-  let engine: MargolusEngine | undefined;
-
-  if (reproRaw.mode === 'preset') {
-    const w = reproRaw.width;
-    const h = reproRaw.height;
-    if (typeof w !== 'number' || typeof h !== 'number' || w !== h || !VALID_FIELD_SIZES.has(w)) {
-      errors.push('Preset reproduction requires square size width === height in {64, 128, 256, 512}.');
-    }
-    if (typeof reproRaw.preset !== 'string' || !VALID_PRESETS.has(reproRaw.preset as PresetId)) {
-      errors.push('Preset reproduction has unsupported "preset".');
-    }
-    if (typeof reproRaw.seed !== 'string' || reproRaw.seed.trim().length === 0) {
-      errors.push('Preset reproduction requires a non-empty string "seed".');
-    }
-    if (
-      typeof reproRaw.density !== 'number' ||
-      !Number.isFinite(reproRaw.density) ||
-      reproRaw.density < 0 ||
-      reproRaw.density > 1
-    ) {
-      errors.push('Preset reproduction requires finite "density" in 0..1.');
-    }
-    if (
-      typeof reproRaw.steps !== 'number' ||
-      !Number.isInteger(reproRaw.steps) ||
-      reproRaw.steps < 0 ||
-      reproRaw.steps > 5000
-    ) {
-      errors.push('Preset reproduction requires integer "steps" between 0 and 5000.');
-    }
-    const allowNonRev = Boolean(reproRaw.allowNonReversible);
-    const rv = validateRule(reproRaw.rule);
-    if (!rv.validStructure) {
-      errors.push(rv.errors[0] ?? 'Preset reproduction has invalid "rule".');
-    } else if (!rv.isReversible && !allowNonRev) {
-      errors.push('Non-reversible rule rejected unless reproduction.allowNonReversible is true.');
-    }
-
-    if (errors.length === 0) {
-      engine = new MargolusEngine({
-        width: w as number,
-        height: h as number,
-        rule: reproRaw.rule as number[],
-      });
-      applyPreset(
-        engine,
-        reproRaw.preset as PresetId,
-        reproRaw.seed as string,
-        reproRaw.density as number,
-      );
-      const steps = reproRaw.steps as number;
-      for (let i = 0; i < steps; i += 1) {
-        engine.stepForward();
-      }
-    }
-  } else if (reproRaw.mode === 'sparse') {
-    const w = reproRaw.width;
-    const h = reproRaw.height;
-    if (
-      typeof w !== 'number' ||
-      !Number.isInteger(w) ||
-      w < 2 ||
-      w > 2048 ||
-      w % 2 !== 0 ||
-      typeof h !== 'number' ||
-      !Number.isInteger(h) ||
-      h < 2 ||
-      h > 2048 ||
-      h % 2 !== 0
-    ) {
-      errors.push('Sparse reproduction requires even integer width and height in 2..2048.');
-    }
-    if (reproRaw.nextPhase !== 0 && reproRaw.nextPhase !== 1) {
-      errors.push('Sparse reproduction requires nextPhase to be 0 or 1.');
-    }
-    if (typeof reproRaw.stepCount !== 'number' || !Number.isSafeInteger(reproRaw.stepCount)) {
-      errors.push('Sparse reproduction requires safe integer "stepCount".');
-    }
-    const allowNonRev = Boolean(reproRaw.allowNonReversible);
-    const rv = validateRule(reproRaw.rule);
-    if (!rv.validStructure) {
-      errors.push(rv.errors[0] ?? 'Sparse reproduction has invalid "rule".');
-    } else if (!rv.isReversible && !allowNonRev) {
-      errors.push('Non-reversible rule rejected unless reproduction.allowNonReversible is true.');
-    }
-    if (!Array.isArray(reproRaw.liveCoords)) {
-      errors.push('Sparse reproduction requires array "liveCoords".');
-    } else if (reproRaw.liveCoords.length > MAX_SPARSE_COORDS) {
-      errors.push(`Sparse reproduction supports at most ${MAX_SPARSE_COORDS} coordinates.`);
-    }
-
-    if (errors.length === 0) {
-      const width = w as number;
-      const height = h as number;
-      const cells = new Uint8Array(width * height);
-      const seen = new Set<number>();
-      const coords = reproRaw.liveCoords as unknown[];
-      for (let i = 0; i < coords.length; i += 1) {
-        const pair = coords[i];
-        if (
-          !Array.isArray(pair) ||
-          pair.length !== 2 ||
-          typeof pair[0] !== 'number' ||
-          typeof pair[1] !== 'number' ||
-          !Number.isInteger(pair[0]) ||
-          !Number.isInteger(pair[1]) ||
-          pair[0] < 0 ||
-          pair[0] >= width ||
-          pair[1] < 0 ||
-          pair[1] >= height
-        ) {
-          errors.push(`Invalid liveCoords[${i}] coordinate pair.`);
-          break;
-        }
-        const idx = pair[1] * width + pair[0];
-        if (seen.has(idx)) {
-          errors.push(`Duplicate coordinate (${pair[0]}, ${pair[1]}) in liveCoords.`);
-          break;
-        }
-        seen.add(idx);
-        cells[idx] = 1;
-      }
-
-      if (errors.length === 0) {
-        engine = new MargolusEngine({
-          width,
-          height,
-          rule: reproRaw.rule as number[],
-          nextPhase: reproRaw.nextPhase as Phase,
-          stepCount: reproRaw.stepCount as number,
-        });
-        engine.loadState(cells, reproRaw.nextPhase as Phase, reproRaw.stepCount as number);
-      }
-    }
-  } else if (reproRaw.mode === 'snapshot') {
-    if (!isPlainObject(reproRaw.snapshot)) {
-      errors.push('Snapshot reproduction requires object "snapshot".');
-    } else {
-      try {
-        const parsed = parseAndValidateImport(JSON.stringify(reproRaw.snapshot), 'en', {
-          allowNonReversible: Boolean(reproRaw.allowNonReversible),
-        });
-        if (!parsed.snapshot) {
-          errors.push('Snapshot reproduction must contain full cell data (kind "neon-margolus-snapshot").');
-        } else {
-          engine = new MargolusEngine({
-            width: parsed.config.width,
-            height: parsed.config.height,
-            rule: parsed.config.rule,
-            nextPhase: parsed.snapshot.nextPhase,
-            stepCount: parsed.snapshot.stepCount,
-          });
-          engine.loadState(
-            parsed.snapshot.cells,
-            parsed.snapshot.nextPhase,
-            parsed.snapshot.stepCount,
-          );
-        }
-      } catch (err) {
-        errors.push(err instanceof Error ? err.message : String(err));
-      }
-    }
-  } else {
-    errors.push(`Unsupported reproduction mode: ${String(reproRaw.mode)}.`);
-  }
+  const { engine } = reconstructEngineFromReproduction(reproRaw, errors, 'reproduction');
 
   if (errors.length > 0 || !engine) {
     return { valid: false, errors };
@@ -1475,6 +1824,51 @@ export function verifySubmission(
         claimedRaw.physics as Record<string, unknown>,
         errors,
       );
+    }
+  }
+
+  if (validatedBench) {
+    const initErrs: string[] = [];
+    const initRec = reconstructEngineFromReproduction(
+      validatedBench.initialState as unknown as Record<string, unknown>,
+      initErrs,
+      'benchmarkRun.initialState',
+    );
+    if (initErrs.length > 0 || !initRec.engine || !initRec.params) {
+      errors.push(...initErrs);
+    } else {
+      const replay = replayCommandLog(initRec.engine, initRec.params, validatedBench.commandLog);
+      if (!replay.ok) {
+        errors.push(...replay.errors);
+      } else {
+        const replayedHash = computeStateHash(
+          replay.engine.width,
+          replay.engine.height,
+          replay.engine.nextPhase,
+          replay.engine.rule,
+          replay.engine.cells,
+        );
+        if (replayedHash !== stateHash) {
+          errors.push(
+            `benchmarkRun replay stateHash mismatch: replayed "${replayedHash}", submission "${stateHash}".`,
+          );
+        }
+        if (replay.engine.stepCount !== recomputed.stepCount) {
+          errors.push(
+            `benchmarkRun replay stepCount mismatch: replayed ${replay.engine.stepCount}, submission ${recomputed.stepCount}.`,
+          );
+        }
+        if (replay.engine.nextPhase !== recomputed.nextPhase) {
+          errors.push(
+            `benchmarkRun replay nextPhase mismatch: replayed ${replay.engine.nextPhase}, submission ${recomputed.nextPhase}.`,
+          );
+        }
+        if (replay.engine.getLiveCount() !== recomputed.liveCells) {
+          errors.push(
+            `benchmarkRun replay liveCells mismatch: replayed ${replay.engine.getLiveCount()}, submission ${recomputed.liveCells}.`,
+          );
+        }
+      }
     }
   }
 
@@ -1595,5 +1989,24 @@ export function toCommunityIndexEntry(
       ? { references: submission.references }
       : {}),
     ...(submission.claimed.physics ? { physics: submission.claimed.physics } : {}),
+    ...(submission.runPassport ? { runPassport: submission.runPassport } : {}),
+    ...(submission.benchmarkRun
+      ? {
+          benchmarkSummary: {
+            taskId: submission.benchmarkRun.taskId,
+            ...(submission.benchmarkRun.taskVersion !== undefined
+              ? { taskVersion: submission.benchmarkRun.taskVersion }
+              : {}),
+            seed: submission.benchmarkRun.seed,
+            outcome: submission.benchmarkRun.outcome,
+            ...(submission.benchmarkRun.failureReason !== undefined
+              ? { failureReason: submission.benchmarkRun.failureReason }
+              : {}),
+            commandCount: submission.benchmarkRun.commandLog.length,
+            replayVerified: submission.benchmarkRun.replayVerified ?? true,
+            ...(submission.benchmarkRun.usage ? { usage: submission.benchmarkRun.usage } : {}),
+          },
+        }
+      : {}),
   };
 }

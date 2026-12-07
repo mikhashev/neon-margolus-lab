@@ -6,10 +6,14 @@ import {
   type CommunityCatalogIndex,
   MIN_HYPOTHESIS_LENGTH,
   type SubmissionAuthorType,
+  type SubmissionBenchmarkRun,
   type SubmissionPhysicsOptions,
   type SubmissionReference,
+  type SubmissionRunPassportInput,
   isPlaceholderHypothesis,
+  validateBenchmarkRun,
   validateReferences,
+  validateRunPassport,
 } from '../core/submission.ts';
 import type {
   BlockInspection,
@@ -31,7 +35,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '2.1.0';
+export const AGENT_PROTOCOL_VERSION = '2.2.0';
 
 export type AgentOperationScope =
   | 'current-field'
@@ -93,6 +97,8 @@ export type AgentCommand =
       reversibilityCheckSteps?: number;
       physicsOptions?: SubmissionPhysicsOptions;
       references?: SubmissionReference[];
+      runPassport?: SubmissionRunPassportInput;
+      benchmarkRun?: SubmissionBenchmarkRun;
     }
   | {
       op: 'submitExperiment';
@@ -103,6 +109,8 @@ export type AgentCommand =
       reversibilityCheckSteps?: number;
       physicsOptions?: SubmissionPhysicsOptions;
       references?: SubmissionReference[];
+      runPassport?: SubmissionRunPassportInput;
+      benchmarkRun?: SubmissionBenchmarkRun;
       relayUrl?: string;
     }
   | { op: 'listCommunityExperiments' }
@@ -330,9 +338,9 @@ export const AGENT_PROTOCOL_SCHEMA = {
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
     buildSubmission:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[] } — packages current state + verified metrics & claimed.physics into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun } — packages current state + verified metrics, claimed.physics, optional self-reported runPassport & replay-verified benchmarkRun into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
     submitExperiment:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], relayUrl?: string } — packages and POSTs verified submission with claimed.physics directly to the anonymous HTTP relay',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, relayUrl?: string } — packages and POSTs verified submission (including PASS or FAIL benchmarkRun) directly to the anonymous HTTP relay',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
     measurePhysics:
@@ -746,6 +754,8 @@ function validateSubmissionMetaArgs(cmd: {
   reversibilityCheckSteps?: unknown;
   physicsOptions?: unknown;
   references?: unknown;
+  runPassport?: unknown;
+  benchmarkRun?: unknown;
 }): Omit<BuildSubmissionInput, 'labVersion'> {
   if (cmd.title !== undefined) {
     if (typeof cmd.title !== 'string') {
@@ -812,6 +822,31 @@ function validateSubmissionMetaArgs(cmd: {
     }
   }
 
+  let runPassport: SubmissionRunPassportInput | undefined;
+  if (cmd.runPassport !== undefined) {
+    if (typeof cmd.runPassport !== 'object' || cmd.runPassport === null || Array.isArray(cmd.runPassport)) {
+      throw new AgentProtocolError('E_INVALID_ARGS', 'Field "runPassport" must be a JSON object.');
+    }
+    const rawPass = cmd.runPassport as Record<string, unknown>;
+    const passErrors: string[] = [];
+    runPassport = validateRunPassport(
+      { ...rawPass, provenance: rawPass.provenance ?? 'self-reported' },
+      passErrors,
+    );
+    if (passErrors.length > 0 || !runPassport) {
+      throw new AgentProtocolError('E_INVALID_ARGS', passErrors.join(' '));
+    }
+  }
+
+  let benchmarkRun: SubmissionBenchmarkRun | undefined;
+  if (cmd.benchmarkRun !== undefined) {
+    const benchErrors: string[] = [];
+    benchmarkRun = validateBenchmarkRun(cmd.benchmarkRun, benchErrors);
+    if (benchErrors.length > 0 || !benchmarkRun) {
+      throw new AgentProtocolError('E_INVALID_ARGS', benchErrors.join(' '));
+    }
+  }
+
   return {
     title: cmd.title,
     author: cmd.author,
@@ -820,6 +855,8 @@ function validateSubmissionMetaArgs(cmd: {
     reversibilityCheckSteps: revSteps,
     ...(physicsOptions ? { physicsOptions } : {}),
     ...(references ? { references } : {}),
+    ...(runPassport ? { runPassport } : {}),
+    ...(benchmarkRun ? { benchmarkRun } : {}),
   };
 }
 
@@ -1264,8 +1301,15 @@ export class AgentBridge {
         }
         case 'buildSubmission': {
           const meta = validateSubmissionMetaArgs(cmd);
-          const bundle = this.host.buildSubmission(meta);
-          return { ok: true, op, data: bundle, state: this.host.getState() };
+          try {
+            const bundle = this.host.buildSubmission(meta);
+            return { ok: true, op, data: bundle, state: this.host.getState() };
+          } catch (err) {
+            throw new AgentProtocolError(
+              'E_INVALID_SUBMISSION',
+              err instanceof Error ? err.message : String(err),
+            );
+          }
         }
         case 'submitExperiment': {
           const meta = validateSubmissionMetaArgs(cmd);

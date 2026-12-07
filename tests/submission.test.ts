@@ -308,6 +308,13 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
       'legacy-1.5': 3,
       'physics-snapshot': 0,
       'physics-dynamical': 3,
+      'benchmark-replayed': 0,
+    });
+    expect(catalog.outcomeCounts).toEqual({
+      pass: 0,
+      fail: 0,
+      error: 0,
+      timeout: 0,
     });
 
     for (const entry of catalog.entries) {

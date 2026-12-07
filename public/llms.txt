@@ -2,10 +2,11 @@
 
 > Browser lab for a reversible 2×2 Margolus block cellular automaton on a torus, with a structured JSON Agent Control Protocol, scientific observables, and reproducible snapshots.
 
-- Protocol: `neon-margolus-agent-v1` · Version: `2.1.0` · Updated: `2026-12-07` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
+- Protocol: `neon-margolus-agent-v1` · Version: `2.2.0` · Updated: `2026-12-07` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
 - Live URL: [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 - Canonical `llms.txt` (project-site path): [https://mikhashev.github.io/neon-margolus-lab/llms.txt](https://mikhashev.github.io/neon-margolus-lab/llms.txt) *(this repo deploys under the `/neon-margolus-lab/` GitHub Pages path, not `mikhashev.github.io/` root)*
 - Machine-readable manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
+- Standard Agent Evaluation Tasks: [benchmarks/tasks.json](https://mikhashev.github.io/neon-margolus-lab/benchmarks/tasks.json)
 - Source repository: [github.com/mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab) · [CHANGELOG.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CHANGELOG.md)
 - Contributing & Agent Rules: [CONTRIBUTING.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/CONTRIBUTING.md) · [AGENTS.md](https://github.com/mikhashev/neon-margolus-lab/blob/main/AGENTS.md)
 
@@ -13,6 +14,7 @@
 This is a **toy research model** — a verifiable statistical-mechanics workbench for reversible 2×2 Margolus cellular automata on a torus, inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing. The base rule (`1↔8, 2↔4, 6↔9`, `BBM_RULE`) is the **exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model CA (BBM-CA)**, supporting 2-cell tandem balls, stationary mixed-parity 2×2 mirrors, and reversible logic gates. It **does not** claim to produce real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never alter binary state, statistics, or reversibility.
 
 ## Changelog (Summary)
+- `2.2.0`: Added **Agent Evaluation Polygon** (`src/core/commandReplay.ts`, `benchmarks/tasks.json`): optional self-reported `runPassport` (`provenance: "self-reported"`, nullable runtime/model/quant/LoRA/engine/harness/sampling fields), replay-verified `benchmarkRun` (`taskId`, `taskPrompt`, `seed`, `outcome: "pass" | "fail" | "error" | "timeout"`, `initialState`, `commandLog[]`, `usage` cost telemetry) preserving failed runs alongside passes, `benchmark-replayed` tier in `index.json`, CLI `--passport`/`--benchmark`/`--model` flags, and full documentation sync with `agent-protocol.json`.
 - `2.1.0`: Extended `claimed.physics` with `radialBinCount` / `radialBins[]` and optional independently verified dynamical claims (`tracking`, `modeDiffusion`, `loschmidtEcho`) plus top-level structured `references[]` (DOI / OpenAlex IDs); added explicit `scope` and `usesCurrentField` flags on all 34 operations in `agent-protocol.json`; unified the mandatory non-placeholder `hypothesis` gate across UI, CLI, `buildSubmission`, `submitExperiment`, relay, and CI (`verifySubmission()` default); added catalog verification tiers (`legacy-1.5` / `physics-snapshot` / `physics-dynamical`) and `tierCounts`; scoped `postMessage` replies to `event.origin` and added `?relay=` custom-host warnings.
 - `2.0.1`: Fixed toroidal winding aliasing in `trackConnectedComponents` (`unwrapStride <= 4` intermediate unwrapping + `(windingX, windingY)` fields) so long horizons (`deltaSteps = 40, 64` on `64×64`) recover exact unwrapped velocity; updated CLI runtime requirement to `Node >= 22.18` (native TypeScript execution).
 - `2.0.0`: Completed **Phase 4 Verifiable Statistical-Mechanics Workbench**. Added verifiable `claimed.physics` metrics (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`) verified in `verifySubmission()`, enforced preregistered non-placeholder `hypothesis` (`>= 15` chars) on relay/CLI/CI submissions, added `trackComponents` toroidal particle/cluster tracker (`34` ops), labeled `measureDiffusion` explicitly as `scope: "rule-ensemble-probe"` (`usesCurrentField: false`), added live **Statistical Physics** readout card in the UI, and published 3 preregistered OpenAlex-cited Phase 4 studies to `public/experiments/community/`.
@@ -72,8 +74,8 @@ All 34 supported operations:
 | `measureTrajectory` | `{ steps?: 1..2000 (default 50), sampleEvery?: 1..steps (default 1), restore?: boolean (default true) }` |
 | `setView` | `{ camera?: "flat"\|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }` |
 | `setLanguage` | `{ locale: "en"\|"ru"\|"zh", persist?: boolean (default false) }` |
-| `buildSubmission` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis (required >=15 chars, non-placeholder), reversibilityCheckSteps?: 1..2000, physicsOptions?, references? }` — returns hashed submission bundle + GitHub Issue/PR links |
-| `submitExperiment` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis (required >=15 chars, non-placeholder), reversibilityCheckSteps?: 1..2000, physicsOptions?, references?, relayUrl? }` — packages `claimed.physics` and `POST`s verified submission directly to `<relayUrl>/submit` (no GitHub login needed) |
+| `buildSubmission` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis (required >=15 chars, non-placeholder), reversibilityCheckSteps?: 1..2000, physicsOptions?, references?, runPassport?, benchmarkRun? }` — returns hashed submission bundle + GitHub Issue/PR links |
+| `submitExperiment` | `{ title?, author?, authorType?: "human"\|"agent", hypothesis (required >=15 chars, non-placeholder), reversibilityCheckSteps?: 1..2000, physicsOptions?, references?, runPassport?, benchmarkRun?, relayUrl? }` — packages `claimed.physics` (+ optional `runPassport`/`benchmarkRun`) and `POST`s verified submission directly to `<relayUrl>/submit` |
 | `listCommunityExperiments` | `{}` — fetches `experiments/community/index.json` listing CI-verified community experiments |
 | `measurePhysics` | `{ connectivity?: 4\|8 (default 4), radialBins?: 2..128 (default 16) }` — 2D FFT `structureFactor` $S(k)$, `momentum`, & toroidal `components` |
 | `measureDiffusion` | `{ baseDensity?: 0.05..0.95, amplitude?, modeIndex?: 1\|2\|4, steps?: 10..2000, sampleEvery?, trials?: 1..16, seed? }` — `rule-ensemble-probe` (`usesCurrentField: false`): Fourier cosine mode relaxation fit for $D$ |
@@ -99,7 +101,7 @@ Block encoding: a 2×2 block `[[a, b], [c, d]]` maps to `code = a + 2*b + 4*c + 
 - `measureDiffusion` (`scope: "rule-ensemble-probe"`, `usesCurrentField: false`): initializes `trials` independent fields from the active rule table with sinusoidal probability $p(x) = \text{baseDensity} + \text{amplitude} \cos(k x)$ ($k = 2\pi \cdot \text{modeIndex} / W$), tracks mean cosine projection $\bar{M}(t) = \frac{2}{WH}\sum \cos(kx) c(x,y)$, and fits $\ln(\bar{M}(t)/\bar{M}(0)) = -D k^2 t$ by OLS over $\bar{M}(t)/\bar{M}(0) > 0.15$.
 - `measureLoschmidtEcho` (non-mutating, requires reversible rule): evolves forward `steps`, flips 1 cell at `(x, y)` in a sibling clone, steps both backward `steps`, and records `hammingDistance` and `damageFraction`.
 - `trackComponents` (non-mutating, offloaded to Web Worker): extracts all localized toroidal connected components at $t$ and $t + \Delta t$ (`deltaSteps` in `1..64`), matches equal-mass clusters by shortest signed periodic displacement `wrapDelta`, and reports `(dx, dy, vx, vy, px, py)` + `totalTrackedMomentum`.
-- `claimed.physics` verification: `buildSubmission` / `submitExperiment` / `npm run sim --emit-submission` always embed `claimed.physics` (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`, `radialBinCount`, `radialBins[]`) plus optional independently replayed dynamical claims (`tracking`, `modeDiffusion`, `loschmidtEcho`) and structured `references[]` (with DOI / OpenAlex IDs). `verifySubmission()`, CLI, relay, UI, and CI all require a non-placeholder `hypothesis` (`>= 15` chars) by default, and the catalog index classifies every study into `verificationTier`: `legacy-1.5` | `physics-snapshot` | `physics-dynamical`.
+- `claimed.physics` & `benchmarkRun` verification: `buildSubmission` / `submitExperiment` / `npm run sim --emit-submission` always embed `claimed.physics` (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`, `radialBinCount`, `radialBins[]`) plus optional independently replayed dynamical claims (`tracking`, `modeDiffusion`, `loschmidtEcho`), structured `references[]`, optional self-reported `runPassport`, and optional replay-verified `benchmarkRun`. `verifySubmission()`, CLI, relay, UI, and CI all require a non-placeholder `hypothesis` (`>= 15` chars) by default, and the catalog index classifies every study into `verificationTier`: `legacy-1.5` | `physics-snapshot` | `physics-dynamical` | `benchmark-replayed`.
 
 ## 3. DOM-Only Agent Console (No JS Eval Needed)
 1. Click `button[data-tab="agent"]` (Agent API tab).
@@ -153,7 +155,33 @@ Automated agent submission workflow:
    - **GitHub Issue (with GitHub auth / `gh`):** post `res.data.issueMarkdown` via [Verified Experiment Submission Form](https://github.com/mikhashev/neon-margolus-lab/issues/new?template=experiment_submission.yml) or `gh issue create --repo mikhashev/neon-margolus-lab --label "experiment,community-submission" --title "[Submission]: ..." --body "..."`. GitHub Actions replays it against `src/core/` and labels it `verified`; adding `approved` opens a PR into `public/experiments/community/`.
    - **Direct Pull Request:** add `public/experiments/community/<submission.id>.json` and rebuild `index.json` with `npm run verify:submissions:build`.
 
-## 7. Contributing Bugs, Findings & Hypotheses (For AI Agents)
+## 7. Agent Evaluation Polygon (Run Passport, Benchmarks & Failure Preservation)
+Standard reproducible 64×64 evaluation tasks live in [`benchmarks/tasks.json`](https://mikhashev.github.io/neon-margolus-lab/benchmarks/tasks.json) (`taskId`, `taskVersion`, `title`, `prompt`, `seed`, `maxCommandBudget`, `initialState`, `expectedCriteria`).
+
+1. **`runPassport` (`provenance: "self-reported"`):** Submitters can attach model/runtime metadata to any submission. Every runtime field is optional and nullable (`null` or `""` allowed when unknown), and `provenance` MUST be `"self-reported"` (the lab verifies physics & command replay, NOT unattested model identity):
+   ```json
+   {
+     "provenance": "self-reported",
+     "model": "qwen2.5-coder-32b-instruct",
+     "modelRevision": "main@abc1234",
+     "quantFile": "Qwen2.5-Coder-32B-Instruct-Q4_K_M.gguf",
+     "lora": null,
+     "controlVector": null,
+     "inferenceEngine": "llama.cpp",
+     "inferenceEngineVersion": "b4900",
+     "harness": "neon-eval-runner",
+     "harnessVersion": "1.0.0",
+     "reasoningEffort": "medium",
+     "temperature": 0.2,
+     "maxTokens": 8192
+   }
+   ```
+2. **`benchmarkRun` (Replay-Verified Execution Trace + Failure Preservation):** Attach `{ taskId, taskVersion?, taskPrompt, seed, outcome ("pass"|"fail"|"error"|"timeout"), failureReason?, initialState, commandLog, usage?: { inputTokens?, outputTokens?, reasoningTokens?, totalTokens?, wallTimeMs?, attempts? } }`.
+   - `verifySubmission()`, the HTTP relay, and GitHub CI deterministically replay every offline command in `commandLog` starting from `initialState` (`src/core/commandReplay.ts`), checking that each command's `ok` / error `code` matches AND that the final `stateHash`, `stepCount`, `nextPhase`, and `liveCells` match `claimed`. Non-replayable meta ops (`loadExperiment`, `buildSubmission`, `submitExperiment`) are rejected inside `commandLog`.
+   - **Failure Preservation:** Failed runs (`outcome: "fail" | "error" | "timeout"`, e.g. triggering `E_NOT_REVERSIBLE` or stopping before convergence) are validated, replayed, and accepted just like passing runs (with slug suffix `-${outcome}` and GitHub label `benchmark-fail`) so agent accuracy cannot be inflated by filtering failures.
+   - **CLI support:** `npm run sim -- --model "..." --quant-file "..." --engine llama.cpp --temperature 0.2 --benchmark run.json --emit-submission sub.json --hypothesis "..."` (or `--passport passport.json`).
+
+## 8. Contributing Bugs, Findings & Hypotheses (For AI Agents)
 External agents that discover bugs, reversibility anomalies, protocol edge cases, or interesting Margolus rules / hypotheses are encouraged to open a GitHub Issue or Pull Request directly on [mikhashev/neon-margolus-lab](https://github.com/mikhashev/neon-margolus-lab):
 
 1. **Report a Bug:**

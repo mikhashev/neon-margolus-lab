@@ -3,6 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import {
   SUBMISSION_SCHEMA_VERSION,
+  type BenchmarkOutcome,
   type CommunityCatalogIndex,
   type CommunityIndexEntry,
   type ExperimentSubmissionV1,
@@ -122,15 +123,26 @@ function buildCanonicalIndex(entries: CommunityIndexEntry[]): CommunityCatalogIn
     'legacy-1.5': 0,
     'physics-snapshot': 0,
     'physics-dynamical': 0,
+    'benchmark-replayed': 0,
+  };
+  const outcomeCounts: Record<BenchmarkOutcome, number> = {
+    pass: 0,
+    fail: 0,
+    error: 0,
+    timeout: 0,
   };
   for (const entry of entries) {
     tierCounts[entry.verificationTier] += 1;
+    if (entry.benchmarkSummary) {
+      outcomeCounts[entry.benchmarkSummary.outcome] += 1;
+    }
   }
   return {
     schemaVersion: SUBMISSION_SCHEMA_VERSION,
     updatedAt: entries[0]?.submittedAt ?? '1970-01-01T00:00:00.000Z',
     count: entries.length,
     tierCounts,
+    outcomeCounts,
     entries,
   };
 }
@@ -232,6 +244,16 @@ function runVerifyIssue(args: CliArgs): number {
           ]
         : []),
       `| References | \`${submission.references?.length ?? 0}\` |`,
+      ...(submission.runPassport
+        ? [
+            `| Run Passport (self-reported) | model=\`${submission.runPassport.model || 'N/A'}\`, rev=\`${submission.runPassport.modelRevision || 'N/A'}\`, quant=\`${submission.runPassport.quantFile || 'N/A'}\`, engine=\`${submission.runPassport.inferenceEngine || 'N/A'}\` (\`${submission.runPassport.inferenceEngineVersion || 'N/A'}\`), harness=\`${submission.runPassport.harness || 'N/A'}\`, temp=\`${submission.runPassport.temperature ?? 'N/A'}\`, maxTokens=\`${submission.runPassport.maxTokens ?? 'N/A'}\` |`,
+          ]
+        : []),
+      ...(submission.benchmarkRun
+        ? [
+            `| Benchmark Run | task=\`${submission.benchmarkRun.taskId}\`, seed=\`${submission.benchmarkRun.seed}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` |`,
+          ]
+        : []),
       `| Reversibility (${submission.reversibilityCheckSteps} steps) | \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\` |`,
       '',
       ...(args.writeCommunity
@@ -289,7 +311,7 @@ function main(): number {
   }
   const canonical = buildCanonicalIndex(check.entries);
   console.log(
-    `Verified ${check.entries.length} community submission(s) successfully (physics-dynamical: ${canonical.tierCounts['physics-dynamical']}, physics-snapshot: ${canonical.tierCounts['physics-snapshot']}, legacy-1.5: ${canonical.tierCounts['legacy-1.5']}).`,
+    `Verified ${check.entries.length} community submission(s) successfully (benchmark-replayed: ${canonical.tierCounts['benchmark-replayed']}, physics-dynamical: ${canonical.tierCounts['physics-dynamical']}, physics-snapshot: ${canonical.tierCounts['physics-snapshot']}, legacy-1.5: ${canonical.tierCounts['legacy-1.5']}).`,
   );
   const canonicalJson = `${JSON.stringify(canonical, null, 2)}\n`;
 

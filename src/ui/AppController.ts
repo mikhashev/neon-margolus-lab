@@ -1510,24 +1510,46 @@ export class AppController {
       const tierBadge = document.createElement('span');
       const tier = entry.verificationTier ?? (entry.physics ? 'physics-snapshot' : 'legacy-1.5');
       tierBadge.className = `community-badge ${
-        tier === 'physics-dynamical'
-          ? 'tier-dyn'
-          : tier === 'physics-snapshot'
-            ? 'tier-phys'
-            : 'tier-legacy'
+        tier === 'benchmark-replayed'
+          ? 'tier-bench'
+          : tier === 'physics-dynamical'
+            ? 'tier-dyn'
+            : tier === 'physics-snapshot'
+              ? 'tier-phys'
+              : 'tier-legacy'
       }`;
       tierBadge.textContent =
-        tier === 'physics-dynamical'
-          ? 'v2.1 dyn'
-          : tier === 'physics-snapshot'
-            ? 'physics'
-            : 'legacy 1.5';
-
-      const infoEl = document.createElement('span');
-      infoEl.textContent = `@${entry.author} · ${entry.width}×${entry.height} · t=${entry.stepCount} · H=${entry.blockEntropyBits.toFixed(3)}`;
+        tier === 'benchmark-replayed'
+          ? 'v2.2 bench'
+          : tier === 'physics-dynamical'
+            ? 'v2.1 dyn'
+            : tier === 'physics-snapshot'
+              ? 'physics'
+              : 'legacy 1.5';
 
       metaEl.appendChild(badgeEl);
       metaEl.appendChild(tierBadge);
+
+      if (entry.benchmarkSummary) {
+        const outBadge = document.createElement('span');
+        const ok = entry.benchmarkSummary.outcome === 'pass';
+        outBadge.className = `community-badge ${ok ? 'tier-dyn' : 'bench-fail'}`;
+        outBadge.textContent =
+          entry.benchmarkSummary.outcome === 'pass'
+            ? 'bench PASS'
+            : entry.benchmarkSummary.outcome === 'fail'
+              ? 'bench FAIL'
+              : `bench ${entry.benchmarkSummary.outcome.toUpperCase()}`;
+        metaEl.appendChild(outBadge);
+      }
+
+      const infoEl = document.createElement('span');
+      const modelNote =
+        entry.runPassport?.model && entry.runPassport.model.trim().length > 0
+          ? ` · ${entry.runPassport.model}`
+          : '';
+      infoEl.textContent = `@${entry.author}${modelNote} · ${entry.width}×${entry.height} · t=${entry.stepCount} · H=${entry.blockEntropyBits.toFixed(3)}`;
+
       metaEl.appendChild(infoEl);
       btn.appendChild(titleEl);
       btn.appendChild(metaEl);

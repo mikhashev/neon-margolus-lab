@@ -1,3 +1,4 @@
+import { estimateCommandLogCellSteps } from '../../src/core/commandReplay.ts';
 import {
   REPO_NAME as DEFAULT_REPO_NAME,
   REPO_OWNER as DEFAULT_REPO_OWNER,
@@ -6,7 +7,7 @@ import {
   verifySubmission,
 } from '../../src/core/submission.ts';
 
-export const RELAY_VERSION = '2.1.0';
+export const RELAY_VERSION = '2.2.0';
 export const MAX_BODY_BYTES = 512 * 1024;
 export const MAX_EDGE_CELL_STEPS = 25_000_000;
 
@@ -183,7 +184,31 @@ function estimateCellStepsWork(candidate: unknown): number | null {
     }
   }
 
-  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps);
+  let benchCellSteps = 0;
+  const bench = obj.benchmarkRun;
+  if (typeof bench === 'object' && bench !== null && !Array.isArray(bench)) {
+    const b = bench as Record<string, unknown>;
+    const init = b.initialState;
+    let initW = width;
+    let initH = height;
+    if (typeof init === 'object' && init !== null && !Array.isArray(init)) {
+      const ir = init as Record<string, unknown>;
+      if (ir.mode === 'snapshot' && typeof ir.snapshot === 'object' && ir.snapshot !== null) {
+        const snap = ir.snapshot as Record<string, unknown>;
+        if (typeof snap.width === 'number' && Number.isFinite(snap.width) && snap.width > 0) initW = snap.width;
+        if (typeof snap.height === 'number' && Number.isFinite(snap.height) && snap.height > 0) initH = snap.height;
+      } else {
+        if (typeof ir.width === 'number' && Number.isFinite(ir.width) && ir.width > 0) initW = ir.width;
+        if (typeof ir.height === 'number' && Number.isFinite(ir.height) && ir.height > 0) initH = ir.height;
+        if (ir.mode === 'preset' && typeof ir.steps === 'number' && Number.isFinite(ir.steps) && ir.steps > 0) {
+          benchCellSteps += initW * initH * ir.steps;
+        }
+      }
+    }
+    benchCellSteps += estimateCommandLogCellSteps(initW, initH, b.commandLog);
+  }
+
+  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps) + benchCellSteps;
 }
 
 /**
@@ -376,6 +401,14 @@ export async function handleRelayRequest(
     'Submitted anonymously via HTTP relay (edge-verified before issue creation).',
   );
 
+  const issueLabels = ['experiment', 'community-submission', 'relay-submitted'];
+  if (sub.benchmarkRun) {
+    issueLabels.push('benchmark-run');
+    if (sub.benchmarkRun.outcome !== 'pass') {
+      issueLabels.push('benchmark-fail');
+    }
+  }
+
   const issueResp = await fetchFn(
     `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`,
     {
@@ -386,7 +419,7 @@ export async function handleRelayRequest(
       },
       body: JSON.stringify({
         title: `[Submission]: ${sub.title}`,
-        labels: ['experiment', 'community-submission', 'relay-submitted'],
+        labels: issueLabels,
         body: issueBody,
       }),
     },

@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
@@ -58,7 +58,7 @@
   "errorCodeNotes": {
     "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
     "E_NOT_REVERSIBLE": "Returned when attempting backward stepping, reverse direction, or reverse playback while the active rule is non-reversible.",
-    "E_COMPUTE_LIMIT": "Returned (HTTP 422) by the HTTP relay when width * height * (presetSteps + 2 * reversibilityCheckSteps + dynamicalSteps) > 25,000,000 cell-steps (dynamicalSteps adds tracking.deltaSteps, modeDiffusion.steps*trials, and 2*loschmidtEcho.steps; reduce steps/trials or submit heavier runs via GitHub Issue)."
+    "E_COMPUTE_LIMIT": "Returned (HTTP 422) by the HTTP relay when width * height * (presetSteps + 2 * reversibilityCheckSteps + dynamicalSteps) + benchCellSteps > 25,000,000 cell-steps (dynamicalSteps adds tracking.deltaSteps, modeDiffusion.steps*trials, and 2*loschmidtEcho.steps; benchCellSteps adds benchmarkRun.initialState preset steps and deterministic commandLog replay cell-steps)."
   },
   "responseSchemas": {
     "executeSuccess": {
@@ -129,7 +129,12 @@
     "componentTracking": "Matches equal-mass localized toroidal connected components across intermediate unwrapping chunks (unwrapStride <= 4) summing to deltaSteps (1..64) so torus crossings never alias, yielding unwrapped (dx, dy), integer winding numbers (windingX, windingY), velocity (vx, vy), and cluster momentum (px, py) = mass * v.",
     "modeDiffusion": "Rule-ensemble probe (scope='rule-ensemble-probe', usesCurrentField=false): initializes ensemble of trials fields from rule table with p(x) = baseDensity + amplitude*cos(k*x), k = 2*pi*modeIndex/width, projects mean cosine amplitude M(t) = (2/(W*H)) * sum cos(k*x)*c(x,y), and fits ln(M(t)/M(0)) = -D*k^2*t over positive decay (M(t)/M(0) > 0.15).",
     "loschmidtEcho": "Evolves isolated clone forward T steps, flips 1 cell at (x, y) in a sibling branch, steps both backward T steps via stepBackward(), and records Hamming distance divergence vs reverseStep.",
-    "claimedPhysics": "Every submission packaged by buildSubmission / submitExperiment / CLI embeds claimed.physics (parsevalMeanS, expectedWhiteNoiseS, fundamentalKx1/Ky1, canonicalPx/Py, displacementJx/Jy, componentCount4, maxComponentSize4, radialBinCount, radialBins[]) plus optional independently verified dynamical sub-blocks (tracking, modeDiffusion, loschmidtEcho) and optional references[] citations. verifySubmission(), relay, CLI, and CI enforce non-placeholder hypothesis >= 15 chars identically across every entry point and classify catalog entries by verificationTier (legacy-1.5 | physics-snapshot | physics-dynamical)."
+    "claimedPhysics": "Every submission packaged by buildSubmission / submitExperiment / CLI embeds claimed.physics (parsevalMeanS, expectedWhiteNoiseS, fundamentalKx1/Ky1, canonicalPx/Py, displacementJx/Jy, componentCount4, maxComponentSize4, radialBinCount, radialBins[]) plus optional independently verified dynamical sub-blocks (tracking, modeDiffusion, loschmidtEcho) and optional references[] citations. verifySubmission(), relay, CLI, and CI enforce non-placeholder hypothesis >= 15 chars identically across every entry point and classify catalog entries by verificationTier (legacy-1.5 | physics-snapshot | physics-dynamical | benchmark-replayed)."
+  },
+  "benchmarkPolygonDefinitions": {
+    "tasksCatalog": "benchmarks/tasks.json — standardized 64x64 deterministic tasks (taskId, taskVersion, title, prompt, seed, maxCommandBudget, initialState, expectedCriteria) for fair cross-agent evaluation.",
+    "runPassport": "Optional execution passport attached to submissions. Must declare provenance: \"self-reported\" (unverified identity/runtime metadata supplied by submitter). All runtime fields are optional/nullable when unknown: model, modelRevision, quantFile, lora, controlVector, inferenceEngine, inferenceEngineVersion, harness, harnessVersion, reasoningEffort, temperature (0..5), maxTokens (1..10000000).",
+    "benchmarkRun": "Optional replayable agent evaluation trace: { taskId, taskVersion?, taskPrompt, seed, outcome (\"pass\"|\"fail\"|\"error\"|\"timeout\"), failureReason?, initialState, commandLog[], usage?: { inputTokens?, outputTokens?, reasoningTokens?, totalTokens?, wallTimeMs?, attempts? }, replayVerified? }. Failures/errors/timeouts are preserved alongside passes so submission accuracy cannot be cherry-picked. verifySubmission(), relay, and CI deterministically replay commandLog from initialState and check every command outcome/code plus exact final stateHash match."
   },
   "transports": {
     "jsApi": {
@@ -318,7 +323,9 @@
       "reversibilityCheckSteps": "integer 1..2000 (default 100)",
       "physicsOptions": "optional { radialBins?: 2..128, tracking?: { deltaSteps, connectivity }, modeDiffusion?: {...}, loschmidtEcho?: { steps, x?, y? } }",
       "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
-      "note": "Packages current field, rule, FNV-1a stateHash, observables, claimed.physics (plus optional dynamical metrics & references), and pre-filled GitHub Issue/PR links into a neon-margolus-submission bundle for CI verification. Enforces identical hypothesis requirements as relay/CLI."
+      "runPassport": "optional self-reported model/engine/harness/sampling passport ({ provenance: \"self-reported\", model?, modelRevision?, quantFile?, lora?, controlVector?, inferenceEngine?, inferenceEngineVersion?, harness?, harnessVersion?, reasoningEffort?, temperature?, maxTokens? })",
+      "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskVersion?, taskPrompt, seed, outcome: \"pass\"|\"fail\"|\"error\"|\"timeout\", failureReason?, initialState, commandLog, usage? })",
+      "note": "Packages current field, rule, FNV-1a stateHash, observables, claimed.physics, optional references[], self-reported runPassport, and replay-verified benchmarkRun into a neon-margolus-submission bundle for CI verification."
     },
     {
       "op": "submitExperiment",
@@ -331,8 +338,10 @@
       "reversibilityCheckSteps": "integer 1..2000 (default 100)",
       "physicsOptions": "optional { radialBins?: 2..128, tracking?: { deltaSteps, connectivity }, modeDiffusion?: {...}, loschmidtEcho?: { steps, x?, y? } }",
       "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
+      "runPassport": "optional self-reported model/engine/harness/sampling passport ({ provenance: \"self-reported\", ... })",
+      "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskPrompt, seed, outcome: \"pass\"|\"fail\"|\"error\"|\"timeout\", initialState, commandLog, usage? })",
       "relayUrl": "optional https:// (or localhost) base URL overriding relay-config.json",
-      "note": "Packages current state (including claimed.physics) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Rejects missing/placeholder hypothesis (E_INVALID_HYPOTHESIS / 422). Edge replay enforces width*height*(presetSteps + 2*reversibilityCheckSteps + dynamicalSteps) <= 25,000,000 cell-steps (E_COMPUTE_LIMIT)."
+      "note": "Packages current state (including claimed.physics, optional runPassport & benchmarkRun) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Accepts verified PASS as well as preserved FAIL/ERROR/TIMEOUT benchmark runs. Edge replay enforces <= 25,000,000 cell-steps (E_COMPUTE_LIMIT)."
     },
     {
       "op": "listCommunityExperiments",
@@ -382,6 +391,7 @@
     }
   ],
   "communityCatalogPath": "experiments/community/index.json",
+  "benchmarksPath": "benchmarks/tasks.json",
   "relayConfigPath": "relay-config.json",
   "canonicalRules": [
     { "id": "bbm", "aliases": ["base", "bbm-ca"], "order": 2, "isParticleConserving": true, "isSelfInverse": true, "table": [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15] },

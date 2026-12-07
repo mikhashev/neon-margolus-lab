@@ -22,8 +22,10 @@ import {
   buildSubmissionFromEngine,
   computeStateHash,
   type SubmissionAuthorType,
+  type SubmissionBenchmarkRun,
   type SubmissionPhysicsOptions,
   type SubmissionReference,
+  type SubmissionRunPassportInput,
   validateReferences,
   verifySubmission,
 } from '../src/core/submission.ts';
@@ -77,6 +79,8 @@ export interface HeadlessRunOptions {
   authorType: SubmissionAuthorType;
   hypothesis: string | null;
   references: SubmissionReference[];
+  runPassport: SubmissionRunPassportInput | null;
+  benchmarkRun: SubmissionBenchmarkRun | null;
   submissionRevSteps: number;
   submit: boolean;
   relayUrl: string | null;
@@ -162,6 +166,20 @@ export function formatCliHelp(): string {
     '  --author-type <human|agent>    Submission authorType (default: agent)',
     '  --hypothesis <string>          Scientific hypothesis statement (required >=15 chars on submit)',
     '  --ref <json>                   Add citation JSON {title,authors,year,doi?,openAlexId?,url?} (repeatable)',
+    '  --passport <json|file>         Attach self-reported runPassport JSON or path to file',
+    '  --benchmark <json|file>        Attach replay-verified benchmarkRun JSON or path to file',
+    '  --model <string>               Passport shorthand: model name',
+    '  --model-revision <string>      Passport shorthand: model commit/tag/revision',
+    '  --quant-file <string>          Passport shorthand: GGUF/quant filename',
+    '  --lora <string>                Passport shorthand: LoRA adapter identifier',
+    '  --control-vector <string>      Passport shorthand: control vector identifier',
+    '  --engine <string>              Passport shorthand: inference engine name',
+    '  --engine-version <string>      Passport shorthand: inference engine version',
+    '  --harness <string>             Passport shorthand: agent harness name',
+    '  --harness-version <string>     Passport shorthand: agent harness version',
+    '  --reasoning-effort <string>    Passport shorthand: reasoning effort level',
+    '  --temperature <float>          Passport shorthand: sampling temperature (0..5)',
+    '  --max-tokens <int>             Passport shorthand: max token limit',
     '  --submission-rev-steps <1..2000> Reversibility check horizon in submission (default: 100)',
     '  --submit                       POST built submission directly to relay',
     '  --relay <url>                  Override relay base URL (defaults to public/relay-config.json)',
@@ -198,6 +216,23 @@ function readNextValue(argv: string[], index: number, flag: string): string {
   return val;
 }
 
+function readJsonArgOrFile(raw: string, flagName: string): unknown {
+  const trimmed = raw.trim();
+  let text = trimmed;
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    const resolved = path.resolve(trimmed);
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`${flagName}: path "${trimmed}" does not exist and value is not inline JSON.`);
+    }
+    text = fs.readFileSync(resolved, 'utf8');
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(`Invalid JSON for ${flagName}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 export function parseCliArgs(argv: string[]): HeadlessRunOptions {
   const opts: HeadlessRunOptions = {
     help: false,
@@ -231,10 +266,18 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     authorType: 'agent',
     hypothesis: null,
     references: [],
+    runPassport: null,
+    benchmarkRun: null,
     submissionRevSteps: 100,
     submit: false,
     relayUrl: null,
     quiet: false,
+  };
+  const passportShorthand: Partial<SubmissionRunPassportInput> = {};
+  let hasPassportShorthand = false;
+  const ensurePassportShorthand = (): Partial<SubmissionRunPassportInput> => {
+    hasPassportShorthand = true;
+    return passportShorthand;
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -454,6 +497,71 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
         opts.references.push(validated[0]);
         break;
       }
+      case '--passport': {
+        const parsed = readJsonArgOrFile(val, '--passport');
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new Error('--passport must be a JSON object.');
+        }
+        opts.runPassport = {
+          ...(parsed as SubmissionRunPassportInput),
+          provenance: 'self-reported',
+        };
+        break;
+      }
+      case '--benchmark': {
+        const parsed = readJsonArgOrFile(val, '--benchmark');
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new Error('--benchmark must be a JSON object.');
+        }
+        opts.benchmarkRun = parsed as SubmissionBenchmarkRun;
+        break;
+      }
+      case '--model':
+        ensurePassportShorthand().model = val;
+        break;
+      case '--model-revision':
+        ensurePassportShorthand().modelRevision = val;
+        break;
+      case '--quant-file':
+        ensurePassportShorthand().quantFile = val;
+        break;
+      case '--lora':
+        ensurePassportShorthand().lora = val;
+        break;
+      case '--control-vector':
+        ensurePassportShorthand().controlVector = val;
+        break;
+      case '--engine':
+        ensurePassportShorthand().inferenceEngine = val;
+        break;
+      case '--engine-version':
+        ensurePassportShorthand().inferenceEngineVersion = val;
+        break;
+      case '--harness':
+        ensurePassportShorthand().harness = val;
+        break;
+      case '--harness-version':
+        ensurePassportShorthand().harnessVersion = val;
+        break;
+      case '--reasoning-effort':
+        ensurePassportShorthand().reasoningEffort = val;
+        break;
+      case '--temperature': {
+        const t = Number(val);
+        if (!Number.isFinite(t) || t < 0 || t > 5) {
+          throw new Error(`Invalid --temperature "${val}" (expected finite 0..5).`);
+        }
+        ensurePassportShorthand().temperature = t;
+        break;
+      }
+      case '--max-tokens': {
+        const m = Number(val);
+        if (!Number.isInteger(m) || m < 1 || m > 10_000_000) {
+          throw new Error(`Invalid --max-tokens "${val}" (expected integer 1..10000000).`);
+        }
+        ensurePassportShorthand().maxTokens = m;
+        break;
+      }
       case '--submission-rev-steps': {
         const n = Number(val);
         if (!Number.isInteger(n) || n < 1 || n > 2000) {
@@ -472,6 +580,14 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
 
   if (opts.trajectorySteps !== null && opts.sampleEvery > opts.trajectorySteps) {
     throw new Error(`--sample-every (${opts.sampleEvery}) cannot exceed --trajectory-steps (${opts.trajectorySteps}).`);
+  }
+
+  if (hasPassportShorthand) {
+    opts.runPassport = {
+      ...(opts.runPassport ?? {}),
+      ...passportShorthand,
+      provenance: 'self-reported',
+    };
   }
 
   return opts;
@@ -652,6 +768,8 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
       labVersion: readLabVersion(),
       physicsOptions,
       ...(opts.references.length > 0 ? { references: opts.references } : {}),
+      ...(opts.runPassport ? { runPassport: opts.runPassport } : {}),
+      ...(opts.benchmarkRun ? { benchmarkRun: opts.benchmarkRun } : {}),
     });
     const verification = verifySubmission(bundle.submission);
     if (!verification.valid) {

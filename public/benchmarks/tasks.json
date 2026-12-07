@@ -1,0 +1,439 @@
+{
+  "schemaVersion": 1,
+  "version": "2.2.0",
+  "updatedAt": "2026-12-07T02:55:00.000Z",
+  "tasks": [
+    {
+      "taskId": "bbm-cavity-period-v1",
+      "taskVersion": "1.0.0",
+      "title": "BBM-CA 4-Mirror Cavity Exact Recurrence Period",
+      "prompt": "Starting from the 4-mirror optical cavity circuit (64x64 BBM-CA, 50 live cells), use measureTrajectory to determine the exact firstRecurrenceStep, verify minLiveCells === maxLiveCells === 50, confirm reversibility, and step cleanly back to t=0 before submitting.",
+      "seed": "bench-cavity-v1",
+      "maxCommandBudget": 12,
+      "initialState": {
+        "mode": "sparse",
+        "width": 64,
+        "height": 64,
+        "nextPhase": 0,
+        "stepCount": 0,
+        "rule": [
+          0,
+          8,
+          4,
+          3,
+          2,
+          5,
+          9,
+          7,
+          1,
+          6,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "liveCoords": [
+          [
+            28,
+            9
+          ],
+          [
+            29,
+            9
+          ],
+          [
+            30,
+            9
+          ],
+          [
+            31,
+            9
+          ],
+          [
+            32,
+            9
+          ],
+          [
+            33,
+            9
+          ],
+          [
+            28,
+            10
+          ],
+          [
+            29,
+            10
+          ],
+          [
+            30,
+            10
+          ],
+          [
+            31,
+            10
+          ],
+          [
+            32,
+            10
+          ],
+          [
+            33,
+            10
+          ],
+          [
+            43,
+            18
+          ],
+          [
+            44,
+            18
+          ],
+          [
+            43,
+            19
+          ],
+          [
+            44,
+            19
+          ],
+          [
+            17,
+            20
+          ],
+          [
+            18,
+            20
+          ],
+          [
+            43,
+            20
+          ],
+          [
+            44,
+            20
+          ],
+          [
+            17,
+            21
+          ],
+          [
+            18,
+            21
+          ],
+          [
+            43,
+            21
+          ],
+          [
+            44,
+            21
+          ],
+          [
+            17,
+            22
+          ],
+          [
+            18,
+            22
+          ],
+          [
+            43,
+            22
+          ],
+          [
+            44,
+            22
+          ],
+          [
+            17,
+            23
+          ],
+          [
+            18,
+            23
+          ],
+          [
+            43,
+            23
+          ],
+          [
+            44,
+            23
+          ],
+          [
+            17,
+            24
+          ],
+          [
+            18,
+            24
+          ],
+          [
+            20,
+            24
+          ],
+          [
+            17,
+            25
+          ],
+          [
+            18,
+            25
+          ],
+          [
+            22,
+            26
+          ],
+          [
+            28,
+            35
+          ],
+          [
+            29,
+            35
+          ],
+          [
+            30,
+            35
+          ],
+          [
+            31,
+            35
+          ],
+          [
+            32,
+            35
+          ],
+          [
+            33,
+            35
+          ],
+          [
+            28,
+            36
+          ],
+          [
+            29,
+            36
+          ],
+          [
+            30,
+            36
+          ],
+          [
+            31,
+            36
+          ],
+          [
+            32,
+            36
+          ],
+          [
+            33,
+            36
+          ]
+        ],
+        "params": {
+          "seed": "bbm-cavity-52",
+          "density": 0,
+          "preset": "empty",
+          "edited": true
+        }
+      },
+      "expectedCriteria": {
+        "firstRecurrenceStep": 52,
+        "liveCells": 50,
+        "reversibilityPassed": true
+      }
+    },
+    {
+      "taskId": "bbm-collision-momentum-v1",
+      "taskVersion": "1.0.0",
+      "title": "BBM-CA Elastic Collision Lateral Shift & Momentum Conservation",
+      "prompt": "Advance the two-input BBM-CA interaction gate (64x64, 4 live cells) to t=26, verify that 4 live cells and zero vertical canonical momentum (canonicalPy === 0) are conserved, measure 8-step component tracking with totalTrackedMomentum.py === 0, and submit the verified state.",
+      "seed": "bench-collision-v1",
+      "maxCommandBudget": 12,
+      "initialState": {
+        "mode": "sparse",
+        "width": 64,
+        "height": 64,
+        "nextPhase": 0,
+        "stepCount": 0,
+        "rule": [
+          0,
+          8,
+          4,
+          3,
+          2,
+          5,
+          9,
+          7,
+          1,
+          6,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "liveCoords": [
+          [
+            20,
+            20
+          ],
+          [
+            22,
+            22
+          ],
+          [
+            22,
+            41
+          ],
+          [
+            20,
+            43
+          ]
+        ],
+        "params": {
+          "seed": "bbm-gate-ab",
+          "density": 0,
+          "preset": "empty",
+          "edited": true
+        }
+      },
+      "expectedCriteria": {
+        "targetStepCount": 26,
+        "liveCells": 4,
+        "canonicalPy": 0,
+        "trackingDeltaSteps": 8,
+        "reversibilityPassed": true
+      }
+    },
+    {
+      "taskId": "torus-winding-speedometer-v1",
+      "taskVersion": "1.0.0",
+      "title": "Toroidal Winding Unwrap Across Full 64x64 Orbit",
+      "prompt": "Initialize or advance the single BBM particle on 64x64 and use trackComponents with deltaSteps=64 to prove true unwrapped velocity (vx=1, vy=1) and integer torus winding (windingX=1, windingY=1) without wrap-around aliasing.",
+      "seed": "bench-torus-single-v1",
+      "maxCommandBudget": 10,
+      "initialState": {
+        "mode": "preset",
+        "width": 64,
+        "height": 64,
+        "preset": "single",
+        "seed": "bench-torus-single-v1",
+        "density": 0,
+        "rule": [
+          0,
+          8,
+          4,
+          3,
+          2,
+          5,
+          9,
+          7,
+          1,
+          6,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "steps": 0
+      },
+      "expectedCriteria": {
+        "trackingDeltaSteps": 64,
+        "vx": 1,
+        "vy": 1,
+        "windingX": 1,
+        "windingY": 1
+      }
+    },
+    {
+      "taskId": "five-rule-loschmidt-hierarchy-v1",
+      "taskVersion": "1.0.0",
+      "title": "Five-Rule Loschmidt Echo Integrable vs Chaotic Separation",
+      "prompt": "Compare 60-step 1-bit Loschmidt echo damage spreading across canonical Margolus rules (rotation_cw, single_rotation, bbm, critters, hpp_gas) at 64x64 rho=0.25 (seed=bench-echo-v1), confirm monotonic separation (rotation_cw < single_rotation < bbm), and submit from the Critters reversible state.",
+      "seed": "bench-echo-v1",
+      "maxCommandBudget": 24,
+      "initialState": {
+        "mode": "preset",
+        "width": 64,
+        "height": 64,
+        "preset": "random",
+        "seed": "bench-echo-v1",
+        "density": 0.25,
+        "rule": [
+          15,
+          7,
+          11,
+          3,
+          13,
+          5,
+          6,
+          8,
+          14,
+          9,
+          10,
+          4,
+          12,
+          2,
+          1,
+          0
+        ],
+        "steps": 0
+      },
+      "expectedCriteria": {
+        "targetStepCount": 60,
+        "echoSteps": 60,
+        "reversibilityPassed": true
+      }
+    },
+    {
+      "taskId": "bbm-diffusion-caging-v1",
+      "taskVersion": "1.0.0",
+      "title": "BBM-CA Kinetic Caging Diffusion Probe (rule-ensemble-probe)",
+      "prompt": "On 64x64 BBM-CA (seed=bench-diff-v1), run measureDiffusion (rule-ensemble-probe, usesCurrentField=false) across baseDensity 0.15 and 0.35 (modeIndex=2, steps=100, trials=4) to verify kinetic caging D(0.15) > D(0.35) with R^2 >= 0.90, then evolve the random lattice 60 steps and submit.",
+      "seed": "bench-diff-v1",
+      "maxCommandBudget": 16,
+      "initialState": {
+        "mode": "preset",
+        "width": 64,
+        "height": 64,
+        "preset": "random",
+        "seed": "bench-diff-v1",
+        "density": 0.25,
+        "rule": [
+          0,
+          8,
+          4,
+          3,
+          2,
+          5,
+          9,
+          7,
+          1,
+          6,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "steps": 0
+      },
+      "expectedCriteria": {
+        "cagingMonotonic": true,
+        "minRSquared": 0.9,
+        "reversibilityPassed": true
+      }
+    }
+  ]
+}

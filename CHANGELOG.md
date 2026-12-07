@@ -2,6 +2,15 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [2.2.0] — 2026-12-07
+### Agent Evaluation Polygon: Run Passport, Replay-Verified Traces & Docs Sync
+- Added deterministic offline command-log replayer (`src/core/commandReplay.ts`) mirroring all Agent Control Protocol simulation/physics/rule operations with exact `ok` and error `code` verification and cell-step budget estimation (`estimateCommandLogCellSteps`).
+- Added optional self-reported **`runPassport`** (`provenance: "self-reported"`, optional/nullable `model`, `modelRevision`, `quantFile`, `lora`, `controlVector`, `inferenceEngine`, `inferenceEngineVersion`, `harness`, `harnessVersion`, `reasoningEffort`, `temperature`, `maxTokens`) to `src/core/submission.ts`, `AgentProtocol.ts`, CLI (`--passport` + `--model`/`--quant-file`/`--engine`/`--harness`/`--temperature`/`--max-tokens`), Markdown Issue reports, and Community UI cards.
+- Added optional replay-verified **`benchmarkRun`** (`taskId`, `taskVersion`, `taskPrompt`, `seed`, `outcome: "pass" | "fail" | "error" | "timeout"`, `failureReason`, `initialState`, `commandLog`, `usage` token/wall-time/attempt counters):
+  - `verifySubmission()`, the Cloudflare HTTP relay (`RELAY_VERSION = 2.2.0`), and GitHub CI independently replay every offline command starting from `initialState` and assert exact final `stateHash`, `stepCount`, `nextPhase`, and `liveCells` across BOTH passing and failed/error/timeout runs.
+  - Added standardized `64×64` benchmark tasks catalog in `public/benchmarks/tasks.json` and `benchmark-replayed` tier + `outcomeCounts` to `public/experiments/community/index.json`.
+- Synchronized documentation across `public/llms.txt`, `public/agent-protocol.json`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `index.html`, and `package.json` (`2.2.0`), with automated version-parity test enforcement in `tests/i18n-and-agent-protocol.test.ts`.
+
 ## [2.1.0] — 2026-12-07
 ### Dynamical Claim Verification, Structured Scopes & Catalog Tiers
 - Extended `claimed.physics` in `src/core/submission.ts` with `radialBinCount` / `radialBins[]` and optional independently replayed dynamical metrics (`tracking`, `modeDiffusion`, `loschmidtEcho`), plus top-level structured `references[]` (`title`, `authors`, `year`, `doi`, `openAlexId`, `url`).

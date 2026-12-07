@@ -315,7 +315,20 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     expect(diffOp?.usesCurrentField).toBe(false);
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
-    expect(llms).toContain('2.1.0');
+    expect(llms).toContain(`Version: \`${AGENT_PROTOCOL_VERSION}\``);
+    expect(llms).toContain('benchmarks/tasks.json');
+    expect(llms).toContain('runPassport');
+    expect(llms).toContain('benchmarkRun');
+
+    const readme = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf-8');
+    expect(readme).toContain(`v${AGENT_PROTOCOL_VERSION}`);
+    const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+    expect(html).toContain(`>v${AGENT_PROTOCOL_VERSION}<`);
+    const tasks = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'public/benchmarks/tasks.json'), 'utf-8'),
+    ) as { version: string; tasks: unknown[] };
+    expect(tasks.version).toBe(AGENT_PROTOCOL_VERSION);
+    expect(tasks.tasks.length).toBeGreaterThanOrEqual(5);
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');
