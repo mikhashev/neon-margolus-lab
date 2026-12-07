@@ -31,6 +31,8 @@ export const ROTATION_CW_RULE: readonly number[] = [
  * rotates popcount == 1 blocks 180 degrees after complementation under
  * nextPhase = 0 onset. Under a+2b+4c+8d encoding: reversible, non-particle-
  * conserving, non-self-inverse (order 4), supporting orthogonal c/2 4-cell gliders.
+ * This table is the time-reversed form (CRITTERS*) of the book's table, so trajectories
+ * run backward relative to simulators that use the book's orientation.
  */
 export const CRITTERS_RULE: readonly number[] = [
   15, 7, 11, 3, 13, 5, 6, 8, 14, 9, 10, 4, 12, 2, 1, 0,
@@ -109,7 +111,7 @@ export const CANONICAL_RULES: readonly CanonicalRuleMeta[] = [
   {
     id: 'single_rotation',
     name: 'Single Rotation',
-    aliases: ['single_rot', 'pair_rotation'],
+    aliases: ['single_rot'],
     table: SINGLE_ROTATION_RULE,
     reference: 'Standard single-occupancy 90° Margolus diffusive lattice gas',
     summary:

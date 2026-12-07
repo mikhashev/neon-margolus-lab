@@ -401,7 +401,7 @@
     { "id": "rotation_cw", "aliases": ["rotation", "rot90"], "order": 4, "isParticleConserving": true, "isSelfInverse": false, "table": [0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15] },
     { "id": "critters", "aliases": [], "order": 4, "isParticleConserving": false, "isSelfInverse": false, "table": [15, 7, 11, 3, 13, 5, 6, 8, 14, 9, 10, 4, 12, 2, 1, 0] },
     { "id": "hpp_gas", "aliases": ["hpp", "tm_gas", "tm-gas"], "order": 2, "isParticleConserving": true, "isSelfInverse": true, "table": [0, 8, 4, 12, 2, 10, 9, 14, 1, 6, 5, 13, 3, 11, 7, 15] },
-    { "id": "single_rotation", "aliases": ["single_rot", "pair_rotation"], "order": 4, "isParticleConserving": true, "isSelfInverse": false, "table": [0, 2, 8, 3, 1, 5, 6, 7, 4, 9, 10, 11, 12, 13, 14, 15] }
+    { "id": "single_rotation", "aliases": ["single_rot"], "order": 4, "isParticleConserving": true, "isSelfInverse": false, "table": [0, 2, 8, 3, 1, 5, 6, 7, 4, 9, 10, 11, 12, 13, 14, 15] }
   ],
   "bundledExperiments": [
     "experiments/collision-base.json",
