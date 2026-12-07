@@ -51,15 +51,22 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     const stampedHealthJson = (await stampedHealthRes.json()) as { buildCommit: string };
     expect(stampedHealthJson.buildCommit).toBe('2630eda');
 
-    const dryRunOut = execFileSync(process.execPath, ['scripts/deploy-worker.ts', '--dry-run'], {
-      cwd: process.cwd(),
-      encoding: 'utf8',
-    });
-    const headSha = resolveCommitSha();
+    const headSha = resolveCommitSha(undefined, { isDirty: false });
+    const dryRunOut = execFileSync(
+      process.execPath,
+      ['scripts/deploy-worker.ts', '--dry-run', '--commit', headSha],
+      {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      },
+    );
     expect(dryRunOut).toContain(`--var BUILD_COMMIT:${headSha}`);
-    expect(parseDeployArgs(['--commit', '2630eda', '--dry-run'])).toEqual({
+    expect(() => resolveCommitSha(undefined, { isDirty: true })).toThrow(/uncommitted changes/);
+    expect(resolveCommitSha(undefined, { isDirty: true, allowDirty: true })).toBe(`${headSha}-dirty`);
+    expect(parseDeployArgs(['--commit', '2630eda', '--dry-run', '--allow-dirty'])).toEqual({
       commit: '2630eda',
       dryRun: true,
+      allowDirty: true,
     });
     expect(() => resolveCommitSha('not-a-sha!')).toThrow(/Invalid commit SHA/);
 
