@@ -3,10 +3,37 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runHeadlessExperiment, parseCliArgs } from '../scripts/run-experiment.ts';
+import {
+  AGENT_PROTOCOL_ID,
+  AGENT_PROTOCOL_VERSION,
+  AgentBridge,
+  AgentProtocolError,
+  type AgentCommand,
+  type AgentLabHost,
+  type AgentStateSnapshot,
+} from '../src/agent/AgentProtocol.ts';
 import { replayCommandLog } from '../src/core/commandReplay.ts';
 import { MargolusEngine } from '../src/core/engine.ts';
+import {
+  analyzeRule,
+  measureFieldObservables,
+  measureTrajectory,
+} from '../src/core/observables.ts';
+import {
+  measureLoschmidtEcho,
+  measureModeDiffusion,
+  measurePhysicsSnapshot,
+  trackConnectedComponents,
+} from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
-import { BASE_RULE } from '../src/core/rules.ts';
+import {
+  BASE_RULE,
+  generateArbitraryPermutationRule,
+  generateConservativeRule,
+  validateRule,
+} from '../src/core/rules.ts';
+import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
+import { exportConfig, exportSnapshot, parseAndValidateImport } from '../src/core/serialization.ts';
 import {
   type FormalSpecReference,
   type PresetReproduction,
@@ -17,6 +44,7 @@ import {
   formatSubmissionIssueMarkdown,
   verifySubmission,
 } from '../src/core/submission.ts';
+import type { FieldSize, Locale, PresetId } from '../src/core/types.ts';
 import { type RelayEnv, createRateLimiter, handleRelayRequest } from '../worker/src/index.ts';
 
 const BASE_ENV: RelayEnv = {
@@ -596,5 +624,285 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
     expect(res.status).toBe(201);
     const issuePayload = JSON.parse(captured[0]) as { title: string; body: string };
     expect(issuePayload.title).not.toMatch(/@[A-Za-z0-9_-]/);
+  });
+
+  it('replays honest logs recorded verbatim from live AgentBridge including full getState and help', async () => {
+    let hostEngine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    let locale: Locale = 'en';
+    let preset: PresetId = 'single';
+    let seed = 'bridge-e2e';
+    let density = 0;
+    let camera: 'flat' | '3d' = 'flat';
+    let showBlockGrid = false;
+    let trailsEnabled = true;
+    let direction: 1 | -1 = 1;
+    let speed = 24;
+    let running = false;
+    let baselineNumber = 0;
+    applyPreset(hostEngine, preset, seed, density);
+
+    const getSnapshotState = (): AgentStateSnapshot => ({
+      protocol: AGENT_PROTOCOL_ID,
+      version: AGENT_PROTOCOL_VERSION,
+      locale,
+      width: hostEngine.width,
+      height: hostEngine.height,
+      stepCount: hostEngine.stepCount,
+      nextPhase: hostEngine.nextPhase,
+      liveCells: hostEngine.getLiveCount(),
+      density: hostEngine.getDensity(),
+      isRunning: running,
+      direction,
+      targetStepsPerSec: speed,
+      fps: 60,
+      stepsPerSec: running ? speed : 0,
+      camera,
+      showBlockGrid,
+      trailsEnabled,
+      preset,
+      seed,
+      isReversible: hostEngine.ruleValidation.isReversible,
+      isParticleConserving: hostEngine.ruleValidation.isParticleConserving,
+      isSelfInverse: hostEngine.ruleValidation.isSelfInverse,
+      rule: Array.from(hostEngine.rule),
+      baselineNumber,
+      urlWarnings: ['synthetic-ui-warning'],
+    });
+
+    const host: AgentLabHost = {
+      getState: getSnapshotState,
+      getCells: (format) => {
+        if (format === 'array') return Array.from(hostEngine.cells);
+        if (format === 'binary') return Array.from(hostEngine.cells).join('');
+        const coords: Array<[number, number]> = [];
+        for (let i = 0; i < hostEngine.cells.length; i += 1) {
+          if (hostEngine.cells[i] === 1) {
+            coords.push([i % hostEngine.width, Math.floor(i / hostEngine.width)]);
+          }
+        }
+        return coords;
+      },
+      exportSnapshot: () => exportSnapshot(hostEngine, { seed, density, preset, edited: false }),
+      exportConfig: () => exportConfig(hostEngine),
+      importJson: (raw, allowNonReversible) => {
+        const parsed = parseAndValidateImport(raw, 'en', { allowNonReversible });
+        hostEngine = new MargolusEngine({
+          width: parsed.config.width,
+          height: parsed.config.height,
+          rule: parsed.config.rule,
+          nextPhase: parsed.snapshot?.nextPhase ?? 0,
+          stepCount: parsed.snapshot?.stepCount ?? 0,
+        });
+        if (parsed.snapshot) {
+          hostEngine.loadState(parsed.snapshot.cells, parsed.snapshot.nextPhase, parsed.snapshot.stepCount);
+          seed = parsed.snapshot.params.seed;
+          density = parsed.snapshot.params.density;
+          preset = parsed.snapshot.params.preset;
+        }
+        baselineNumber += 1;
+      },
+      loadExperiment: async (p) => {
+        throw new AgentProtocolError('E_NOT_USED', p);
+      },
+      play: () => {
+        running = true;
+      },
+      pause: () => {
+        running = false;
+      },
+      step: (count, dir) => {
+        for (let i = 0; i < count; i += 1) {
+          if (dir === 1) hostEngine.stepForward();
+          else hostEngine.stepBackward();
+        }
+      },
+      setDirection: (d) => {
+        direction = d;
+      },
+      setSpeed: (s) => {
+        speed = s;
+      },
+      reset: () => {
+        applyPreset(hostEngine, preset, seed, density);
+        baselineNumber += 1;
+      },
+      setField: (opts) => {
+        const size = (opts.size ?? hostEngine.width) as FieldSize;
+        preset = opts.preset ?? preset;
+        seed = opts.seed ?? seed;
+        density = opts.density ?? density;
+        hostEngine = new MargolusEngine({ width: size, height: size, rule: Array.from(hostEngine.rule) });
+        applyPreset(hostEngine, preset, seed, density);
+        baselineNumber += 1;
+      },
+      setCells: (cells) => {
+        for (const c of cells) hostEngine.setCell(c.x, c.y, c.value);
+        baselineNumber += 1;
+      },
+      clear: () => {
+        hostEngine.clear();
+        hostEngine.nextPhase = 0;
+        hostEngine.stepCount = 0;
+        preset = 'empty';
+        baselineNumber += 1;
+      },
+      setRule: (rule, allowNonReversible) => {
+        const val = validateRule(rule);
+        if (!val.validStructure || (!val.isReversible && !allowNonReversible)) {
+          throw new AgentProtocolError('E_RULE_INVALID', 'Invalid rule.');
+        }
+        hostEngine.setRule(rule);
+        baselineNumber += 1;
+      },
+      swapRuleOutput: (input, output) => {
+        const next = Array.from(hostEngine.rule);
+        const partner = next.indexOf(output);
+        if (partner !== -1) next[partner] = next[input];
+        next[input] = output;
+        hostEngine.setRule(next);
+        baselineNumber += 1;
+      },
+      generateRule: (mode, ruleSeed = 'rule-7') => {
+        const r =
+          mode === 'conservative'
+            ? generateConservativeRule(ruleSeed)
+            : generateArbitraryPermutationRule(ruleSeed);
+        hostEngine.setRule(r);
+        baselineNumber += 1;
+        return r;
+      },
+      inspectBlock: (x, y, phase) => hostEngine.inspectBlockAtCell(x, y, phase ?? hostEngine.nextPhase),
+      testReversibility: (steps) => runReversibilitySelfTest(hostEngine, steps, 'en'),
+      analyzeRule: (rule) => analyzeRule(rule ?? Array.from(hostEngine.rule)),
+      measureObservables: () => measureFieldObservables(hostEngine),
+      measureTrajectory: (steps, sampleEvery, restore) =>
+        measureTrajectory(hostEngine, steps, sampleEvery, restore),
+      measurePhysics: (connectivity, radialBins) =>
+        measurePhysicsSnapshot(hostEngine, { connectivity, radialBins }),
+      measureDiffusion: (opts) => measureModeDiffusion(hostEngine, opts),
+      measureLoschmidtEcho: (opts) => measureLoschmidtEcho(hostEngine, opts),
+      trackComponents: (opts) => trackConnectedComponents(hostEngine, opts),
+      setView: (opts) => {
+        if (opts.camera) camera = opts.camera;
+        if (opts.showBlockGrid !== undefined) showBlockGrid = opts.showBlockGrid;
+        if (opts.trailsEnabled !== undefined) trailsEnabled = opts.trailsEnabled;
+      },
+      setLanguage: (loc) => {
+        locale = loc;
+      },
+      buildSubmission: (input) =>
+        buildSubmissionFromEngine(hostEngine, { seed, density, preset, edited: false }, {
+          ...input,
+          labVersion: AGENT_PROTOCOL_VERSION,
+        }),
+      submitExperiment: async () => {
+        throw new AgentProtocolError('E_NOT_USED', 'unused');
+      },
+      listCommunityExperiments: async () => ({
+        schemaVersion: 1,
+        updatedAt: '2026-12-07T00:00:00.000Z',
+        count: 0,
+        tierCounts: {
+          'legacy-1.5': 0,
+          'physics-snapshot': 0,
+          'physics-dynamical': 0,
+          'benchmark-replayed': 0,
+        },
+        outcomeCounts: { pass: 0, fail: 0, error: 0, timeout: 0 },
+        entries: [],
+      }),
+    };
+
+    const bridge = new AgentBridge(host);
+    const snapJson = exportSnapshot(hostEngine, { seed, density, preset, edited: false });
+
+    const commands: AgentCommand[] = [
+      { op: 'help' },
+      { op: 'getState' },
+      { op: 'setView', camera: '3d', showBlockGrid: true, trailsEnabled: false },
+      { op: 'setLanguage', locale: 'ru', persist: false },
+      { op: 'setSpeed', stepsPerSec: 60 },
+      { op: 'play' },
+      { op: 'pause' },
+      { op: 'listRules' },
+      { op: 'analyzeRule' },
+      { op: 'inspectBlock', x: 32, y: 32 },
+      { op: 'getCells', format: 'liveCoords' },
+      { op: 'exportConfig' },
+      { op: 'exportSnapshot' },
+      { op: 'step', count: 8, direction: 1 },
+      { op: 'getState' },
+      { op: 'measureObservables' },
+      { op: 'measureTrajectory', steps: 10, sampleEvery: 2, restore: true },
+      { op: 'measurePhysics', connectivity: 4, radialBins: 8 },
+      { op: 'trackComponents', deltaSteps: 8, connectivity: 4 },
+      { op: 'measureLoschmidtEcho', steps: 12, sampleEvery: 4, x: 32, y: 32 },
+      { op: 'measureDiffusion', baseDensity: 0.25, amplitude: 0.1, modeIndex: 1, steps: 20, sampleEvery: 5, trials: 2, seed: 'diff-1' },
+      { op: 'testReversibility', steps: 32 },
+      { op: 'setDirection', direction: -1 },
+      { op: 'step', count: 8, direction: -1 },
+      { op: 'setCells', cells: [{ x: 10, y: 10, value: 1 }] },
+      { op: 'clear' },
+      { op: 'importJson', json: snapJson as unknown as Record<string, unknown> },
+      { op: 'reset' },
+      { op: 'swapRuleOutput', input: 1, output: 8 },
+      { op: 'setRule', name: 'bbm' },
+      { op: 'generateRule', mode: 'conservative', seed: 'gen-1' },
+      { op: 'setField', size: 64, preset: 'single', seed: 'bridge-e2e', density: 0 },
+    ];
+
+    const commandLog: SubmissionBenchmarkRun['commandLog'] = [];
+    for (const cmd of commands) {
+      const res = await bridge.execute(cmd);
+      expect(res.ok).toBe(true);
+      commandLog.push({
+        command: cmd as unknown as Record<string, unknown>,
+        ok: res.ok,
+        response: res,
+      });
+    }
+
+    const bundle = buildSubmissionFromEngine(
+      hostEngine,
+      { seed, density, preset, edited: false },
+      {
+        title: 'Live AgentBridge Full Command Log Replay Check',
+        author: 'bridge-test-agent',
+        authorType: 'agent',
+        hypothesis: 'All live AgentBridge command responses including full getState and help replay deterministically.',
+        labVersion: AGENT_PROTOCOL_VERSION,
+        benchmarkRun: {
+          taskId: 'torus-winding-speedometer-v1',
+          taskVersion: '1.0.0',
+          taskPrompt: 'Replay full live AgentBridge sequence cleanly.',
+          seed: 'bridge-e2e',
+          outcome: 'pass',
+          initialState: {
+            mode: 'preset',
+            width: 64,
+            height: 64,
+            preset: 'single',
+            seed: 'bridge-e2e',
+            density: 0,
+            rule: [...BASE_RULE],
+            steps: 0,
+          },
+          commandLog,
+        },
+      },
+    );
+
+    const check = verifySubmission(bundle.submission);
+    expect(check.errors).toEqual([]);
+    expect(check.valid).toBe(true);
+
+    // Deterministic getState and help fields remain tamper-checked
+    const badLiveCells = structuredClone(bundle.submission);
+    (badLiveCells.benchmarkRun!.commandLog[1].response as { data: { liveCells: number } }).data.liveCells = 999;
+    expect(verifySubmission(badLiveCells).valid).toBe(false);
+
+    const badHelpProto = structuredClone(bundle.submission);
+    (badHelpProto.benchmarkRun!.commandLog[0].response as { data: { protocol: string } }).data.protocol = 'wrong-proto';
+    expect(verifySubmission(badHelpProto).valid).toBe(false);
   });
 });

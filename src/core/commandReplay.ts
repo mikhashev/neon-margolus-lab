@@ -261,20 +261,9 @@ export function estimateCommandLogCellSteps(
 }
 
 const NON_DETERMINISTIC_RESPONSE_KEYS = new Set(['elapsedMs', 'wallTimeMs']);
-const UI_ONLY_GET_STATE_KEYS = new Set([
-  'running',
-  'stepsPerSec',
-  'camera',
-  'showBlockGrid',
-  'trailsEnabled',
-  'locale',
-  'ruleName',
-  'edited',
-  'labVersion',
-  'protocolVersion',
-  'version',
-]);
-const UI_ONLY_HELP_KEYS = new Set(['version', 'protocolVersion', 'labVersion', 'ops', 'commands']);
+// getState and help carry extra live-host / UI metadata and full schema in the browser bridge
+// that offline replay omits; compare only the keys produced by offline replay for those two ops.
+const REPLAY_SUBSET_OPS = new Set(['getState', 'help']);
 
 function isPlainRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
@@ -367,8 +356,7 @@ function compareRecordedValue(
     if (op === 'testReversibility' && depth === 0 && key === 'message') continue;
 
     if (!(key in repObj)) {
-      if (depth === 0 && op === 'getState' && UI_ONLY_GET_STATE_KEYS.has(key)) continue;
-      if (depth === 0 && op === 'help' && UI_ONLY_HELP_KEYS.has(key)) continue;
+      if (depth === 0 && REPLAY_SUBSET_OPS.has(op)) continue;
       mismatches.push(`${pathLabel}.${key}: key missing in replayed response`);
       if (mismatches.length >= 6) break;
       continue;
