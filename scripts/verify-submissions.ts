@@ -254,6 +254,11 @@ function runVerifyIssue(args: CliArgs): number {
             `| Benchmark Run | task=\`${submission.benchmarkRun.taskId}\`, seed=\`${submission.benchmarkRun.seed}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` |`,
           ]
         : []),
+      ...(submission.formalProof
+        ? [
+            `| Formal Proof | theorem=\`${submission.formalProof.theorem}\`, lean=\`${submission.formalProof.leanVersion}\`, axiomsVerified=\`${String(submission.formalProof.axiomsVerified)}\`, specHash=\`${submission.formalProof.specHash.slice(0, 16)}...\` |`,
+          ]
+        : []),
       `| Reversibility (${submission.reversibilityCheckSteps} steps) | \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\` |`,
       '',
       ...(args.writeCommunity

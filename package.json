@@ -1,6 +1,6 @@
 {
   "name": "neon-margolus-lab",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -15,7 +15,9 @@
     "test:watch": "vitest",
     "sim": "node scripts/run-experiment.ts",
     "verify:submissions": "node scripts/verify-submissions.ts --check-all",
-    "verify:submissions:build": "node scripts/verify-submissions.ts --build-index"
+    "verify:submissions:build": "node scripts/verify-submissions.ts --build-index",
+    "verify:lean": "node scripts/verify-lean.ts --check-spec",
+    "verify:lean:write": "node scripts/verify-lean.ts --write-spec"
   },
   "dependencies": {
     "three": "^0.175.0"

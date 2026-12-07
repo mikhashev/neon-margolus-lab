@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "version": "2.3.0",
+  "leanToolchain": "leanprover/lean4:v4.36.0",
+  "leanVersion": "4.36.0",
+  "mathlibFree": true,
+  "oracleBinaryName": "margolus-oracle",
+  "formalSpecHash": "c66e2f6c6400737ff96f433e086be16c1dadaa5bd5d92362ff0b9a2357dae078",
+  "sorryCount": 0,
+  "customAxioms": [],
+  "allowedAxioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "theorems": [
+    {
+      "name": "NeonCore.decode_encode",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.encode_decode",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.popcount4_encode",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
+      "name": "NeonCore.invertRule_spec",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.invertRule_preservesPopcount",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.bbmRule_selfInverse",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.bbmRule_bijective",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.bbmRule_conserving",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.rotationCwRule_bijective",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.rotationCwRule_conserving",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.rotationCwRule_order4",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.crittersRule_bijective",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.crittersRule_not_conserving",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.crittersRule_order4",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.hppGasRule_selfInverse",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.hppGasRule_bijective",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.hppGasRule_conserving",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.hppGasRule_particleHoleSymmetry",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.singleRotationRule_bijective",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.singleRotationRule_conserving",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.singleRotationRule_order4",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.shiftBwd_shiftFwd",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.shiftFwd_shiftBwd",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.liveCount_shiftFwd",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyEvenPartition_inv",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyEvenPartition_liveCount",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyPartition_inv",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyPartition_liveCount",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepBackward_stepForward",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForward_stepBackward",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepBackwardN_stepForwardN",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_stepBackwardN",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForward_preserves_liveCount",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_preserves_liveCount",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepBackward_preserves_liveCount",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepBackwardN_preserves_liveCount",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.gridOfArray_arrayOfGrid",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    }
+  ]
+}

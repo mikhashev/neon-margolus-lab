@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
@@ -325,7 +325,8 @@
       "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
       "runPassport": "optional self-reported model/engine/harness/sampling passport ({ provenance: \"self-reported\", model?, modelRevision?, quantFile?, lora?, controlVector?, inferenceEngine?, inferenceEngineVersion?, harness?, harnessVersion?, reasoningEffort?, temperature?, maxTokens? })",
       "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskVersion?, taskPrompt, seed, outcome: \"pass\"|\"fail\"|\"error\"|\"timeout\", failureReason?, initialState, commandLog, usage? })",
-      "note": "Packages current field, rule, FNV-1a stateHash, observables, claimed.physics, optional references[], self-reported runPassport, and replay-verified benchmarkRun into a neon-margolus-submission bundle for CI verification."
+      "formalProof": "optional Lean 4 formal proof attestation ({ theorem, specHash, leanVersion, axiomsVerified, proofUrl? }) referencing formal-spec.json",
+      "note": "Packages current field, rule, FNV-1a stateHash, observables, claimed.physics, optional references[], self-reported runPassport, replay-verified benchmarkRun, and Lean 4 formalProof into a neon-margolus-submission bundle for CI verification."
     },
     {
       "op": "submitExperiment",
@@ -340,8 +341,9 @@
       "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
       "runPassport": "optional self-reported model/engine/harness/sampling passport ({ provenance: \"self-reported\", ... })",
       "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskPrompt, seed, outcome: \"pass\"|\"fail\"|\"error\"|\"timeout\", initialState, commandLog, usage? })",
+      "formalProof": "optional Lean 4 formal proof attestation ({ theorem, specHash, leanVersion, axiomsVerified, proofUrl? })",
       "relayUrl": "optional https:// (or localhost) base URL overriding relay-config.json",
-      "note": "Packages current state (including claimed.physics, optional runPassport & benchmarkRun) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Accepts verified PASS as well as preserved FAIL/ERROR/TIMEOUT benchmark runs. Edge replay enforces <= 25,000,000 cell-steps (E_COMPUTE_LIMIT)."
+      "note": "Packages current state (including claimed.physics, optional runPassport, benchmarkRun & formalProof) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Accepts verified PASS as well as preserved FAIL/ERROR/TIMEOUT benchmark runs. Edge replay enforces <= 25,000,000 cell-steps (E_COMPUTE_LIMIT)."
     },
     {
       "op": "listCommunityExperiments",
@@ -392,6 +394,7 @@
   ],
   "communityCatalogPath": "experiments/community/index.json",
   "benchmarksPath": "benchmarks/tasks.json",
+  "formalSpecPath": "formal-spec.json",
   "relayConfigPath": "relay-config.json",
   "canonicalRules": [
     { "id": "bbm", "aliases": ["base", "bbm-ca"], "order": 2, "isParticleConserving": true, "isSelfInverse": true, "table": [0, 8, 4, 3, 2, 5, 9, 7, 1, 6, 10, 11, 12, 13, 14, 15] },

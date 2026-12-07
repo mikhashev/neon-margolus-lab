@@ -2,6 +2,14 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [2.3.0] — 2026-12-07
+### Phase 6: Mathlib-Free Lean 4 Formal Core & TypeScript Differential Oracle
+- Added standalone, Mathlib-free Lean `4.36.0` formalization in `lean-core/` (`NeonCore/Block.lean`, `NeonCore/Rules.lean`, `NeonCore/Torus.lean`, `NeonCore/VerifyAxioms.lean`):
+  - Universal kernel-checked proofs over **all** even torus dimensions `(W, H >= 2)`, all `2^{W*H}` lattice configurations, both partition phases (`0`/`1`), and arbitrary step horizons `n`: exact rule bijectivity & order/conservation properties for all 5 canonical rules (`bbmRule`, `rotationCwRule`, `crittersRule`, `hppGasRule`, `singleRotationRule`), exact forward/backward step reversibility (`stepBackwardN_stepForwardN`, `stepForwardN_stepBackwardN`), and particle-number conservation (`stepForwardN_preserves_liveCount`, `stepBackwardN_preserves_liveCount`).
+  - Verified `37` theorems in `VerifyAxioms.lean` with `0` `sorry`, zero `native_decide`, and standard Lean axioms only (`propext`, `Classical.choice`, `Quot.sound`).
+- Compiled `margolus-oracle` (`NeonCore/Main.lean`) as a persistent line-delimited JSON stdio oracle and added `tests/lean-differential.test.ts` verifying `0` bit mismatches against `src/core/rules.ts` (135 canonical, conservative, arbitrary, and non-bijective rules) and `src/core/engine.ts` (`> 2,900` randomized multi-grid forward/backward toroidal steps).
+- Added `scripts/verify-lean.ts` (`npm run verify:lean`, `npm run verify:lean:write`), generated `public/formal-spec.json` (`formalSpecHash` SHA-256), wired GitHub Actions CI (`.github/workflows/verify-lean.yml`), and added optional `formalProof` attestation (`{ theorem, specHash, leanVersion, axiomsVerified, proofUrl? }`) across `src/core/submission.ts`, `AgentProtocol.ts` (`2.3.0`), `scripts/run-experiment.ts` (`--formal-proof`), `scripts/verify-submissions.ts`, `worker/` (`RELAY_VERSION = 2.3.0`), and synced documentation.
+
 ## [2.2.0] — 2026-12-07
 ### Agent Evaluation Polygon: Run Passport, Replay-Verified Traces & Docs Sync
 - Added deterministic offline command-log replayer (`src/core/commandReplay.ts`) mirroring all Agent Control Protocol simulation/physics/rule operations with exact `ok` and error `code` verification and cell-step budget estimation (`estimateCommandLogCellSteps`).

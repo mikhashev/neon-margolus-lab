@@ -81,7 +81,7 @@ Closed the remaining dynamical-verification gaps and turned the lab into a repro
 
 ---
 
-## Phase 6: Lean 4 Formal Core & TypeScript Differential Oracle (`v2.3.0`) *(Planned)*
+## Phase 6: Lean 4 Formal Core & TypeScript Differential Oracle (`v2.3.0`) *(Implemented)*
 
 Establish machine-checked mathematical proofs over **all** even torus dimensions $(W, H \ge 2)$, all $2^{W \cdot H}$ configurations, both phases, and arbitrary step horizons $n \in \mathbb{N}$, directly linked to the TypeScript simulation engine via differential testing:
 

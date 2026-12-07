@@ -23,6 +23,7 @@ import {
   computeStateHash,
   type SubmissionAuthorType,
   type SubmissionBenchmarkRun,
+  type SubmissionFormalProof,
   type SubmissionPhysicsOptions,
   type SubmissionReference,
   type SubmissionRunPassportInput,
@@ -81,6 +82,7 @@ export interface HeadlessRunOptions {
   references: SubmissionReference[];
   runPassport: SubmissionRunPassportInput | null;
   benchmarkRun: SubmissionBenchmarkRun | null;
+  formalProof: SubmissionFormalProof | null;
   submissionRevSteps: number;
   submit: boolean;
   relayUrl: string | null;
@@ -180,6 +182,7 @@ export function formatCliHelp(): string {
     '  --reasoning-effort <string>    Passport shorthand: reasoning effort level',
     '  --temperature <float>          Passport shorthand: sampling temperature (0..5)',
     '  --max-tokens <int>             Passport shorthand: max token limit',
+    '  --formal-proof <json|file>     Lean 4 formalProof attestation object or JSON file',
     '  --submission-rev-steps <1..2000> Reversibility check horizon in submission (default: 100)',
     '  --submit                       POST built submission directly to relay',
     '  --relay <url>                  Override relay base URL (defaults to public/relay-config.json)',
@@ -268,6 +271,7 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     references: [],
     runPassport: null,
     benchmarkRun: null,
+    formalProof: null,
     submissionRevSteps: 100,
     submit: false,
     relayUrl: null,
@@ -514,6 +518,14 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
           throw new Error('--benchmark must be a JSON object.');
         }
         opts.benchmarkRun = parsed as SubmissionBenchmarkRun;
+        break;
+      }
+      case '--formal-proof': {
+        const parsed = readJsonArgOrFile(val, '--formal-proof');
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new Error('--formal-proof must be a JSON object.');
+        }
+        opts.formalProof = parsed as SubmissionFormalProof;
         break;
       }
       case '--model':
@@ -770,6 +782,7 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
       ...(opts.references.length > 0 ? { references: opts.references } : {}),
       ...(opts.runPassport ? { runPassport: opts.runPassport } : {}),
       ...(opts.benchmarkRun ? { benchmarkRun: opts.benchmarkRun } : {}),
+      ...(opts.formalProof ? { formalProof: opts.formalProof } : {}),
     });
     const verification = verifySubmission(bundle.submission);
     if (!verification.valid) {

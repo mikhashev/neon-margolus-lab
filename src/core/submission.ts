@@ -170,6 +170,14 @@ export interface SubmissionRunPassport {
   maxTokens?: number | null;
 }
 
+export interface SubmissionFormalProof {
+  theorem: string;
+  specHash: string;
+  leanVersion: string;
+  axiomsVerified: boolean;
+  proofUrl?: string | null;
+}
+
 export type SubmissionRunPassportInput = Omit<SubmissionRunPassport, 'provenance'> & {
   provenance?: 'self-reported';
 };
@@ -270,6 +278,7 @@ export interface ExperimentSubmissionV1 {
   references?: SubmissionReference[];
   runPassport?: SubmissionRunPassport;
   benchmarkRun?: SubmissionBenchmarkRun;
+  formalProof?: SubmissionFormalProof;
 }
 
 export interface BuildSubmissionInput {
@@ -284,6 +293,7 @@ export interface BuildSubmissionInput {
   references?: SubmissionReference[];
   runPassport?: SubmissionRunPassportInput;
   benchmarkRun?: SubmissionBenchmarkRun;
+  formalProof?: SubmissionFormalProof;
 }
 
 export interface BuiltSubmissionBundle {
@@ -333,6 +343,7 @@ export interface CommunityIndexEntry {
   physics?: SubmissionClaimedPhysics;
   runPassport?: SubmissionRunPassport;
   benchmarkSummary?: CommunityBenchmarkSummary;
+  formalProof?: SubmissionFormalProof;
 }
 
 const DOI_REGEX = /^10\.\d{4,9}\/\S+$/;
@@ -487,6 +498,63 @@ export function validateRunPassport(
   }
 
   return errors.length === 0 ? out : undefined;
+}
+
+const FORMAL_THEOREM_REGEX = /^[A-Za-z][A-Za-z0-9_.]{2,159}$/;
+const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
+
+export function validateFormalProof(
+  raw: unknown,
+  errors: string[],
+): SubmissionFormalProof | undefined {
+  if (!isPlainObject(raw)) {
+    errors.push('Field "formalProof" must be a JSON object.');
+    return undefined;
+  }
+
+  const theorem = typeof raw.theorem === 'string' ? raw.theorem.trim() : '';
+  if (!FORMAL_THEOREM_REGEX.test(theorem)) {
+    errors.push('Field "formalProof.theorem" must match /^[A-Za-z][A-Za-z0-9_.]{2,159}$/.');
+  }
+
+  const specHash = typeof raw.specHash === 'string' ? raw.specHash.trim() : '';
+  if (!SHA256_HEX_REGEX.test(specHash)) {
+    errors.push('Field "formalProof.specHash" must be a 64-character lowercase hex SHA-256 digest.');
+  }
+
+  const leanVersion = typeof raw.leanVersion === 'string' ? raw.leanVersion.trim() : '';
+  if (leanVersion.length === 0 || leanVersion.length > 40) {
+    errors.push('Field "formalProof.leanVersion" must be a non-empty string (<= 40 chars).');
+  }
+
+  if (typeof raw.axiomsVerified !== 'boolean') {
+    errors.push('Field "formalProof.axiomsVerified" must be a boolean.');
+  }
+
+  let proofUrl: string | null | undefined;
+  if (raw.proofUrl !== undefined) {
+    if (raw.proofUrl === null) {
+      proofUrl = null;
+    } else if (
+      typeof raw.proofUrl !== 'string' ||
+      raw.proofUrl.trim().length > 300 ||
+      !raw.proofUrl.trim().startsWith('https://')
+    ) {
+      errors.push('Field "formalProof.proofUrl" must be null or an https:// URL (<= 300 chars).');
+    } else {
+      proofUrl = raw.proofUrl.trim();
+    }
+  }
+
+  if (errors.length > 0) return undefined;
+
+  return {
+    theorem,
+    specHash,
+    leanVersion,
+    axiomsVerified: raw.axiomsVerified as boolean,
+    ...(proofUrl !== undefined ? { proofUrl } : {}),
+  };
 }
 
 export function validateBenchmarkRun(
@@ -869,6 +937,11 @@ export function formatSubmissionIssueMarkdown(
           `- **Benchmark Run:** task=\`${submission.benchmarkRun.taskId}\`, seed=\`${submission.benchmarkRun.seed}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\`${submission.benchmarkRun.failureReason ? `, reason="${submission.benchmarkRun.failureReason}"` : ''}`,
         ]
       : []),
+    ...(submission.formalProof
+      ? [
+          `- **Formal Proof:** theorem=\`${submission.formalProof.theorem}\`, lean=\`${submission.formalProof.leanVersion}\`, axiomsVerified=\`${String(submission.formalProof.axiomsVerified)}\`, specHash=\`${submission.formalProof.specHash.slice(0, 16)}...\``,
+        ]
+      : []),
     `- **State Hash:** \`${c.stateHash}\``,
     ...(reproductionUrl ? [`- **Reproduce Live:** ${reproductionUrl}`] : []),
     '',
@@ -923,6 +996,15 @@ export function buildSubmissionFromEngine(
     );
     if (passErrors.length > 0 || !runPassport) {
       throw new Error(passErrors.join(' '));
+    }
+  }
+
+  let formalProof: SubmissionFormalProof | undefined;
+  if (input.formalProof !== undefined) {
+    const fpErrors: string[] = [];
+    formalProof = validateFormalProof(input.formalProof, fpErrors);
+    if (fpErrors.length > 0 || !formalProof) {
+      throw new Error(fpErrors.join(' '));
     }
   }
 
@@ -1101,6 +1183,7 @@ export function buildSubmissionFromEngine(
     ...(references && references.length > 0 ? { references } : {}),
     ...(runPassport ? { runPassport } : {}),
     ...(benchmarkRun ? { benchmarkRun } : {}),
+    ...(formalProof ? { formalProof } : {}),
   };
 
   const json = JSON.stringify(submission, null, 2);
@@ -1705,6 +1788,9 @@ export function verifySubmission(
   if (raw.benchmarkRun !== undefined) {
     validatedBench = validateBenchmarkRun(raw.benchmarkRun, errors);
   }
+  if (raw.formalProof !== undefined) {
+    validateFormalProof(raw.formalProof, errors);
+  }
   if (typeof raw.submittedAt !== 'string' || Number.isNaN(Date.parse(raw.submittedAt))) {
     errors.push('Field "submittedAt" must be a valid ISO timestamp.');
   }
@@ -1990,6 +2076,7 @@ export function toCommunityIndexEntry(
       : {}),
     ...(submission.claimed.physics ? { physics: submission.claimed.physics } : {}),
     ...(submission.runPassport ? { runPassport: submission.runPassport } : {}),
+    ...(submission.formalProof ? { formalProof: submission.formalProof } : {}),
     ...(submission.benchmarkRun
       ? {
           benchmarkSummary: {

@@ -7,7 +7,7 @@ import {
   verifySubmission,
 } from '../../src/core/submission.ts';
 
-export const RELAY_VERSION = '2.2.0';
+export const RELAY_VERSION = '2.3.0';
 export const MAX_BODY_BYTES = 512 * 1024;
 export const MAX_EDGE_CELL_STEPS = 25_000_000;
 

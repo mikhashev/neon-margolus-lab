@@ -317,8 +317,10 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
     expect(llms).toContain(`Version: \`${AGENT_PROTOCOL_VERSION}\``);
     expect(llms).toContain('benchmarks/tasks.json');
+    expect(llms).toContain('formal-spec.json');
     expect(llms).toContain('runPassport');
     expect(llms).toContain('benchmarkRun');
+    expect(llms).toContain('formalProof');
 
     const readme = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf-8');
     expect(readme).toContain(`v${AGENT_PROTOCOL_VERSION}`);
@@ -329,6 +331,13 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     ) as { version: string; tasks: unknown[] };
     expect(tasks.version).toBe(AGENT_PROTOCOL_VERSION);
     expect(tasks.tasks.length).toBeGreaterThanOrEqual(5);
+
+    const formalSpec = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'public/formal-spec.json'), 'utf-8'),
+    ) as { version: string; sorryCount: number; theorems: unknown[] };
+    expect(formalSpec.version).toBe(AGENT_PROTOCOL_VERSION);
+    expect(formalSpec.sorryCount).toBe(0);
+    expect(formalSpec.theorems.length).toBeGreaterThanOrEqual(20);
     expect(llms).toContain('Model Scope');
     expect(llms).toContain('toy research model');
     expect(llms).toContain('E_RULE_NOT_REVERSIBLE');

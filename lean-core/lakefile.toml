@@ -1,0 +1,10 @@
+name = "neon_core"
+version = "0.1.0"
+defaultTargets = ["margolus-oracle"]
+
+[[lean_lib]]
+name = "NeonCore"
+
+[[lean_exe]]
+name = "margolus-oracle"
+root = "NeonCore.Main"

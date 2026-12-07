@@ -1,0 +1,47 @@
+name: Verify Lean 4 Formal Core & Differential Oracle
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - 'lean-core/**'
+      - 'src/core/**'
+      - 'scripts/verify-lean.ts'
+      - 'public/formal-spec.json'
+      - 'tests/lean-differential.test.ts'
+      - '.github/workflows/verify-lean.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-lean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install elan (Lean version manager)
+        run: |
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build Lean 4 formal core, check zero-sorry & axioms, verify formalSpecHash
+        run: node scripts/verify-lean.ts --check-spec
+
+      - name: Run TS-vs-Lean differential oracle conformance tests
+        env:
+          NEON_REQUIRE_LEAN: '1'
+        run: npx vitest run tests/lean-differential.test.ts

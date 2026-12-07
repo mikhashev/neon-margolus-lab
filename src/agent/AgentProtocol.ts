@@ -7,11 +7,13 @@ import {
   MIN_HYPOTHESIS_LENGTH,
   type SubmissionAuthorType,
   type SubmissionBenchmarkRun,
+  type SubmissionFormalProof,
   type SubmissionPhysicsOptions,
   type SubmissionReference,
   type SubmissionRunPassportInput,
   isPlaceholderHypothesis,
   validateBenchmarkRun,
+  validateFormalProof,
   validateReferences,
   validateRunPassport,
 } from '../core/submission.ts';
@@ -35,7 +37,7 @@ import type {
 } from '../core/types.ts';
 
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '2.2.0';
+export const AGENT_PROTOCOL_VERSION = '2.3.0';
 
 export type AgentOperationScope =
   | 'current-field'
@@ -99,6 +101,7 @@ export type AgentCommand =
       references?: SubmissionReference[];
       runPassport?: SubmissionRunPassportInput;
       benchmarkRun?: SubmissionBenchmarkRun;
+      formalProof?: SubmissionFormalProof;
     }
   | {
       op: 'submitExperiment';
@@ -111,6 +114,7 @@ export type AgentCommand =
       references?: SubmissionReference[];
       runPassport?: SubmissionRunPassportInput;
       benchmarkRun?: SubmissionBenchmarkRun;
+      formalProof?: SubmissionFormalProof;
       relayUrl?: string;
     }
   | { op: 'listCommunityExperiments' }
@@ -338,9 +342,9 @@ export const AGENT_PROTOCOL_SCHEMA = {
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
     buildSubmission:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun } — packages current state + verified metrics, claimed.physics, optional self-reported runPassport & replay-verified benchmarkRun into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof } — packages current state + verified metrics, claimed.physics, optional self-reported runPassport, replay-verified benchmarkRun & formalProof attestation into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
     submitExperiment:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, relayUrl?: string } — packages and POSTs verified submission (including PASS or FAIL benchmarkRun) directly to the anonymous HTTP relay',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof, relayUrl?: string } — packages and POSTs verified submission (including PASS or FAIL benchmarkRun) directly to the anonymous HTTP relay',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
     measurePhysics:
@@ -756,6 +760,7 @@ function validateSubmissionMetaArgs(cmd: {
   references?: unknown;
   runPassport?: unknown;
   benchmarkRun?: unknown;
+  formalProof?: unknown;
 }): Omit<BuildSubmissionInput, 'labVersion'> {
   if (cmd.title !== undefined) {
     if (typeof cmd.title !== 'string') {
@@ -847,6 +852,15 @@ function validateSubmissionMetaArgs(cmd: {
     }
   }
 
+  let formalProof: SubmissionFormalProof | undefined;
+  if (cmd.formalProof !== undefined) {
+    const fpErrors: string[] = [];
+    formalProof = validateFormalProof(cmd.formalProof, fpErrors);
+    if (fpErrors.length > 0 || !formalProof) {
+      throw new AgentProtocolError('E_INVALID_ARGS', fpErrors.join(' '));
+    }
+  }
+
   return {
     title: cmd.title,
     author: cmd.author,
@@ -857,6 +871,7 @@ function validateSubmissionMetaArgs(cmd: {
     ...(references ? { references } : {}),
     ...(runPassport ? { runPassport } : {}),
     ...(benchmarkRun ? { benchmarkRun } : {}),
+    ...(formalProof ? { formalProof } : {}),
   };
 }
 

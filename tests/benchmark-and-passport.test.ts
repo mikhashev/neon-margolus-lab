@@ -388,4 +388,48 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('validates formalProof attestation metadata and rejects malformed specHash or theorem names', () => {
+    const spec = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'public/formal-spec.json'), 'utf-8'),
+    ) as { formalSpecHash: string; leanVersion: string };
+
+    const engine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    applyPreset(engine, 'single', 'fp-seed', 0);
+    const bundle = buildSubmissionFromEngine(
+      engine,
+      { seed: 'fp-seed', density: 0, preset: 'single', edited: false },
+      {
+        title: 'Formal Attested BBM Step Check',
+        author: 'lean-agent',
+        authorType: 'agent',
+        hypothesis: 'BBM-CA reversible step preserves liveCount and reverses over all even torus sizes.',
+        labVersion: '2.3.0',
+        formalProof: {
+          theorem: 'NeonCore.stepBackwardN_stepForwardN',
+          specHash: spec.formalSpecHash,
+          leanVersion: spec.leanVersion,
+          axiomsVerified: true,
+          proofUrl: 'https://mikhashev.github.io/neon-margolus-lab/formal-spec.json',
+        },
+      },
+    );
+
+    expect(bundle.issueMarkdown).toContain('**Formal Proof:**');
+    const okCheck = verifySubmission(bundle.submission);
+    expect(okCheck.valid).toBe(true);
+    expect(okCheck.submission?.formalProof?.theorem).toBe('NeonCore.stepBackwardN_stepForwardN');
+
+    const bad = JSON.parse(bundle.json) as {
+      formalProof: { specHash: string; axiomsVerified: unknown; proofUrl: string };
+    };
+    bad.formalProof.specHash = 'not-a-sha256';
+    bad.formalProof.axiomsVerified = 'yes';
+    bad.formalProof.proofUrl = 'http://insecure.example.com/';
+    const badCheck = verifySubmission(bad);
+    expect(badCheck.valid).toBe(false);
+    expect(badCheck.errors.some((e) => e.includes('formalProof.specHash'))).toBe(true);
+    expect(badCheck.errors.some((e) => e.includes('formalProof.axiomsVerified'))).toBe(true);
+    expect(badCheck.errors.some((e) => e.includes('formalProof.proofUrl'))).toBe(true);
+  });
 });
