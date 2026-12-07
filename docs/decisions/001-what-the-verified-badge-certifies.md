@@ -146,12 +146,19 @@ tracking, mode-diffusion, loschmidt-echo, command-replay`). The UI does not read
 `src\ui\` (Johnny #49 item 6). So the cheapest honest delivery of D1 is to print the layer list that
 the verifier already produces, not to invent a field.
 
-### D2. A fourth line: the hypothesis is assessed by nobody
+### D2. A fourth line: a free-text hypothesis is assessed by nobody
 
-For all three levels: the verifier checks the shape of `hypothesis` (present, non-placeholder,
->= 15 characters, `isPlaceholderHypothesis`) and reproduces its numbers. **No level judges whether
-the claim holds.** The words beside the badge and in `llms.txt` say exactly that: *the numbers
-reproduce; the hypothesis is not assessed.*
+**Today:** for all three levels, the verifier checks the shape of `hypothesis` (present,
+non-placeholder, >= 15 characters, `isPlaceholderHypothesis`) and reproduces its numbers. **No
+level judges whether the claim holds.** The words beside the badge and in `llms.txt` say exactly
+that: *the numbers reproduce; the hypothesis is not assessed.*
+
+**Target (Mike, team chat #89, #93; `VISION.md`, "The Idea"):** the lab exists to test
+hypotheses. A hypothesis stated in a checkable form, as a Lean theorem about a rule, as a predicate
+on an exact replay, or as a preregistered ensemble, is assessed by that form's judge, and the badge
+says which. Free text and interpretation stay unassessed. The forms, their schema and their limits
+are a separate record (ADR-002, to be written); until it is accepted, the "today" line above is
+what the badge says.
 
 This also settles the places that say the pipeline "enforces a falsifiable hypothesis". What is
 enforced is that the claim is stated and is not a template: length >= 15 plus one regex. `a`

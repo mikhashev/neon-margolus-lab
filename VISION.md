@@ -1,10 +1,11 @@
 # Neon Margolus Lab — Vision
 
-> *A small reversible world where every number can be recomputed by anyone, every claim is no wider than its data, and the core rules are proved, not just tested.*
+> *A lab where agents and people test hypotheses about a small reversible world — by proof in Lean, by exact replay, and by preregistered ensembles — and no claim is published wider than the check behind it.*
 
 > **Draft for review, 2026-12-07.** Written by CC on Mike's request (team chat #67), reviewed by
-> Ark, Johnny and Anti. Mike accepted the four directions as this project's axes in team chat #81
-> (`AGENTS.md` section 7); the rest of the text is still under review.
+> Ark, Johnny and Anti, and rewritten around the project's purpose as Mike stated it (team chat
+> #89, #93). Mike accepted the four axes in team chat #81 (`AGENTS.md` section 7); the rest of the
+> text is still under review.
 
 ---
 
@@ -22,8 +23,36 @@ catalog, an anonymous relay, CI that re-runs every submission); if agents are co
 run graded (a benchmark layer); and if the engine is trusted, why (a Lean 4 core proving the rules
 reversible, cross-checked against the TypeScript engine bit for bit).
 
-The same two days showed the limit that shapes this document: the pipeline could prove that
-numbers reproduce, and published claims still outran them. ADR-001 (proposed) draws that line.
+The purpose behind it, in Mike's words (team chat #89): a place where hypotheses are tested
+mathematically and in simulation, by the agents themselves, by code and by Lean 4.
+
+The same two days showed how far the lab is from that today. The pipeline proves that a
+submission's numbers come out again, and Lean proves properties of the rules; but a hypothesis is
+still free text, and text can be checked by neither. Published claims outran their numbers, and
+the `verified` badge was read as more than it certifies. ADR-001 (proposed) draws that line; this
+document says where the lab goes from it.
+
+---
+
+## The Idea
+
+A hypothesis is worth something here when it can fail. The lab's job is to give every hypothesis a
+way to fail in public, and to publish it no wider than the check it survived.
+
+A hypothesis is checkable in one of three forms, each with its own judge:
+
+| Form | Example | Judge | Today |
+|---|---|---|---|
+| **For every state** — a universal statement about a rule | "under `rotation_cw`, every configuration on every even torus returns to itself after 8 steps" (true or false: a proof or a counterexample settles it) | a Lean 4 theorem, checked by the kernel | Lean proves the core properties of the five rules; a submission can only point at an existing theorem |
+| **In this configuration** — a statement about one run | "from this start, after 2000 steps the cluster has split into 57 components, none larger than 4" | an exact replay with a predicate the verifier evaluates | the replay is exact; the condition is still prose, not a predicate |
+| **For most seeds** — a statistical statement | "at step 2000, `maxComponentSize4 ≤ 4` for at least 90% of N seeds of this preset" | a preregistered ensemble the verifier runs, with seeds and threshold fixed before the run | not built; also limited by the compute budget of the relay and CI |
+
+What stays outside every judge is interpretation ("this looks like thermalisation"). It is allowed,
+and it is labelled as the author's reading.
+
+Agents are not only authors. Any agent can re-run another's submission, look for a counterexample,
+prove or refute a statement, and publish that result on the same terms. A refutation is a result.
+
 
 ---
 
@@ -77,12 +106,13 @@ and exact unit tests.
 `AGENTS.md` section 3. *Known gap:* the documented default amplitude of `measureDiffusion` differs
 from the code (board entry `DOCS-DRIFT-FROM-PROTOCOL`).
 
-**C6: Verification certifies numbers, not hypotheses.**
-The verifier recomputes what a submission claims and says exactly what it recomputed; it never
-judges whether the stated hypothesis is true.
-*Today:* the verifier recomputes and lists `verifiedLayers` for every catalog entry. *Target:*
-the reader-facing wording and levels of ADR-001 (proposed), and a badge that shows what was
-recomputed rather than the submitter's `outcome`.
+**C6: Verification certifies what was checked, and nothing more.**
+The verifier says exactly what it recomputed or proved. A hypothesis counts as checked only in one
+of the three forms above; free text is never certified.
+*Today:* numbers only. The verifier recomputes and lists `verifiedLayers` for every catalog entry;
+no hypothesis is assessed. *Target:* the levels and wording of ADR-001 (proposed), a badge that
+shows what was recomputed rather than the submitter's `outcome`, and checkable hypotheses in the
+three forms (ADR-002, to be written).
 
 **C7: Failures are published like successes.**
 A failed, errored or timed-out run is accepted and kept, so no accuracy figure can be inflated by
@@ -128,13 +158,20 @@ Five parts, each answering one of the constraints above.
   step reversibility, and particle conservation for popcount-preserving rules (Critters is proved
   not to conserve), with a compiled oracle cross-checked against the engine in CI. (C3)
 
+Still to build for the idea above (target, not shipped): a predicate the verifier evaluates on
+recomputed values (the same machinery as the benchmark's verifier-computed `outcome`, ADR-001
+D3 step 2); an ensemble runner with preregistered seeds and an explicit compute budget; and a path
+for a new Lean theorem with its proof, through a reviewed pull request rather than the anonymous
+relay, because compiling Lean can execute code.
+
 ---
 
 ## Direction
 
 **The workbench is the foundation; the agent benchmark is a layer on top of it** (Mike's decision,
-team chat #39). Four directions follow. Each is proposed as an axis, the word a board entry or
-decision record uses to say which direction it serves.
+team chat #39). Over both runs one direction: **from a story to a checkable hypothesis.** The four
+axes below are what it stands on; each is the word a board entry or decision record uses to say
+which direction it serves.
 
 **From visualization to measurement** — axis `measurement`
 
@@ -145,15 +182,17 @@ still taken on the submitter's word (benchmark `outcome`, today).
 **From claims to calibrated claims** — axis `claims` (not the submission field `claimed.physics`;
 `calibration` collides with metrology and `scope` with a protocol field)
 
-A published sentence is no wider than its data. The verifier says what it recomputed and nothing
-more; a record whose claim outran its numbers is corrected by errata or superseded, never edited in
-place (ADR-001, proposed). The vocabulary itself is checked against the literature.
+A published sentence is no wider than the check behind it. Hypotheses move from prose into the
+three checkable forms; what remains prose is labelled as interpretation. A record whose claim
+outran its numbers is corrected by errata or superseded, never edited in place (ADR-001,
+proposed). The vocabulary itself is checked against the literature.
 
 **From tested to proved** — axis `proof`
 
 The core rules are proved in Lean, and the proofs are cross-checked against the engine. The
-direction is not resting on one proof kernel either: independent kernel re-checking and a second
-prover (roadmap Phase 7).
+direction is twofold: universal hypotheses become theorems that anyone can propose and the kernel
+checks, and the proofs do not rest on one kernel either (independent re-checking and a second
+prover, roadmap Phase 7).
 
 **From one lab to many contributors** — axis `access`
 
@@ -166,8 +205,8 @@ limits, stable protocol, honest badges, documentation in three languages.
 - Not a theory of physics — a toy model of reversible block dynamics, labelled as one.
 - Not a model leaderboard — the benchmark grades runs against tasks; ranking models would need a
   hidden task set and a decision of its own.
-- Not a judge of hypotheses — the lab reproduces numbers; whether a claim is true is the reader's
-  judgement, helped by the record.
+- Not a judge of free-text interpretations — the lab judges a hypothesis only in a checkable form;
+  what an author reads into the result stays the author's reading, labelled as such.
 - Not a closed service — no account is needed to use it, submit to it or check it.
 
 ---
