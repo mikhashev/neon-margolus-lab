@@ -5,9 +5,11 @@ on:
     types: [opened, edited, labeled]
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  group: verify-issue-${{ github.event.issue.number }}-${{ github.event.action }}
+  cancel-in-progress: false
 
 jobs:
   verify-on-issue:
@@ -16,6 +18,10 @@ jobs:
       (contains(github.event.issue.labels.*.name, 'community-submission') ||
        contains(github.event.issue.body, 'neon-margolus-submission'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -66,6 +72,11 @@ jobs:
   publish-pr-on-approved:
     if: github.event.action == 'labeled' && github.event.label.name == 'approved'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
     steps:
       - name: Check maintainer permission
         env:

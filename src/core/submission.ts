@@ -1,6 +1,7 @@
 import {
   type BenchmarkCommandLogEntry,
   MAX_COMMAND_LOG_LENGTH,
+  estimateCommandLogCellSteps,
   replayCommandLog,
 } from './commandReplay.ts';
 import { MargolusEngine } from './engine.ts';
@@ -32,6 +33,8 @@ export const REPO_NAME = 'neon-margolus-lab';
 export const LIVE_LAB_URL = 'https://mikhashev.github.io/neon-margolus-lab/';
 export const MAX_GITHUB_URL_LENGTH = 6500;
 export const MAX_SPARSE_COORDS = 2048;
+export const MAX_EDGE_CELL_STEPS = 25_000_000;
+export const MAX_CI_CELL_STEPS = 50_000_000;
 
 const VALID_FIELD_SIZES = new Set<number>([64, 128, 256, 512]);
 const VALID_PRESETS = new Set<PresetId>(['single', 'colliding', 'cluster', 'random', 'empty']);
@@ -257,9 +260,38 @@ export function isPlaceholderHypothesis(text: string): boolean {
   return /^Reproducible \d+x\d+ Margolus trajectory observation at step -?\d+\.?$/i.test(trimmed);
 }
 
+export interface FormalSpecReference {
+  formalSpecHash: string;
+  leanVersion: string;
+  theorems: ReadonlyArray<string | { name: string }>;
+}
+
+export type FormalProofVerificationStatus = 'verified-against-spec' | 'unverified-attestation';
+
+export function evaluateFormalProofStatus(
+  formalProof: SubmissionFormalProof,
+  formalSpec?: FormalSpecReference,
+): FormalProofVerificationStatus {
+  if (!formalSpec || !formalProof.axiomsVerified) {
+    return 'unverified-attestation';
+  }
+  if (
+    formalProof.specHash !== formalSpec.formalSpecHash ||
+    formalProof.leanVersion !== formalSpec.leanVersion
+  ) {
+    return 'unverified-attestation';
+  }
+  const hasTheorem = formalSpec.theorems.some((entry) =>
+    typeof entry === 'string' ? entry === formalProof.theorem : entry.name === formalProof.theorem,
+  );
+  return hasTheorem ? 'verified-against-spec' : 'unverified-attestation';
+}
+
 export interface VerifySubmissionOptions {
   requireHypothesis?: boolean;
   requirePhysics?: boolean;
+  maxCellSteps?: number;
+  formalSpec?: FormalSpecReference;
 }
 
 export interface ExperimentSubmissionV1 {
@@ -314,6 +346,7 @@ export interface SubmissionVerificationResult {
   recomputed?: SubmissionClaimedMetrics;
   engine?: MargolusEngine;
   submission?: ExperimentSubmissionV1;
+  formalProofStatus?: FormalProofVerificationStatus;
 }
 
 export interface CommunityIndexEntry {
@@ -344,6 +377,7 @@ export interface CommunityIndexEntry {
   runPassport?: SubmissionRunPassport;
   benchmarkSummary?: CommunityBenchmarkSummary;
   formalProof?: SubmissionFormalProof;
+  formalProofStatus?: FormalProofVerificationStatus;
 }
 
 const DOI_REGEX = /^10\.\d{4,9}\/\S+$/;
@@ -875,28 +909,177 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 }
 
 /**
+ * Strips control characters, collapses line breaks, neutralizes @mentions,
+ * and escapes Markdown/HTML metacharacters for untrusted inline prose.
+ */
+export function sanitizeMarkdownInline(raw: string): string {
+  return raw
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .replace(/@([A-Za-z0-9_-])/g, '@\u200B$1')
+    .replace(/([\\`*_{}\[\]()#<>!|~])/g, '\\$1');
+}
+
+/**
+ * Sanitizes untrusted text for single-backtick Markdown inline code spans (also safe inside tables).
+ */
+export function sanitizeCodeSpan(raw: string): string {
+  return raw
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .replace(/`/g, "'")
+    .replace(/\|/g, '\\|')
+    .replace(/@([A-Za-z0-9_-])/g, '@\u200B$1');
+}
+
+/**
+ * Sanitizes untrusted submission titles for GitHub Issue titles.
+ */
+export function sanitizeIssueTitle(raw: string): string {
+  return raw
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .replace(/@([A-Za-z0-9_-])/g, '@\u200B$1')
+    .slice(0, 140);
+}
+
+/**
+ * Estimates worst-case total cell-steps needed to verify a candidate submission bundle
+ * across initial reconstruction, reversibility check, physics measurements, and benchmark replay.
+ */
+export function estimateSubmissionCellSteps(candidate: unknown): number | null {
+  if (!isPlainObject(candidate)) return null;
+  const repro = candidate.reproduction;
+  if (!isPlainObject(repro)) return null;
+
+  let width: unknown;
+  let height: unknown;
+  let presetSteps = 0;
+
+  if (repro.mode === 'snapshot') {
+    const snap = repro.snapshot;
+    if (!isPlainObject(snap)) return null;
+    width = snap.width;
+    height = snap.height;
+  } else {
+    width = repro.width;
+    height = repro.height;
+    if (repro.mode === 'preset') {
+      if (typeof repro.steps !== 'number' || !Number.isFinite(repro.steps) || repro.steps < 0) {
+        return null;
+      }
+      presetSteps = repro.steps;
+    }
+  }
+
+  const revSteps = candidate.reversibilityCheckSteps;
+  if (
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    typeof revSteps !== 'number' ||
+    !Number.isFinite(revSteps) ||
+    revSteps <= 0
+  ) {
+    return null;
+  }
+
+  let dynamicalSteps = 0;
+  const claimed = candidate.claimed;
+  if (isPlainObject(claimed) && isPlainObject(claimed.physics)) {
+    const p = claimed.physics;
+    if (isPlainObject(p.tracking)) {
+      const ds = p.tracking.deltaSteps;
+      if (typeof ds === 'number' && Number.isFinite(ds) && ds > 0) {
+        dynamicalSteps += ds;
+      }
+    }
+    if (isPlainObject(p.modeDiffusion)) {
+      const md = p.modeDiffusion;
+      if (
+        typeof md.steps === 'number' &&
+        Number.isFinite(md.steps) &&
+        md.steps > 0 &&
+        typeof md.trials === 'number' &&
+        Number.isFinite(md.trials) &&
+        md.trials > 0
+      ) {
+        dynamicalSteps += md.steps * md.trials;
+      }
+    }
+    if (isPlainObject(p.loschmidtEcho)) {
+      const leSteps = p.loschmidtEcho.steps;
+      if (typeof leSteps === 'number' && Number.isFinite(leSteps) && leSteps > 0) {
+        dynamicalSteps += 2 * leSteps;
+      }
+    }
+  }
+
+  let benchCellSteps = 0;
+  const bench = candidate.benchmarkRun;
+  if (isPlainObject(bench)) {
+    const init = bench.initialState;
+    let initW = width;
+    let initH = height;
+    if (isPlainObject(init)) {
+      if (init.mode === 'snapshot' && isPlainObject(init.snapshot)) {
+        const snap = init.snapshot;
+        if (typeof snap.width === 'number' && Number.isFinite(snap.width) && snap.width > 0) initW = snap.width;
+        if (typeof snap.height === 'number' && Number.isFinite(snap.height) && snap.height > 0) initH = snap.height;
+      } else {
+        if (typeof init.width === 'number' && Number.isFinite(init.width) && init.width > 0) initW = init.width;
+        if (typeof init.height === 'number' && Number.isFinite(init.height) && init.height > 0) initH = init.height;
+        if (init.mode === 'preset' && typeof init.steps === 'number' && Number.isFinite(init.steps) && init.steps > 0) {
+          benchCellSteps += initW * initH * init.steps;
+        }
+      }
+    }
+    benchCellSteps += estimateCommandLogCellSteps(initW, initH, bench.commandLog);
+  }
+
+  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps) + benchCellSteps;
+}
+
+/**
  * Formats a verified ExperimentSubmissionV1 bundle into a canonical GitHub Issue Markdown body
  * containing human-readable summary metadata and the machine-parseable fenced JSON block.
  */
 export function formatSubmissionIssueMarkdown(
   submission: ExperimentSubmissionV1,
   extraNote?: string,
+  options?: { formalSpec?: FormalSpecReference },
 ): string {
   const repro = submission.reproduction;
   const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
   const height = repro.mode === 'snapshot' ? repro.snapshot.height : repro.height;
   const c = submission.claimed;
-  const json = JSON.stringify(submission, null, 2);
+  const safeJson = JSON.stringify(submission, null, 2).replace(/`/g, '\\u0060');
   const reproductionUrl = repro.mode === 'preset' ? buildPresetUrl(repro) : null;
   const p = c.physics;
+  const formalStatus = submission.formalProof
+    ? evaluateFormalProofStatus(submission.formalProof, options?.formalSpec)
+    : undefined;
+  const formalLabel =
+    formalStatus === 'verified-against-spec'
+      ? 'Formal Proof (verified against formal-spec.json)'
+      : 'Formal Proof (unverified attestation)';
 
   return [
-    `## ${submission.title}`,
+    `## ${sanitizeMarkdownInline(submission.title)}`,
     '',
     ...(extraNote ? [`> ${extraNote}`, ''] : []),
-    `- **Submission ID:** \`${submission.id}\``,
-    `- **Author:** \`${submission.author}\` (${submission.authorType})`,
-    `- **Hypothesis:** ${submission.hypothesis}`,
+    `- **Submission ID:** \`${sanitizeCodeSpan(submission.id)}\``,
+    `- **Author:** \`${sanitizeCodeSpan(submission.author)}\` (${submission.authorType})`,
+    `- **Hypothesis:** ${sanitizeMarkdownInline(submission.hypothesis)}`,
     `- **Lattice / Step:** \`${width}x${height}\`, step \`${c.stepCount}\`, live cells \`${c.liveCells}\``,
     `- **Rule order:** \`${c.ruleOrder ?? 'N/A'}\` | Reversible: \`${c.isReversible}\` | Particle-conserving: \`${c.isParticleConserving}\``,
     `- **Observables:** \`H_2x2 = ${c.blockEntropyBits.toFixed(6)} bits\`, perimeter \`${c.activePerimeterEdges}\`, reversibility(${submission.reversibilityCheckSteps}): \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\``,
@@ -923,23 +1106,23 @@ export function formatSubmissionIssueMarkdown(
     ...(submission.references && submission.references.length > 0
       ? [
           `- **References (${submission.references.length}):** ${submission.references
-            .map((r) => `${r.authors} (${r.year})${r.doi ? ` [DOI ${r.doi}](https://doi.org/${r.doi})` : r.openAlexId ? ` [OpenAlex ${r.openAlexId}](https://openalex.org/${r.openAlexId})` : ''}`)
+            .map((r) => `${sanitizeMarkdownInline(r.authors)} (${r.year})${r.doi ? ` [DOI ${sanitizeMarkdownInline(r.doi)}](https://doi.org/${encodeURI(r.doi)})` : r.openAlexId ? ` [OpenAlex ${sanitizeMarkdownInline(r.openAlexId)}](https://openalex.org/${encodeURIComponent(r.openAlexId)})` : ''}`)
             .join('; ')}`,
         ]
       : []),
     ...(submission.runPassport
       ? [
-          `- **Run Passport (self-reported):** model=\`${submission.runPassport.model || 'N/A'}\` rev=\`${submission.runPassport.modelRevision || 'N/A'}\`, quant=\`${submission.runPassport.quantFile || 'N/A'}\`, engine=\`${submission.runPassport.inferenceEngine || 'N/A'}\` (\`${submission.runPassport.inferenceEngineVersion || 'N/A'}\`), harness=\`${submission.runPassport.harness || 'N/A'}\`, reasoning=\`${submission.runPassport.reasoningEffort || 'N/A'}\`, temp=\`${submission.runPassport.temperature ?? 'N/A'}\`, maxTokens=\`${submission.runPassport.maxTokens ?? 'N/A'}\``,
+          `- **Run Passport (self-reported):** model=\`${sanitizeCodeSpan(submission.runPassport.model || 'N/A')}\` rev=\`${sanitizeCodeSpan(submission.runPassport.modelRevision || 'N/A')}\`, quant=\`${sanitizeCodeSpan(submission.runPassport.quantFile || 'N/A')}\`, engine=\`${sanitizeCodeSpan(submission.runPassport.inferenceEngine || 'N/A')}\` (\`${sanitizeCodeSpan(submission.runPassport.inferenceEngineVersion || 'N/A')}\`), harness=\`${sanitizeCodeSpan(submission.runPassport.harness || 'N/A')}\`, reasoning=\`${sanitizeCodeSpan(submission.runPassport.reasoningEffort || 'N/A')}\`, temp=\`${submission.runPassport.temperature ?? 'N/A'}\`, maxTokens=\`${submission.runPassport.maxTokens ?? 'N/A'}\``,
         ]
       : []),
     ...(submission.benchmarkRun
       ? [
-          `- **Benchmark Run:** task=\`${submission.benchmarkRun.taskId}\`, seed=\`${submission.benchmarkRun.seed}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\`${submission.benchmarkRun.failureReason ? `, reason="${submission.benchmarkRun.failureReason}"` : ''}`,
+          `- **Benchmark Run:** task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\`${submission.benchmarkRun.failureReason ? `, reason="${sanitizeMarkdownInline(submission.benchmarkRun.failureReason)}"` : ''}`,
         ]
       : []),
     ...(submission.formalProof
       ? [
-          `- **Formal Proof:** theorem=\`${submission.formalProof.theorem}\`, lean=\`${submission.formalProof.leanVersion}\`, axiomsVerified=\`${String(submission.formalProof.axiomsVerified)}\`, specHash=\`${submission.formalProof.specHash.slice(0, 16)}...\``,
+          `- **${formalLabel}:** theorem=\`${sanitizeCodeSpan(submission.formalProof.theorem)}\`, lean=\`${sanitizeCodeSpan(submission.formalProof.leanVersion)}\`, axiomsVerified=\`${String(submission.formalProof.axiomsVerified)}\`, specHash=\`${sanitizeCodeSpan(submission.formalProof.specHash.slice(0, 16))}...\``,
         ]
       : []),
     `- **State Hash:** \`${c.stateHash}\``,
@@ -948,7 +1131,7 @@ export function formatSubmissionIssueMarkdown(
     '### Submission JSON',
     '',
     '```json neon-margolus-submission',
-    json,
+    safeJson,
     '```',
     '',
   ].join('\n');
@@ -1788,8 +1971,9 @@ export function verifySubmission(
   if (raw.benchmarkRun !== undefined) {
     validatedBench = validateBenchmarkRun(raw.benchmarkRun, errors);
   }
+  let validatedFormalProof: SubmissionFormalProof | undefined;
   if (raw.formalProof !== undefined) {
-    validateFormalProof(raw.formalProof, errors);
+    validatedFormalProof = validateFormalProof(raw.formalProof, errors);
   }
   if (typeof raw.submittedAt !== 'string' || Number.isNaN(Date.parse(raw.submittedAt))) {
     errors.push('Field "submittedAt" must be a valid ISO timestamp.');
@@ -1812,6 +1996,17 @@ export function verifySubmission(
 
   if (errors.length > 0) {
     return { valid: false, errors };
+  }
+
+  const budgetLimit = options?.maxCellSteps ?? MAX_CI_CELL_STEPS;
+  if (Number.isFinite(budgetLimit)) {
+    const estimatedWork = estimateSubmissionCellSteps(raw);
+    if (estimatedWork !== null && estimatedWork > budgetLimit) {
+      errors.push(
+        `Estimated verification work (${estimatedWork} cell-steps) exceeds compute budget (${budgetLimit} cell-steps).`,
+      );
+      return { valid: false, errors };
+    }
   }
 
   const reproRaw = raw.reproduction as Record<string, unknown>;
@@ -1958,11 +2153,16 @@ export function verifySubmission(
     }
   }
 
+  const formalProofStatus = validatedFormalProof
+    ? evaluateFormalProofStatus(validatedFormalProof, options?.formalSpec)
+    : undefined;
+
   return {
     valid: errors.length === 0,
     errors,
     recomputed,
     engine,
+    ...(formalProofStatus ? { formalProofStatus } : {}),
     ...(errors.length === 0 ? { submission: raw as unknown as ExperimentSubmissionV1 } : {}),
   };
 }
@@ -2042,11 +2242,16 @@ export function extractSubmissionJsonFromMarkdown(markdown: string): string | nu
 export function toCommunityIndexEntry(
   submission: ExperimentSubmissionV1,
   relativePath: string,
+  options?: { formalSpec?: FormalSpecReference },
 ): CommunityIndexEntry {
   const repro = submission.reproduction;
   const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
   const height = repro.mode === 'snapshot' ? repro.snapshot.height : repro.height;
   const { verificationTier, verifiedLayers } = classifySubmissionVerification(submission);
+  const formalProofStatus =
+    submission.formalProof && options?.formalSpec
+      ? evaluateFormalProofStatus(submission.formalProof, options.formalSpec)
+      : undefined;
 
   return {
     id: submission.id,
@@ -2077,6 +2282,7 @@ export function toCommunityIndexEntry(
     ...(submission.claimed.physics ? { physics: submission.claimed.physics } : {}),
     ...(submission.runPassport ? { runPassport: submission.runPassport } : {}),
     ...(submission.formalProof ? { formalProof: submission.formalProof } : {}),
+    ...(formalProofStatus ? { formalProofStatus } : {}),
     ...(submission.benchmarkRun
       ? {
           benchmarkSummary: {

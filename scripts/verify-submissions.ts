@@ -2,14 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import {
+  MAX_CI_CELL_STEPS,
   SUBMISSION_SCHEMA_VERSION,
   type BenchmarkOutcome,
   type CommunityCatalogIndex,
   type CommunityIndexEntry,
   type ExperimentSubmissionV1,
+  type FormalProofVerificationStatus,
+  type FormalSpecReference,
   type SubmissionVerificationTier,
   classifySubmissionVerification,
+  estimateSubmissionCellSteps,
   extractSubmissionJsonFromMarkdown,
+  sanitizeCodeSpan,
+  sanitizeIssueTitle,
+  sanitizeMarkdownInline,
   toCommunityIndexEntry,
   verifySubmission,
 } from '../src/core/submission.ts';
@@ -17,6 +24,28 @@ import {
 const ROOT_DIR = process.cwd();
 const COMMUNITY_DIR = path.join(ROOT_DIR, 'public', 'experiments', 'community');
 const INDEX_PATH = path.join(COMMUNITY_DIR, 'index.json');
+const FORMAL_SPEC_PATH = path.join(ROOT_DIR, 'public', 'formal-spec.json');
+
+function loadFormalSpecReference(): FormalSpecReference | undefined {
+  if (!fs.existsSync(FORMAL_SPEC_PATH)) return undefined;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(FORMAL_SPEC_PATH, 'utf8')) as Partial<FormalSpecReference>;
+    if (
+      typeof parsed.formalSpecHash === 'string' &&
+      typeof parsed.leanVersion === 'string' &&
+      Array.isArray(parsed.theorems)
+    ) {
+      return {
+        formalSpecHash: parsed.formalSpecHash,
+        leanVersion: parsed.leanVersion,
+        theorems: parsed.theorems,
+      };
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
 
 interface CliArgs {
   checkAll: boolean;
@@ -78,6 +107,7 @@ function collectAndVerifyCommunityFiles(): {
   const errors: string[] = [];
   const entries: CommunityIndexEntry[] = [];
   const seenIds = new Set<string>();
+  const formalSpec = loadFormalSpecReference();
 
   for (const file of files) {
     const fullPath = path.join(COMMUNITY_DIR, file);
@@ -89,7 +119,10 @@ function collectAndVerifyCommunityFiles(): {
       continue;
     }
 
-    const res = verifySubmission(parsed);
+    const res = verifySubmission(parsed, {
+      maxCellSteps: MAX_CI_CELL_STEPS,
+      formalSpec,
+    });
     if (!res.valid || !res.submission) {
       errors.push(`${file}: ${res.errors.join(' | ')}`);
       continue;
@@ -106,7 +139,7 @@ function collectAndVerifyCommunityFiles(): {
       continue;
     }
     seenIds.add(sub.id);
-    entries.push(toCommunityIndexEntry(sub, `experiments/community/${file}`));
+    entries.push(toCommunityIndexEntry(sub, `experiments/community/${file}`, { formalSpec }));
   }
 
   entries.sort((a, b) => {
@@ -163,10 +196,12 @@ function runVerifyIssue(args: CliArgs): number {
   const issueBody = process.env.ISSUE_BODY ?? '';
   const issueAuthor = process.env.ISSUE_AUTHOR ?? '';
   const rawJson = extractSubmissionJsonFromMarkdown(issueBody);
+  const formalSpec = loadFormalSpecReference();
 
   let valid = false;
   let errors: string[] = [];
   let submission: ExperimentSubmissionV1 | undefined;
+  let formalProofStatus: FormalProofVerificationStatus | undefined;
 
   if (!rawJson) {
     errors = [
@@ -175,10 +210,22 @@ function runVerifyIssue(args: CliArgs): number {
   } else {
     try {
       const parsed: unknown = JSON.parse(rawJson);
-      const res = verifySubmission(parsed, { requireHypothesis: true });
-      valid = res.valid;
-      errors = res.errors;
-      submission = res.submission;
+      const estimatedWork = estimateSubmissionCellSteps(parsed);
+      if (estimatedWork !== null && estimatedWork > MAX_CI_CELL_STEPS) {
+        errors = [
+          `Estimated CI verification work (${estimatedWork} cell-steps) exceeds compute budget (${MAX_CI_CELL_STEPS} cell-steps).`,
+        ];
+      } else {
+        const res = verifySubmission(parsed, {
+          requireHypothesis: true,
+          maxCellSteps: MAX_CI_CELL_STEPS,
+          formalSpec,
+        });
+        valid = res.valid;
+        errors = res.errors;
+        submission = res.submission;
+        formalProofStatus = res.formalProofStatus;
+      }
     } catch (err) {
       errors = [`Submission JSON parse error: ${err instanceof Error ? err.message : String(err)}`];
     }
@@ -189,6 +236,10 @@ function runVerifyIssue(args: CliArgs): number {
     const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
     const height = repro.mode === 'snapshot' ? repro.snapshot.height : repro.height;
     const c = submission.claimed;
+    const formalLabel =
+      formalProofStatus === 'verified-against-spec'
+        ? 'Formal Proof (verified against formal-spec.json)'
+        : 'Formal Proof (unverified attestation)';
 
     if (args.writeCommunity) {
       if (!fs.existsSync(COMMUNITY_DIR)) {
@@ -212,10 +263,10 @@ function runVerifyIssue(args: CliArgs): number {
       '',
       '| Field | Verified Value |',
       '| --- | --- |',
-      `| Submission ID | \`${submission.id}\` |`,
+      `| Submission ID | \`${sanitizeCodeSpan(submission.id)}\` |`,
       `| Verification Tier | \`${classifySubmissionVerification(submission).verificationTier}\` (\`${classifySubmissionVerification(submission).verifiedLayers.join(', ')}\`) |`,
-      `| Title | ${submission.title} |`,
-      `| Submitted Author | \`${submission.author}\` (${submission.authorType})${issueAuthor ? ` via @${issueAuthor}` : ''} |`,
+      `| Title | ${sanitizeMarkdownInline(submission.title)} |`,
+      `| Submitted Author | \`${sanitizeCodeSpan(submission.author)}\` (${submission.authorType})${issueAuthor ? ` via @${sanitizeCodeSpan(issueAuthor)}` : ''} |`,
       `| Reproduction Mode | \`${repro.mode}\` |`,
       `| Lattice / Step | \`${width}x${height}\` @ step \`${c.stepCount}\` (phase \`${c.nextPhase}\`) |`,
       `| Live Cells | \`${c.liveCells}\` |`,
@@ -246,17 +297,17 @@ function runVerifyIssue(args: CliArgs): number {
       `| References | \`${submission.references?.length ?? 0}\` |`,
       ...(submission.runPassport
         ? [
-            `| Run Passport (self-reported) | model=\`${submission.runPassport.model || 'N/A'}\`, rev=\`${submission.runPassport.modelRevision || 'N/A'}\`, quant=\`${submission.runPassport.quantFile || 'N/A'}\`, engine=\`${submission.runPassport.inferenceEngine || 'N/A'}\` (\`${submission.runPassport.inferenceEngineVersion || 'N/A'}\`), harness=\`${submission.runPassport.harness || 'N/A'}\`, temp=\`${submission.runPassport.temperature ?? 'N/A'}\`, maxTokens=\`${submission.runPassport.maxTokens ?? 'N/A'}\` |`,
+            `| Run Passport (self-reported) | model=\`${sanitizeCodeSpan(submission.runPassport.model || 'N/A')}\`, rev=\`${sanitizeCodeSpan(submission.runPassport.modelRevision || 'N/A')}\`, quant=\`${sanitizeCodeSpan(submission.runPassport.quantFile || 'N/A')}\`, engine=\`${sanitizeCodeSpan(submission.runPassport.inferenceEngine || 'N/A')}\` (\`${sanitizeCodeSpan(submission.runPassport.inferenceEngineVersion || 'N/A')}\`), harness=\`${sanitizeCodeSpan(submission.runPassport.harness || 'N/A')}\`, temp=\`${submission.runPassport.temperature ?? 'N/A'}\`, maxTokens=\`${submission.runPassport.maxTokens ?? 'N/A'}\` |`,
           ]
         : []),
       ...(submission.benchmarkRun
         ? [
-            `| Benchmark Run | task=\`${submission.benchmarkRun.taskId}\`, seed=\`${submission.benchmarkRun.seed}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` |`,
+            `| Benchmark Run | task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` |`,
           ]
         : []),
       ...(submission.formalProof
         ? [
-            `| Formal Proof | theorem=\`${submission.formalProof.theorem}\`, lean=\`${submission.formalProof.leanVersion}\`, axiomsVerified=\`${String(submission.formalProof.axiomsVerified)}\`, specHash=\`${submission.formalProof.specHash.slice(0, 16)}...\` |`,
+            `| ${formalLabel} | theorem=\`${sanitizeCodeSpan(submission.formalProof.theorem)}\`, lean=\`${sanitizeCodeSpan(submission.formalProof.leanVersion)}\`, axiomsVerified=\`${String(submission.formalProof.axiomsVerified)}\`, specHash=\`${sanitizeCodeSpan(submission.formalProof.specHash.slice(0, 16))}...\` |`,
           ]
         : []),
       `| Reversibility (${submission.reversibilityCheckSteps} steps) | \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\` |`,
@@ -273,9 +324,10 @@ function runVerifyIssue(args: CliArgs): number {
       valid: true,
       errors: [],
       id: submission.id,
-      title: submission.title,
-      author: submission.author,
+      title: sanitizeIssueTitle(submission.title),
+      author: sanitizeCodeSpan(submission.author),
       stateHash: submission.claimed.stateHash,
+      ...(formalProofStatus ? { formalProofStatus } : {}),
     });
     return 0;
   }
@@ -285,7 +337,7 @@ function runVerifyIssue(args: CliArgs): number {
     '',
     'The submitted experiment failed automated verification against `src/core`:',
     '',
-    ...errors.map((e, idx) => `${idx + 1}. ${e}`),
+    ...errors.map((e, idx) => `${idx + 1}. ${sanitizeMarkdownInline(e)}`),
     '',
     'Generate a valid payload directly from the lab UI (**Snapshots -> Submit to Lab Database**) or via `NEON_AGENT.execute({ op: "buildSubmission" })`.',
     '',

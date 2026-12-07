@@ -1,15 +1,20 @@
-import { estimateCommandLogCellSteps } from '../../src/core/commandReplay.ts';
+import formalSpecJson from '../../public/formal-spec.json';
 import {
+  MAX_EDGE_CELL_STEPS,
   REPO_NAME as DEFAULT_REPO_NAME,
   REPO_OWNER as DEFAULT_REPO_OWNER,
   type ExperimentSubmissionV1,
+  type FormalSpecReference,
+  estimateSubmissionCellSteps,
   formatSubmissionIssueMarkdown,
+  sanitizeIssueTitle,
   verifySubmission,
 } from '../../src/core/submission.ts';
 
+export { MAX_EDGE_CELL_STEPS };
 export const RELAY_VERSION = '2.3.0';
 export const MAX_BODY_BYTES = 512 * 1024;
-export const MAX_EDGE_CELL_STEPS = 25_000_000;
+const FORMAL_SPEC_REF: FormalSpecReference = formalSpecJson;
 
 export interface RelayEnv {
   GITHUB_TOKEN?: string;
@@ -109,106 +114,8 @@ function getClientIp(request: Request): string {
   return 'unknown';
 }
 
-function estimateCellStepsWork(candidate: unknown): number | null {
-  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
-    return null;
-  }
-  const obj = candidate as Record<string, unknown>;
-  const repro = obj.reproduction;
-  if (typeof repro !== 'object' || repro === null || Array.isArray(repro)) {
-    return null;
-  }
-  const r = repro as Record<string, unknown>;
-  let width: unknown;
-  let height: unknown;
-  let presetSteps = 0;
-
-  if (r.mode === 'snapshot' && typeof r.snapshot === 'object' && r.snapshot !== null) {
-    const snap = r.snapshot as Record<string, unknown>;
-    width = snap.width;
-    height = snap.height;
-  } else {
-    width = r.width;
-    height = r.height;
-    if (r.mode === 'preset' && typeof r.steps === 'number' && Number.isFinite(r.steps) && r.steps > 0) {
-      presetSteps = r.steps;
-    }
-  }
-
-  const revSteps = obj.reversibilityCheckSteps;
-  if (
-    typeof width !== 'number' ||
-    typeof height !== 'number' ||
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0 ||
-    typeof revSteps !== 'number' ||
-    !Number.isFinite(revSteps) ||
-    revSteps <= 0
-  ) {
-    return null;
-  }
-
-  let dynamicalSteps = 0;
-  const claimed = obj.claimed;
-  if (typeof claimed === 'object' && claimed !== null && !Array.isArray(claimed)) {
-    const phys = (claimed as Record<string, unknown>).physics;
-    if (typeof phys === 'object' && phys !== null && !Array.isArray(phys)) {
-      const p = phys as Record<string, unknown>;
-      if (typeof p.tracking === 'object' && p.tracking !== null && !Array.isArray(p.tracking)) {
-        const ds = (p.tracking as Record<string, unknown>).deltaSteps;
-        if (typeof ds === 'number' && Number.isFinite(ds) && ds > 0) {
-          dynamicalSteps += ds;
-        }
-      }
-      if (typeof p.modeDiffusion === 'object' && p.modeDiffusion !== null && !Array.isArray(p.modeDiffusion)) {
-        const md = p.modeDiffusion as Record<string, unknown>;
-        if (
-          typeof md.steps === 'number' &&
-          Number.isFinite(md.steps) &&
-          md.steps > 0 &&
-          typeof md.trials === 'number' &&
-          Number.isFinite(md.trials) &&
-          md.trials > 0
-        ) {
-          dynamicalSteps += md.steps * md.trials;
-        }
-      }
-      if (typeof p.loschmidtEcho === 'object' && p.loschmidtEcho !== null && !Array.isArray(p.loschmidtEcho)) {
-        const leSteps = (p.loschmidtEcho as Record<string, unknown>).steps;
-        if (typeof leSteps === 'number' && Number.isFinite(leSteps) && leSteps > 0) {
-          dynamicalSteps += 2 * leSteps;
-        }
-      }
-    }
-  }
-
-  let benchCellSteps = 0;
-  const bench = obj.benchmarkRun;
-  if (typeof bench === 'object' && bench !== null && !Array.isArray(bench)) {
-    const b = bench as Record<string, unknown>;
-    const init = b.initialState;
-    let initW = width;
-    let initH = height;
-    if (typeof init === 'object' && init !== null && !Array.isArray(init)) {
-      const ir = init as Record<string, unknown>;
-      if (ir.mode === 'snapshot' && typeof ir.snapshot === 'object' && ir.snapshot !== null) {
-        const snap = ir.snapshot as Record<string, unknown>;
-        if (typeof snap.width === 'number' && Number.isFinite(snap.width) && snap.width > 0) initW = snap.width;
-        if (typeof snap.height === 'number' && Number.isFinite(snap.height) && snap.height > 0) initH = snap.height;
-      } else {
-        if (typeof ir.width === 'number' && Number.isFinite(ir.width) && ir.width > 0) initW = ir.width;
-        if (typeof ir.height === 'number' && Number.isFinite(ir.height) && ir.height > 0) initH = ir.height;
-        if (ir.mode === 'preset' && typeof ir.steps === 'number' && Number.isFinite(ir.steps) && ir.steps > 0) {
-          benchCellSteps += initW * initH * ir.steps;
-        }
-      }
-    }
-    benchCellSteps += estimateCommandLogCellSteps(initW, initH, b.commandLog);
-  }
-
-  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps) + benchCellSteps;
+export function estimateCellStepsWork(candidate: unknown): number | null {
+  return estimateSubmissionCellSteps(candidate);
 }
 
 /**
@@ -357,7 +264,11 @@ export async function handleRelayRequest(
     );
   }
 
-  const verification = verifySubmission(candidate, { requireHypothesis: true });
+  const verification = verifySubmission(candidate, {
+    requireHypothesis: true,
+    maxCellSteps: MAX_EDGE_CELL_STEPS,
+    formalSpec: FORMAL_SPEC_REF,
+  });
   if (!verification.valid || !verification.submission) {
     return jsonResponse(
       422,
@@ -399,6 +310,7 @@ export async function handleRelayRequest(
   const issueBody = formatSubmissionIssueMarkdown(
     sub,
     'Submitted anonymously via HTTP relay (edge-verified before issue creation).',
+    { formalSpec: FORMAL_SPEC_REF },
   );
 
   const issueLabels = ['experiment', 'community-submission', 'relay-submitted'];
@@ -418,7 +330,7 @@ export async function handleRelayRequest(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        title: `[Submission]: ${sub.title}`,
+        title: `[Submission]: ${sanitizeIssueTitle(sub.title)}`,
         labels: issueLabels,
         body: issueBody,
       }),
@@ -449,6 +361,9 @@ export async function handleRelayRequest(
       author: sub.author,
       authorType: sub.authorType,
       stateHash: sub.claimed.stateHash,
+      ...(verification.formalProofStatus
+        ? { formalProofStatus: verification.formalProofStatus }
+        : {}),
       issueNumber: created.number ?? null,
       issueUrl: created.html_url ?? null,
       message: 'Verified at relay and submitted to GitHub for CI verification.',

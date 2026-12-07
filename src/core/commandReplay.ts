@@ -127,8 +127,40 @@ function getNormalizedCmdView(rawCmd: unknown): Record<string, unknown> | null {
   }
 }
 
+function getImportDimensions(rawJsonArg: unknown): { width: number; height: number } | null {
+  try {
+    const parsed: unknown =
+      typeof rawJsonArg === 'string' ? JSON.parse(rawJsonArg) : rawJsonArg;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const cfg =
+      typeof obj.config === 'object' && obj.config !== null && !Array.isArray(obj.config)
+        ? (obj.config as Record<string, unknown>)
+        : obj;
+    const width = cfg.width;
+    const height = cfg.height;
+    if (
+      typeof width === 'number' &&
+      Number.isInteger(width) &&
+      width >= 8 &&
+      width <= 2048 &&
+      typeof height === 'number' &&
+      Number.isInteger(height) &&
+      height >= 8 &&
+      height <= 2048
+    ) {
+      return { width, height };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
- * Estimates worst-case cell-steps required to replay `commandLog` cleanly on edge workers.
+ * Estimates worst-case cell-steps required to replay `commandLog` cleanly on edge workers and CI.
  */
 export function estimateCommandLogCellSteps(
   initialWidth: number,
@@ -152,6 +184,14 @@ export function estimateCommandLogCellSteps(
         if (typeof cmd.size === 'number' && VALID_SIZES.has(cmd.size)) {
           w = cmd.size;
           h = cmd.size;
+        }
+        break;
+      }
+      case 'importJson': {
+        const dims = getImportDimensions(cmd.json);
+        if (dims) {
+          w = dims.width;
+          h = dims.height;
         }
         break;
       }
@@ -207,12 +247,200 @@ export function estimateCommandLogCellSteps(
         }
         break;
       }
+      case 'measureObservables':
+      case 'measurePhysics': {
+        total += area;
+        break;
+      }
       default:
         break;
     }
   }
 
   return total;
+}
+
+const NON_DETERMINISTIC_RESPONSE_KEYS = new Set(['elapsedMs', 'wallTimeMs']);
+const UI_ONLY_GET_STATE_KEYS = new Set([
+  'running',
+  'stepsPerSec',
+  'camera',
+  'showBlockGrid',
+  'trailsEnabled',
+  'locale',
+  'ruleName',
+  'edited',
+  'labVersion',
+  'protocolVersion',
+  'version',
+]);
+const UI_ONLY_HELP_KEYS = new Set(['version', 'protocolVersion', 'labVersion', 'ops', 'commands']);
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+function formatShortVal(val: unknown): string {
+  if (typeof val === 'string') {
+    const clean = val.length > 60 ? `${val.slice(0, 57)}...` : val;
+    return JSON.stringify(clean);
+  }
+  if (val === null || typeof val !== 'object') {
+    return String(val);
+  }
+  const s = JSON.stringify(val);
+  return s.length > 80 ? `${s.slice(0, 77)}...` : s;
+}
+
+function compareRecordedValue(
+  op: string,
+  pathLabel: string,
+  recorded: unknown,
+  replayed: unknown,
+  mismatches: string[],
+  depth = 0,
+): void {
+  if (mismatches.length >= 6 || depth > 12) return;
+
+  if (recorded === null || replayed === null) {
+    if (recorded !== replayed) {
+      mismatches.push(`${pathLabel}: recorded ${formatShortVal(recorded)}, replayed ${formatShortVal(replayed)}`);
+    }
+    return;
+  }
+
+  if (typeof recorded === 'number' && typeof replayed === 'number') {
+    if (!Number.isFinite(recorded) || !Number.isFinite(replayed)) {
+      if (!Object.is(recorded, replayed)) {
+        mismatches.push(`${pathLabel}: recorded ${String(recorded)}, replayed ${String(replayed)}`);
+      }
+      return;
+    }
+    if (Number.isInteger(recorded) && Number.isInteger(replayed)) {
+      if (recorded !== replayed) {
+        mismatches.push(`${pathLabel}: recorded ${recorded}, replayed ${replayed}`);
+      }
+      return;
+    }
+    const tol = Math.max(1e-5, 1e-6 * Math.abs(replayed));
+    if (Math.abs(recorded - replayed) > tol) {
+      mismatches.push(`${pathLabel}: recorded ${recorded}, replayed ${replayed}`);
+    }
+    return;
+  }
+
+  if (typeof recorded !== typeof replayed) {
+    mismatches.push(`${pathLabel}: recorded ${formatShortVal(recorded)}, replayed ${formatShortVal(replayed)}`);
+    return;
+  }
+
+  if (typeof recorded !== 'object') {
+    if (recorded !== replayed) {
+      mismatches.push(`${pathLabel}: recorded ${formatShortVal(recorded)}, replayed ${formatShortVal(replayed)}`);
+    }
+    return;
+  }
+
+  const recIsArr = Array.isArray(recorded);
+  const repIsArr = Array.isArray(replayed);
+  if (recIsArr !== repIsArr) {
+    mismatches.push(`${pathLabel}: type mismatch (array=${String(recIsArr)} vs ${String(repIsArr)})`);
+    return;
+  }
+
+  if (recIsArr && repIsArr) {
+    if (recorded.length !== replayed.length) {
+      mismatches.push(`${pathLabel}.length: recorded ${recorded.length}, replayed ${replayed.length}`);
+      return;
+    }
+    for (let i = 0; i < recorded.length; i += 1) {
+      compareRecordedValue(op, `${pathLabel}[${i}]`, recorded[i], replayed[i], mismatches, depth + 1);
+      if (mismatches.length >= 6) break;
+    }
+    return;
+  }
+
+  const recObj = recorded as Record<string, unknown>;
+  const repObj = replayed as Record<string, unknown>;
+  for (const key of Object.keys(recObj)) {
+    if (NON_DETERMINISTIC_RESPONSE_KEYS.has(key)) continue;
+    if (op === 'testReversibility' && depth === 0 && key === 'message') continue;
+
+    if (!(key in repObj)) {
+      if (depth === 0 && op === 'getState' && UI_ONLY_GET_STATE_KEYS.has(key)) continue;
+      if (depth === 0 && op === 'help' && UI_ONLY_HELP_KEYS.has(key)) continue;
+      mismatches.push(`${pathLabel}.${key}: key missing in replayed response`);
+      if (mismatches.length >= 6) break;
+      continue;
+    }
+
+    compareRecordedValue(op, `${pathLabel}.${key}`, recObj[key], repObj[key], mismatches, depth + 1);
+    if (mismatches.length >= 6) break;
+  }
+}
+
+function compareRecordedResponse(
+  idx: number,
+  stepRes: CommandReplayStepResult,
+  recorded: unknown,
+  errors: string[],
+): void {
+  if (recorded === undefined) return;
+
+  if (!isPlainRecord(recorded)) {
+    if (stepRes.data !== undefined) {
+      errors.push(
+        `commandLog[${idx}] (${stepRes.op}) recorded response must be an object matching replayed data.`,
+      );
+    }
+    return;
+  }
+
+  const hasEnvelope = 'ok' in recorded || 'op' in recorded || 'data' in recorded;
+  if (hasEnvelope) {
+    if ('ok' in recorded && recorded.ok !== stepRes.ok) {
+      errors.push(
+        `commandLog[${idx}] (${stepRes.op}) response.ok mismatch: recorded ${String(recorded.ok)}, replayed ${String(stepRes.ok)}.`,
+      );
+      return;
+    }
+    if ('op' in recorded && recorded.op !== stepRes.op) {
+      errors.push(
+        `commandLog[${idx}] (${stepRes.op}) response.op mismatch: recorded "${String(recorded.op)}", replayed "${stepRes.op}".`,
+      );
+      return;
+    }
+    if (
+      !stepRes.ok &&
+      typeof recorded.code === 'string' &&
+      recorded.code.length > 0 &&
+      recorded.code !== stepRes.code
+    ) {
+      errors.push(
+        `commandLog[${idx}] (${stepRes.op}) response.code mismatch: recorded "${recorded.code}", replayed "${String(stepRes.code)}".`,
+      );
+      return;
+    }
+  }
+
+  const recordedPayload = hasEnvelope ? recorded.data : recorded;
+  if (recordedPayload === undefined) {
+    return;
+  }
+  if (stepRes.data === undefined) {
+    errors.push(
+      `commandLog[${idx}] (${stepRes.op}) recorded unexpected response data where operation produces no data.`,
+    );
+    return;
+  }
+
+  const mismatches: string[] = [];
+  compareRecordedValue(stepRes.op, 'response.data', recordedPayload, stepRes.data, mismatches, 0);
+  if (mismatches.length > 0) {
+    const shown = mismatches.slice(0, 5).join('; ');
+    const extra = mismatches.length > 5 ? ' (more mismatches truncated)' : '';
+    errors.push(`commandLog[${idx}] (${stepRes.op}) recorded response mismatch: ${shown}${extra}.`);
+  }
 }
 
 /**
@@ -863,6 +1091,8 @@ export function replayCommandLog(
       errors.push(
         `commandLog[${idx}] (${stepRes.op}) error code mismatch: claimed "${logEntry.code}", replayed "${String(stepRes.code)}".`,
       );
+    } else if (logEntry.response !== undefined) {
+      compareRecordedResponse(idx, stepRes, logEntry.response, errors);
     }
   }
 

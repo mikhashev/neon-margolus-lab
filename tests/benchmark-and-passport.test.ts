@@ -8,10 +8,12 @@ import { MargolusEngine } from '../src/core/engine.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { BASE_RULE } from '../src/core/rules.ts';
 import {
+  type FormalSpecReference,
   type PresetReproduction,
   type SubmissionBenchmarkRun,
   buildSubmissionFromEngine,
   classifySubmissionVerification,
+  extractSubmissionJsonFromMarkdown,
   formatSubmissionIssueMarkdown,
   verifySubmission,
 } from '../src/core/submission.ts';
@@ -389,10 +391,10 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
     }
   });
 
-  it('validates formalProof attestation metadata and rejects malformed specHash or theorem names', () => {
+  it('validates formalProof attestation against formal-spec.json and flags unverified attestations', async () => {
     const spec = JSON.parse(
       fs.readFileSync(path.resolve(process.cwd(), 'public/formal-spec.json'), 'utf-8'),
-    ) as { formalSpecHash: string; leanVersion: string };
+    ) as FormalSpecReference;
 
     const engine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
     applyPreset(engine, 'single', 'fp-seed', 0);
@@ -415,10 +417,36 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
       },
     );
 
-    expect(bundle.issueMarkdown).toContain('**Formal Proof:**');
-    const okCheck = verifySubmission(bundle.submission);
+    expect(bundle.issueMarkdown).toContain('**Formal Proof (unverified attestation):**');
+    const verifiedMd = formatSubmissionIssueMarkdown(bundle.submission, undefined, { formalSpec: spec });
+    expect(verifiedMd).toContain('**Formal Proof (verified against formal-spec.json):**');
+
+    const okCheck = verifySubmission(bundle.submission, { formalSpec: spec });
     expect(okCheck.valid).toBe(true);
+    expect(okCheck.formalProofStatus).toBe('verified-against-spec');
     expect(okCheck.submission?.formalProof?.theorem).toBe('NeonCore.stepBackwardN_stepForwardN');
+
+    const fakeAttestation = JSON.parse(bundle.json) as typeof bundle.submission;
+    fakeAttestation.formalProof!.theorem = 'Fake.NeverVerified_1';
+    fakeAttestation.formalProof!.specHash = 'a'.repeat(64);
+    const fakeCheck = verifySubmission(fakeAttestation, { formalSpec: spec });
+    expect(fakeCheck.valid).toBe(true);
+    expect(fakeCheck.formalProofStatus).toBe('unverified-attestation');
+    expect(
+      formatSubmissionIssueMarkdown(fakeCheck.submission!, undefined, { formalSpec: spec }),
+    ).toContain('**Formal Proof (unverified attestation):**');
+
+    const badSpecHashCheck = verifySubmission(
+      {
+        ...fakeAttestation,
+        formalProof: {
+          ...bundle.submission.formalProof!,
+          specHash: 'b'.repeat(64),
+        },
+      },
+      { formalSpec: spec },
+    );
+    expect(badSpecHashCheck.formalProofStatus).toBe('unverified-attestation');
 
     const bad = JSON.parse(bundle.json) as {
       formalProof: { specHash: string; axiomsVerified: unknown; proofUrl: string };
@@ -431,5 +459,142 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
     expect(badCheck.errors.some((e) => e.includes('formalProof.specHash'))).toBe(true);
     expect(badCheck.errors.some((e) => e.includes('formalProof.axiomsVerified'))).toBe(true);
     expect(badCheck.errors.some((e) => e.includes('formalProof.proofUrl'))).toBe(true);
+  });
+
+  it('rejects tampered recorded responses in commandLog while tolerating UI/timing fields', () => {
+    const golovaBenchPath = path.resolve(
+      process.cwd(),
+      'public/experiments/community/2026-12-07-golova-agent-benchmark-full-toroidal-win-241a1326.json',
+    );
+    const validSub = JSON.parse(fs.readFileSync(golovaBenchPath, 'utf-8')) as {
+      benchmarkRun: {
+        commandLog: Array<{ command: Record<string, unknown>; ok: boolean; response?: Record<string, unknown> }>;
+      };
+    };
+
+    // Genuine Golova submission + extra browser UI/timing fields pass cleanly
+    const withUiMetadata = structuredClone(validSub);
+    const getStateData = withUiMetadata.benchmarkRun.commandLog[0].response!.data as Record<string, unknown>;
+    getStateData.running = false;
+    getStateData.stepsPerSec = 60;
+    const revData = withUiMetadata.benchmarkRun.commandLog[2].response!.data as Record<string, unknown>;
+    revData.elapsedMs = 999.5;
+    revData.message = 'PASS: timing prose differs cleanly';
+    expect(verifySubmission(withUiMetadata).valid).toBe(true);
+
+    // Tampered measurement inside recorded response fails
+    const tamperedNumeric = structuredClone(validSub);
+    const trackData = tamperedNumeric.benchmarkRun.commandLog[1].response!.data as {
+      tracks: Array<{ windingX: number }>;
+    };
+    trackData.tracks[0].windingX = 99;
+    const numFail = verifySubmission(tamperedNumeric);
+    expect(numFail.valid).toBe(false);
+    expect(numFail.errors.some((e) => e.includes('recorded response mismatch') && e.includes('windingX'))).toBe(true);
+
+    // Tampered response.op fails
+    const tamperedOp = structuredClone(validSub);
+    tamperedOp.benchmarkRun.commandLog[1].response!.op = 'measurePhysics';
+    const opFail = verifySubmission(tamperedOp);
+    expect(opFail.valid).toBe(false);
+    expect(opFail.errors.some((e) => e.includes('response.op mismatch'))).toBe(true);
+  });
+
+  it('enforces compute budget in verifySubmission before replay and accounts for setField resize', () => {
+    const golovaBenchPath = path.resolve(
+      process.cwd(),
+      'public/experiments/community/2026-12-07-golova-agent-benchmark-full-toroidal-win-241a1326.json',
+    );
+    const oversizedSparse = JSON.parse(fs.readFileSync(golovaBenchPath, 'utf-8')) as Record<string, unknown>;
+    delete oversizedSparse.benchmarkRun;
+    oversizedSparse.reproduction = {
+      mode: 'sparse',
+      width: 2048,
+      height: 2048,
+      nextPhase: 0,
+      stepCount: 0,
+      rule: [...BASE_RULE],
+      liveCoords: [[0, 0]],
+      params: { seed: 'big', density: 0, preset: 'empty', edited: true },
+    };
+    oversizedSparse.reversibilityCheckSteps = 10; // 2048*2048*20 = 83.88M > 50M CI limit
+    const bigRes = verifySubmission(oversizedSparse);
+    expect(bigRes.valid).toBe(false);
+    expect(bigRes.errors.some((e) => e.includes('compute budget'))).toBe(true);
+
+    const resizedBench = JSON.parse(fs.readFileSync(golovaBenchPath, 'utf-8')) as {
+      benchmarkRun: { commandLog: Array<{ command: Record<string, unknown>; ok: boolean }> };
+    };
+    resizedBench.benchmarkRun.commandLog = [
+      { command: { op: 'setField', size: 512, preset: 'single' }, ok: true },
+      { command: { op: 'testReversibility', steps: 200 }, ok: true },
+    ];
+    const resizedRes = verifySubmission(resizedBench);
+    expect(resizedRes.valid).toBe(false);
+    expect(resizedRes.errors.some((e) => e.includes('compute budget'))).toBe(true);
+  });
+
+  it('sanitizes mentions, markdown/HTML injection, and fenced JSON breakouts in issue output', async () => {
+    const engine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    applyPreset(engine, 'single', 'san-seed', 0);
+    const bundle = buildSubmissionFromEngine(
+      engine,
+      { seed: 'san-seed', density: 0, preset: 'single', edited: false },
+      {
+        title: 'Test @mikhashev ![px](https://evil.test/1) ``` breakout',
+        author: 'bot|@admin`x',
+        authorType: 'agent',
+        hypothesis: 'Check @all_team <script>alert(1)</script> ![](https://evil.test/2) and ```\n# H1\n``` fence.',
+        labVersion: '2.3.0',
+        runPassport: {
+          model: 'model|@ping`test',
+          harness: 'harness\n# heading',
+        },
+        references: [
+          {
+            title: 'Paper Title',
+            authors: '@reviewer <img src=x onerror=alert(1)>',
+            year: 2024,
+            doi: '10.1016/0167-2789(84)90245-8',
+          },
+        ],
+      },
+    );
+
+    const md = bundle.issueMarkdown;
+    const summaryOnly = md.split('### Submission JSON')[0];
+    expect(summaryOnly).not.toMatch(/@[A-Za-z0-9_-]/);
+    expect(summaryOnly).not.toContain('<script>');
+    expect(summaryOnly).not.toContain('![px](');
+    expect(summaryOnly).not.toContain('``` breakout');
+    expect(summaryOnly).toContain('\\# H1');
+    expect(summaryOnly).not.toContain('\n# H1');
+
+    // Fenced JSON block preserves backtick content via \u0060 without breaking fence
+    const extracted = extractSubmissionJsonFromMarkdown(md);
+    expect(extracted).not.toBeNull();
+    const roundTripped = JSON.parse(extracted!) as typeof bundle.submission;
+    expect(roundTripped.hypothesis).toContain('```');
+    expect(roundTripped.title).toContain('@mikhashev');
+    expect(verifySubmission(roundTripped).valid).toBe(true);
+
+    // Relay also sanitizes Issue title and returns formalProofStatus when supplied
+    const captured: string[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/contents/')) return new Response('Not found', { status: 404 });
+      if (typeof init?.body === 'string') captured.push(init.body);
+      return new Response(JSON.stringify({ number: 200, html_url: 'https://github.com/issues/200' }), {
+        status: 201,
+      });
+    };
+    const res = await handleRelayRequest(
+      new Request('https://relay.example.com/submit', { method: 'POST', body: bundle.json }),
+      BASE_ENV,
+      { fetchImpl: mockFetch, rateLimiter: createRateLimiter() },
+    );
+    expect(res.status).toBe(201);
+    const issuePayload = JSON.parse(captured[0]) as { title: string; body: string };
+    expect(issuePayload.title).not.toMatch(/@[A-Za-z0-9_-]/);
   });
 });
