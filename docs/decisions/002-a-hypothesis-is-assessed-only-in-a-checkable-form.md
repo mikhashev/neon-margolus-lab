@@ -3,7 +3,7 @@ adr: 002
 title: "A hypothesis is assessed only in a checkable form, by that form's judge"
 status: accepted
 date: 2026-12-07
-axis: claims, proof, measurement
+axis: claims, measurement
 deciders: [Mike]
 consulted: [Ark, Johnny, Anti, Zcode]
 informed: []
@@ -25,9 +25,9 @@ session: "Neon Margolus Lab group chat, 2026-12-07"
 >
 > **Pinned to `c40f1c5` on `main`** (`git status -sb` = `## main...origin/main [ahead 12]`). Every
 > address is a symbol anchor plus what my search returned at that commit. I ran searches and file
-> reads only; `npm test` and `npm run build` were not run for this record. The axis `proof` is meant
-> in the sense Mike set in team chat #103 and #129: the Lean core, its differential oracle, the
-> reference-engine tests, and the CI and toolchain these checks run on.
+> reads only; `npm test` and `npm run build` were not run for this record. Axes: `claims` and
+> `measurement` (two is the board's ceiling); D5 serves `proof`, in the sense Mike set in team chat
+> #103 and #129, through its own board entry.
 
 ## Context and Problem Statement
 
