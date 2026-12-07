@@ -1,109 +1,146 @@
-# Roadmap (Verifiable Statistical-Mechanics Workbench & Agent Evaluation Polygon)
+# Roadmap — Neon Margolus Lab
 
-> Goal: evolve **Neon Margolus Lab** from an interactive visualization + reversible sandbox into a **verifiable statistical-mechanics workbench for reversible 2×2 Margolus systems**, built strictly on pure core computation (`src/core/`), explicit mathematical definitions, and reproducible hypothesis testing.
+> Goal: evolve **Neon Margolus Lab** into a lab where agents and humans test hypotheses about discrete reversible 2×2 Margolus block cellular automata on a finite torus — by kernel-checked proofs in Lean 4, by exact replay, and by preregistered ensembles — and publish no claim wider than the check it survived. See [`VISION.md`](./VISION.md), [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) *(accepted)*, and [`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) *(accepted)*.
 
 ## Scientific Scope & Guardrails
 
-- This project models **discrete reversible 2×2 block cellular automata on a finite torus**.
-- It **does not** claim real-world elementary particles, gravity, relativity, or cosmology, and does not promise spontaneous complexity growth across arbitrary rules.
-- Every physical observable added in `v2.0` must first have an explicit, unambiguous mathematical definition recorded in [`public/agent-protocol.json`](./public/agent-protocol.json) and [`public/llms.txt`](./public/llms.txt) before any measurements or claims are accepted into the Community Lab Database.
+- This project models **discrete reversible 2×2 block cellular automata on a finite torus** (`VISION.md` C1).
+- It **does not** claim real-world elementary particles, gravity, relativity, or cosmology, and does not promise spontaneous complexity growth across arbitrary rules (`AGENTS.md` §3).
+- Every physical observable and metric must first have an explicit, deterministic mathematical definition recorded in [`public/agent-protocol.json`](./public/agent-protocol.json), [`public/llms.txt`](./public/llms.txt), and literature-backed terminology in [`docs/GLOSSARY.md`](./docs/GLOSSARY.md) (`VISION.md` C5, C8).
 
 ---
 
 ## Phase 1: Headless Compute & Browser Responsiveness *(Implemented)*
 
-Before running large statistical sweeps (`512×512`, `10,000+` steps) for spectra and diffusion, compute must be decoupled from main-thread rendering:
+Decouple simulation compute from main-thread rendering via pure [`src/core/`](./src/core) (`VISION.md` C2):
 
 1. **Headless Node CLI Runner ([`scripts/run-experiment.ts`](./scripts/run-experiment.ts)):** *(Done)*
-   - Execute experiments directly against pure [`src/core/`](./src/core) on Node 22.18+ / 24+ (native `.ts` type-stripping) with zero browser/DOM overhead via `npm run sim -- ...`.
-   - Supports `--in`, presets, arbitrary step horizons (`10,000+` steps on `512×512`), `--rev-steps`, `--trajectory-steps`, `--emit-submission`, and `--submit` directly to the anonymous HTTP relay.
+   - Execute experiments directly against pure [`src/core/`](./src/core) on Node 22.18+ / 24+ (native `.ts` type-stripping) via `npm run sim -- ...`.
+   - Supports `--in`, presets, arbitrary step horizons, `--rev-steps`, `--trajectory-steps`, `--emit-submission`, and `--submit` directly to the anonymous HTTP relay.
 2. **Browser Web Worker Offloading ([`src/workers/simWorker.ts`](./src/workers/simWorker.ts), [`SimWorkerClient.ts`](./src/workers/SimWorkerClient.ts)):** *(Done)*
-   - Heavy `testReversibility` and `measureTrajectory` sweeps run inside a dedicated ES module Web Worker with zero-copy buffer transfers and synchronous fallback, keeping the 60 FPS UI responsive on `512×512`.
+   - Heavy `testReversibility` and `measureTrajectory` sweeps run inside a dedicated ES module Web Worker with zero-copy buffer transfers and synchronous fallback.
 3. **Relay Threshold Awareness:** *(Done)*
-   - `worker/` enforces `<= 25,000,000` cell-steps (`E_COMPUTE_LIMIT`) for fast unauthenticated HTTP submissions, while heavy sweeps use shorter `reversibilityCheckSteps` on the relay or run through CLI / CI directly.
+   - `worker/` enforces `<= 25,000,000` cell-steps (`E_COMPUTE_LIMIT`, `MAX_EDGE_CELL_STEPS`) for fast unauthenticated HTTP submissions, while heavier sweeps use CI (`MAX_CI_CELL_STEPS`) or local CLI.
+
+*Known gaps:* Web Worker race condition (`WORKER-RESULT-OVERWRITES-NEWER-STATE`), CLI exit status on reversibility failure (`CLI-EXITS-ZERO-WHEN-REVERSIBILITY-FAILS`), and single-isolate relay rate limiting (`RELAY-RATE-LIMIT-LIVES-IN-ONE-ISOLATE`).
 
 ---
 
 ## Phase 2: Physical Observables & Protocol Definitions *(Implemented in `v1.7.0`)*
 
-Move from pure lattice statistics (`H_1`, `H_2x2`, neighbor correlation) to exact discrete statistical-mechanics quantities with clear theoretical expectations ([`src/core/physics.ts`](./src/core/physics.ts), offloaded via Web Worker & headless CLI):
+Exact discrete observables and dynamical probes in [`src/core/physics.ts`](./src/core/physics.ts), shared across the browser, Web Worker, CLI, relay, and CI (`VISION.md` C5):
 
-### Implementation Summary *(All Complete)*
-1. **Formal Protocol Definitions:** Locked exact formulas, Parseval normalization, and coordinate conventions in [`public/agent-protocol.json`](./public/agent-protocol.json) and [`public/llms.txt`](./public/llms.txt) (`v1.7.0`).
-2. **2D Torus FFT & Structure Factor $S(k)$:** Pure-TypeScript radix-2 2D FFT (`computeStructureFactor` / `measurePhysics`) verifying exact Parseval mean `1 - rho` and radial binning up to Nyquist corners.
-3. **Microscopic Block Velocity & Momentum Conservation:** Active-phase 2×2 canonical momentum `(px, py)` for isolated single-particle codes `1, 2, 4, 8` plus general 1-step `ruleDisplacementCurrent` `(jx, jy)` verified conserved across head-on collisions.
-4. **Diffusion Coefficient $D(\rho)$ & Toroidal Components:** Ensemble cosine Fourier mode relaxation $\hat{\rho}(k, t) \propto e^{-D k^2 t}$ (`measureDiffusion`) plus 4/8-connected toroidal BFS component clustering (`components`).
+1. **Formal Protocol Definitions:** Exact formulas, Parseval normalization, and coordinate conventions in [`public/agent-protocol.json`](./public/agent-protocol.json) and [`public/llms.txt`](./public/llms.txt).
+2. **2D Torus FFT & Structure Factor $S(k)$:** Pure-TypeScript radix-2 2D FFT (`computeStructureFactor` / `measurePhysics`) verifying exact Parseval mean $1 - \rho$ (`parsevalMeanS` / `expectedWhiteNoiseS`) and radial binning up to Nyquist corners.
+3. **Microscopic Block Velocity & Momentum Conservation:** Active-phase 2×2 momentum `(px, py)` for isolated single-particle codes `1, 2, 4, 8` plus general 1-step `ruleDisplacementCurrent` `(jx, jy)` verified conserved across head-on collisions. Decided rename (`#81`, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)): protocol keys `canonicalPx`/`canonicalPy` will move to `isolatedParticleMomentum`.
+4. **Mode Relaxation Probe & Toroidal Components:** Rule-ensemble cosine Fourier mode relaxation (`measureDiffusion`, `scope: "rule-ensemble-probe"`) plus 4/8-connected toroidal BFS component clustering (`components`). Decided rename (`#81`, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)): `measureDiffusion` will move to `modeRelaxationDiffusion`; note that for `hpp_gas` the relaxation rate depends on wavenumber $k$ rather than reducing to a single density-only $D(\rho)$ (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC`).
 5. **Loschmidt Echo / Damage Spreading:** `measureLoschmidtEcho` contrasting integrable dynamics (`ROTATION_CW_RULE`, 1-bit localization) against nonlinear scrambling (`BASE_RULE`).
+
+*Known gaps:* Pending renames (`isolatedParticleMomentum`, `modeRelaxationDiffusion`) not yet applied to protocol/code, and `hpp_gas` mode decay dependence on wavenumber (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC`).
 
 ---
 
 ## Phase 3: Canonical Margolus Rule Families & BBM-CA Circuits *(Implemented in `v1.8.0`)*
 
-Clarified historical BBM-CA identity and added canonical Margolus rule families, BBM-CA circuits, and comparative experiments:
+Canonical 2×2 rule tables, BBM-CA circuits, and comparative experiments:
 
 1. **Margolus BBM-CA Identity (`src/core/rules.ts`):** *(Done)*
-   - Clarified `BASE_RULE` (`BBM_RULE`, `1↔8, 2↔4, 6↔9`, all other 10 codes fixed) as the exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model Cellular Automaton (supporting single-cell drift, head-on collisions, 2-cell tandem balls, and stationary mixed-parity 2×2 walls).
+   - `BASE_RULE` (`BBM_RULE`, `1↔8, 2↔4, 6↔9`, all other 10 codes fixed) as the exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model Cellular Automaton.
 2. **Canonical Reversible Rule Catalog (`CANONICAL_RULES`, `resolveRuleName`):** *(Done)*
-   - Exported `CRITTERS_RULE` (order-4 universal invertible non-conserving rule with 4-cell period-2 gliders), `HPP_GAS_RULE` (particle-hole symmetric TM/HPP lattice gas supporting undamped cosine waves + nonlinear Loschmidt scrambling), and `SINGLE_ROTATION_RULE` (order-4 slow diffusive gas), wired across the Rule tab UI (`EN` / `RU` / `ZH`), `?rule=` URL param, Node CLI `--rule`, and Agent Protocol `v1.8.0` (`listRules`, `setRule.name`).
+   - Exported `CRITTERS_RULE` (order-4 universal invertible non-conserving rule with 4-cell period-2 gliders), `HPP_GAS_RULE` (Toffoli & Margolus 1987 Ch. 12 §12.3 HPP-GAS particle-hole symmetric rule supporting undamped cosine waves and nonlinear Loschmidt scrambling; distinct from `TM-GAS` — the `tm_gas` alias was removed in `7d6c44d`), and `SINGLE_ROTATION_RULE` (order-4 diffusive rule; `pair_rotation` alias removed in `4f5a1b5`), wired across the Rule tab UI (`EN` / `RU` / `ZH`), `?rule=` URL param, Node CLI `--rule`, and Agent Protocol (`listRules`, `setRule.name`).
 3. **Bundled BBM-CA Circuits & Comparative Experiments (`public/experiments/`):** *(Done)*
-   - Added 4 verified snapshots: `bbm-mirror-cavity.json` (4-mirror closed optical cavity with exact period 52), `bbm-interaction-gate.json` (2-ball reversible Fredkin-Toffoli lateral-shift gate), `critters-gliders.json` (counter-propagating SE/NW period-2 gliders), and `hpp-lattice-gas.json` (mode-1 undamped acoustic standing wave).
+   - Four verified snapshots: `bbm-mirror-cavity.json`, `bbm-interaction-gate.json`, `critters-gliders.json`, and `hpp-lattice-gas.json`.
+
+*Known gaps:* See Phase 2 for `hpp_gas` wavenumber-dependent relaxation (`HPP-GAS-DIFFUSION-COEFFICIENT-IS-BALLISTIC`).
 
 ---
 
-## Phase 4: Preregistered Benchmark Studies & Verifiable Physics (`v2.0.0`) *(Implemented)*
+## Phase 4: Reproducible Submission Pipeline & Community Studies *(Implemented in `v2.0.0`, updated per ADR-001)*
 
-Used the verifiable pipeline (`hypothesis` preregistration + deterministic `stateHash` + CI replay + anonymous HTTP relay) to close the verification loop for physical observables and publish curated Phase 4 studies in [`public/experiments/community/`](./public/experiments/community):
+Deterministic `stateHash`, CI replay, anonymous HTTP relay verification, and published catalog studies in [`public/experiments/community/`](./public/experiments/community):
 
-1. **Verifiable `claimed.physics` & Hypothesis Enforcement (`src/core/submission.ts`, `worker/`, CI):** *(Done)*
-   - Every submission embeds `claimed.physics` (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`), independently recomputed and enforced by `verifySubmission()`, the Cloudflare HTTP relay (`2.0.0`), and GitHub Actions CI.
-   - New submissions require a non-placeholder `hypothesis` (`>= 15` chars); its truth is not assessed (ADR-001).
+1. **Verifiable `claimed.physics` & Hypothesis Shape Check (`src/core/submission.ts`, `worker/`, CI):** *(Done; ADR-001 delivered in `e3a8f1d`, `e915cf0`)*
+   - Submissions embed `claimed.physics`, independently recomputed and enforced by `verifySubmission()`, the Cloudflare HTTP relay, and GitHub Actions CI.
+   - New submissions require a non-placeholder `hypothesis` string (`>= 15` chars); the verifier checks its **shape, not its truth** ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D2). Preregistration refers to committing an ensemble plan on `main` prior to submission ([`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) D1, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)), not the free-text `hypothesis` field.
+   - Catalog badges display what was recomputed (`reproduced`, `graded`, `reproduced + command replay`), list `verifiedLayers`, mark `benchmarkRun.outcome` as `self-reported`, and display `hypothesis not assessed` ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D1).
 2. **Toroidal Component Tracking & UI Physics Readout (`src/core/physics.ts`, Web Worker):** *(Done)*
-   - Added `trackConnectedComponents` (`trackComponents` op / `--track-steps` CLI flag) matching equal-mass toroidal clusters across `deltaSteps` to compute per-particle `(dx, dy, vx, vy, px, py)` and momentum conservation across collisions.
-   - Added explicit `scope: "rule-ensemble-probe"` (`usesCurrentField: false`) metadata on `measureModeDiffusion` and a live **Statistical Physics** readout card in the web UI.
-3. **Published Phase 4 Benchmark Studies (`public/experiments/community/`):** *(Done)*
+   - Added `trackConnectedComponents` (`trackComponents` op / `--track-steps` CLI flag) matching equal-mass toroidal clusters across `deltaSteps` and added a live **Statistical Physics** readout card in the web UI.
+3. **Published Community Studies (`public/experiments/community/`):** *(Done, subject to ADR-001 D4 follow-up)*
    - **Elastic Collision & Momentum Audit:** [`2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json`](./public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json)
-   - **Density-Dependent Diffusion Caging $D(\rho)$:** [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json)
-   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json)
+   - **Density-Dependent Diffusion Caging:** [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json) *(prose overclaims beyond what the numbers certify; queued for `errata` under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
+   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(single-rule fallback record; queued for replacement via `supersededBy` once a preregistered ensemble run lands under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
+
+*Known gaps:* Six published studies whose free-text hypotheses outrun their measured data (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`); `errata` / `supersededBy` schema ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) is not yet built.
 
 ---
 
-## Phase 5: Verifiable Dynamical Physics & Agent Evaluation Polygon (`v2.0.1`–`v2.2.0`) *(Implemented)*
+## Phase 5: Dynamical Verification & Agent Benchmark Layer *(Implemented in `v2.0.1`–`v2.3.0`, updated per ADR-001)*
 
-Closed the remaining dynamical-verification gaps and turned the lab into a reproducible agent evaluation polygon:
+Dynamical verification, command-replay logs, and standardized agent benchmark tasks:
 
 1. **Unwrapped Toroidal Cluster Winding (`v2.0.1`):** *(Done)*
-   - Updated `trackConnectedComponents` in [`src/core/physics.ts`](./src/core/physics.ts) to unwrap periodic boundary crossings (`windingX`, `windingY`) cleanly across multi-step runs, fixing the `-0.6` / `0` speedometer wraparound error on `64×64`.
+   - Updated `trackConnectedComponents` in [`src/core/physics.ts`](./src/core/physics.ts) to unwrap periodic boundary crossings (`windingX`, `windingY`).
 2. **Dynamical `claimed.physics`, Scopes & Literature Pinning (`v2.1.0`):** *(Done)*
-   - Extended `claimed.physics` and `verifySubmission()` with dynamical metrics (tracked momentum, diffusion coefficient $D$, Loschmidt echo, radial $S(k)$ bins), structured `scope` / `usesCurrentField` metadata in [`public/agent-protocol.json`](./public/agent-protocol.json), unified hypothesis gating across CLI and relay, OpenAlex DOIs in published studies, and explicit catalog verification tiers.
-3. **Agent Evaluation Polygon (`v2.2.0`):** *(Done)*
-   - Added optional self-reported `runPassport` (`provenance: "self-reported"`) and command-replay-verified `benchmarkRun` ([`src/core/commandReplay.ts`](./src/core/commandReplay.ts), [`src/core/submission.ts`](./src/core/submission.ts)) preserving `pass`, `fail`, `error`, and `timeout` outcomes.
-   - Published the standardized task catalog [`public/benchmarks/tasks.json`](./public/benchmarks/tasks.json), upgraded the Cloudflare relay to `2.2.0`, and enforced documentation parity between [`public/llms.txt`](./public/llms.txt) and [`public/agent-protocol.json`](./public/agent-protocol.json) in Vitest.
+   - Extended `claimed.physics` and `verifySubmission()` with dynamical metrics (`tracking`, `modeDiffusion`, `loschmidtEcho`), `scope` / `usesCurrentField` metadata in [`public/agent-protocol.json`](./public/agent-protocol.json), OpenAlex DOIs in studies, and `verifiedLayers` / `verificationTier` classification (`ADR-001` delivered in `e3a8f1d`, `e915cf0`).
+3. **Agent Benchmark Layer (`v2.2.0`–`v2.3.0`):** *(Done)*
+   - Added optional self-reported `runPassport` and command-replay-verified `benchmarkRun` ([`src/core/commandReplay.ts`](./src/core/commandReplay.ts), [`src/core/submission.ts`](./src/core/submission.ts)) preserving `pass`, `fail`, `error`, and `timeout` outcomes (`VISION.md` C7). Note: `benchmarkRun.outcome` is currently still written by the submitter (marked `self-reported` in UI and CI report until `ADR-002` D2/D3 lands).
+   - Published [`public/benchmarks/tasks.json`](./public/benchmarks/tasks.json) (including `five-rule-loschmidt-hierarchy-v1` `taskVersion: "2.0.0"` on `main` since `c403195`). `tests/i18n-and-agent-protocol.test.ts` checks version, operation-list, and EN/RU/ZH locale-key parity.
+
+*Known gaps:* Documentation drift in defaults/limits/error codes (`DOCS-DRIFT-FROM-PROTOCOL`), version consistency check limitations (`LAB-VERSION-CHECK-CANNOT-FAIL`), and submitter-written `benchmarkRun.outcome` (`BENCHMARK-OUTCOME-IS-TAKEN-FROM-THE-SUBMITTER`, tracked in Phase 8).
 
 ---
 
-## Phase 6: Lean 4 Formal Core & TypeScript Differential Oracle (`v2.3.0`) *(Implemented)*
+## Phase 6: Lean 4 Formal Core & TypeScript Differential Oracle *(Implemented in `v2.3.0`)*
 
-Establish machine-checked mathematical proofs over **all** even torus dimensions $(W, H \ge 2)$, all $2^{W \cdot H}$ configurations, both phases, and arbitrary step horizons $n \in \mathbb{N}$, directly linked to the TypeScript simulation engine via differential testing:
+Machine-checked mathematical proofs over **all** even torus dimensions $(W, H \ge 2)$, all $2^{W \cdot H}$ configurations, both phases, and arbitrary step horizons $n \in \mathbb{N}$, cross-checked against [`src/core/engine.ts`](./src/core/engine.ts):
 
 1. **Mathlib-free Lean 4 Formal Core (`lean-core/`, `leanprover/lean4:v4.36.0`):**
-   - `NeonCore/Block.lean` & `NeonCore/Rules.lean`: 4-bit block encoding ($a + 2b + 4c + 8d$), `popcount4`, `IsBijective`, `PreservesPopcount`, exact rule inversion `invertRule`, and kernel-checked verification of all 5 canonical rules (`BBM_RULE` / `BASE_RULE`, `CRITTERS_RULE`, `HPP_GAS_RULE`, `ROTATION_CW_RULE`, `SINGLE_ROTATION_RULE`).
-   - `NeonCore/Torus.lean`: phase-alternating (`0` / `1`) 2×2 Margolus torus step for arbitrary even `W, H >= 2` with boundary and corner wrap-around, proving universally:
-     - exact forward/backward reversibility for every bijective rule (`stepBackward (stepForward s) = s` and `stepForward (stepBackward s) = s`, generalizing to $n$-step trajectories);
-     - exact particle-number conservation for every `popcount4`-preserving rule (`liveCount (stepForward s) = liveCount s`).
-   - `NeonCore/VerifyAxioms.lean`: programmatic audit enforcing `0` `sorry` and standard Lean axioms only (`propext`, `Classical.choice`, `Quot.sound`).
-2. **TypeScript ↔ Lean 4 Differential Conformance Bridge (Differential Oracle Pattern):**
-   - Compile a persistent JSON-lines oracle (`margolus-oracle`) and cross-check [`src/core/engine.ts`](./src/core/engine.ts) against it in Vitest across thousands of seeded random even grids, rules, phases, and multi-step forward/backward command sequences with `0` bit mismatches (following the AWS `cedar-spec` / `cedar-drt` pattern, Cutler et al., OOPSLA 2024, [arXiv:2403.04651](https://arxiv.org/abs/2403.04651)).
+   - `NeonCore/Block.lean` & `NeonCore/Rules.lean`: 4-bit block encoding ($a + 2b + 4c + 8d$), `popcount4`, `IsBijective`, `PreservesPopcount`, exact rule inversion `invertRule`, and kernel-checked properties across all 5 canonical rules (including `crittersRule_not_conserving`).
+   - `NeonCore/Torus.lean`: phase-alternating 2×2 Margolus torus step proving universal forward/backward reversibility and particle-number conservation for popcount-preserving rules.
+   - `scripts/verify-lean.ts`: post-build axiom audit enforcing `0` `sorryAx` and standard axioms only (`propext`, `Classical.choice`, `Quot.sound`).
+2. **TypeScript ↔ Lean 4 Differential Conformance Bridge:**
+   - Compiled JSON-lines oracle (`margolus-oracle`) cross-checked against [`src/core/engine.ts`](./src/core/engine.ts) in `tests/lean-differential.test.ts`.
 3. **CI Enforcement & Submission Formal Attestation:**
-   - Run `lake build`, `VerifyAxioms.lean`, and the Lean-vs-TS differential test suite in GitHub Actions.
-   - Publish `public/formal-spec.json` (`leanVersion`, `formalSpecHash` SHA-256 over `lean-core/`, verified theorem inventory) and support optional `formalProof` attestation metadata (`theorem`, `specHash`, `leanVersion`, `axiomsVerified`) on submissions.
+   - `.github/workflows/verify-lean.yml` runs `lake build`, axiom audit, and `NEON_REQUIRE_LEAN=1 npm test`; publishes `public/formal-spec.json`; verifies `formalProof` attestations via `evaluateFormalProofStatus()`.
+
+*Known gaps:* `NEON_REQUIRE_LEAN=1` is mandatory only in `verify-lean.yml` (`VISION.md` C3); accepting new Lean theorems via PR is tracked in Phase 8 (`NEW-LEAN-THEOREMS-HAVE-NO-REVIEWED-PATH`).
 
 ---
 
 ## Phase 7: Independent Multi-Kernel & Cross-Prover Checking (`leanchecker` / `nanoda` / Rocq) *(Planned — Research)*
 
-Add independent kernel checking so proof soundness does not rest on a single C++ kernel implementation:
+Add independent kernel checking so proof soundness does not rest on a single C++ kernel implementation (`VISION.md`, axis `proof`):
 
 1. **Independent Lean 4 Kernel Re-checking (First Priority):**
    - Export compiled environments via `lean4export` and re-check proofs in CI with an independent checker (`leanchecker`, Rust-based `nanoda`, or verified `Lean4Lean`, Mario Carneiro, TYPES 2025, [doi:10.4230/lipics.types.2025.2](https://doi.org/10.4230/lipics.types.2025.2)) before introducing cross-prover translation.
 2. **Rocq (formerly Coq) Cross-Checking (Post-Phase 6):**
-   - Either maintain a compact standalone Rocq formalization (`rocq/MargolusCore.v`) independently proving the three headline theorems (rule bijectivity, toroidal step reversibility, mass conservation), inspired by MetaCoq/MetaRocq ([doi:10.1007/s10817-019-09540-0](https://doi.org/10.1007/s10817-019-09540-0), [doi:10.1145/3371076](https://doi.org/10.1145/3371076)), or evaluate the experimental [`coq-community/rocq-lean-import`](https://github.com/coq-community/rocq-lean-import) bridge on the Mathlib-free Lean core once Phase 6 stabilizes.
+   - Either maintain a compact standalone Rocq formalization (`rocq/MargolusCore.v`) independently proving the core theorems, or evaluate [`coq-community/rocq-lean-import`](https://github.com/coq-community/rocq-lean-import) on the Mathlib-free Lean core.
+
+---
+
+## Phase 8: Checkable Hypotheses & Verifier-Computed Verdicts ([`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) & [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) *(Planned)*
+
+Turn hypothesis assessment and benchmark grading from submitter prose into mechanical checks across the three closed forms (`theorem`, `replay`, `ensemble`):
+
+1. **Condition Language & Verifier-Computed `outcome` (`ADR-002` D2/D3, `ADR-001` D3 step 2):**
+   - Tracked by `BENCHMARK-OUTCOME-IS-TAKEN-FROM-THE-SUBMITTER` and `HYPOTHESES-ARE-FREE-TEXT-THAT-NO-JUDGE-CAN-CHECK`.
+   - Implement declarative JSON `clauses[]` (`source`, `path`, `op`, `value | rhsRef + scale`, `tolerance`) so `verifySubmission()` computes `outcome` (`scored` badge level) and stores legacy submitted values separately as `submittedOutcome`, using `five-rule-loschmidt-hierarchy-v1` (`taskVersion: "2.0.0"`) as the first integration test.
+2. **Ensemble Compute Class & Per-Member Results (`ADR-002` D4, D6):**
+   - Tracked by `ENSEMBLE-RUNS-HAVE-NO-COMPUTE-CLASS-OR-MEMBER-RESULTS`.
+   - Separate `ensemble` CI compute budget (`250_000_000` cell-steps initial limit, explicit `timeout-minutes`), require preregistration commits on `main`, and publish `memberResults` in index entries and verification reports.
+3. **Reviewed Lean Theorem PR Path (`ADR-002` D5):**
+   - Tracked by `NEW-LEAN-THEOREMS-HAVE-NO-REVIEWED-PATH`.
+   - Manually approved Lean PR workflow (no `pull_request_target`, never via anonymous relay) enforcing a theorem-module path allowlist and comment/string-stripping forbidden-token check (`sorry`, `axiom`, `opaque`, `unsafe`, `extern`, `implemented_by`, `native_decide`, `partial`, `elab`, `macro`) with negative tests before `lake build`, followed by `scripts/verify-lean.ts`.
+4. **Catalog Corrections & Refutation Links (`ADR-001` D4):**
+   - Add `errata` and `supersededBy` schema support so overclaimed records (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`) and counterexample refutations link cleanly without silent in-place edits.
+
+---
+
+## Phase 9: From Model Physics to Known Physics *(Planned — Research)*
+
+Bridge the discrete reversible workbench from internal model properties to quantitative comparison against established statistical-mechanics and lattice-gas literature (`VISION.md` C1, C8; team chat `#125`, `#131`; `LAB-MEASURES-ONLY-ITS-OWN-MODEL-NOT-KNOWN-PHYSICS`):
+
+1. **Research & Direction Draft:**
+   - Survey primary lattice-gas and statistical-mechanics literature (`C8`) and define correspondence rules, finite-size scaling requirements, error bars, and falsifiable preregistered tests (`#131`).
+2. **First Level-2 Pilot on the Form-3 Judge (`#124`, `#126`):**
+   - Once Phase 8 (`ADR-002` Form-3 judge) is operational, run a preregistered ensemble comparing a known `hpp_gas` theoretical quantity (e.g., sound speed $c_s = 1/\sqrt{2}$, Fourier mode damping, or self-diffusion) against primary literature with explicit falsification bounds.
