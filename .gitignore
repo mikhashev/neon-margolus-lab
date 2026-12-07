@@ -15,3 +15,6 @@ graph.html
 graph.json
 ideas/
 .claude/
+
+# Bytecode the commit hooks leave behind when they import each other.
+__pycache__/
