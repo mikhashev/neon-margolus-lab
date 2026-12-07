@@ -23,6 +23,7 @@ export interface RelayEnv {
   ALLOWED_ORIGIN?: string;
   RATE_LIMIT_MAX?: string;
   RATE_LIMIT_WINDOW_SEC?: string;
+  BUILD_COMMIT?: string;
 }
 
 export interface RateLimitDecision {
@@ -154,6 +155,7 @@ export async function handleRelayRequest(
         ok: true,
         service: 'neon-margolus-relay',
         version: RELAY_VERSION,
+        buildCommit: env.BUILD_COMMIT?.trim() || 'unknown',
         repo: `${owner}/${repo}`,
         configured: Boolean(env.GITHUB_TOKEN && env.GITHUB_TOKEN.trim().length > 0),
         endpoints: {

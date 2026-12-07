@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseDeployArgs, resolveCommitSha } from '../scripts/deploy-worker.ts';
 import {
   MAX_BODY_BYTES,
   type RelayEnv,
@@ -33,11 +35,33 @@ describe('Cloudflare Worker anonymous submission relay', () => {
       ok: boolean;
       configured: boolean;
       version: string;
+      buildCommit: string;
     };
     expect(healthJson.ok).toBe(true);
     expect(healthJson.configured).toBe(true);
     expect(healthJson.version).toBe('2.3.0');
+    expect(healthJson.buildCommit).toBe('unknown');
     expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
+
+    const stampedHealthRes = await handleRelayRequest(
+      new Request('https://relay.example.com/health', { method: 'GET' }),
+      { ...BASE_ENV, BUILD_COMMIT: '2630eda' },
+    );
+    expect(stampedHealthRes.status).toBe(200);
+    const stampedHealthJson = (await stampedHealthRes.json()) as { buildCommit: string };
+    expect(stampedHealthJson.buildCommit).toBe('2630eda');
+
+    const dryRunOut = execFileSync(process.execPath, ['scripts/deploy-worker.ts', '--dry-run'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    });
+    const headSha = resolveCommitSha();
+    expect(dryRunOut).toContain(`--var BUILD_COMMIT:${headSha}`);
+    expect(parseDeployArgs(['--commit', '2630eda', '--dry-run'])).toEqual({
+      commit: '2630eda',
+      dryRun: true,
+    });
+    expect(() => resolveCommitSha('not-a-sha!')).toThrow(/Invalid commit SHA/);
 
     const optRes = await handleRelayRequest(
       new Request('https://relay.example.com/submit', { method: 'OPTIONS' }),
