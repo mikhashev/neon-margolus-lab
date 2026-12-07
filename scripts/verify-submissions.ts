@@ -265,6 +265,7 @@ function runVerifyIssue(args: CliArgs): number {
       '| --- | --- |',
       `| Submission ID | \`${sanitizeCodeSpan(submission.id)}\` |`,
       `| Verification Tier | \`${classifySubmissionVerification(submission).verificationTier}\` (\`${classifySubmissionVerification(submission).verifiedLayers.join(', ')}\`) |`,
+      '| Hypothesis | not assessed: the numbers reproduce; whether the hypothesis holds is not checked (ADR-001) |',
       `| Title | ${sanitizeMarkdownInline(submission.title)} |`,
       `| Submitted Author | \`${sanitizeCodeSpan(submission.author)}\` (${submission.authorType})${issueAuthor ? ` via @${sanitizeCodeSpan(issueAuthor)}` : ''} |`,
       `| Reproduction Mode | \`${repro.mode}\` |`,
@@ -302,7 +303,7 @@ function runVerifyIssue(args: CliArgs): number {
         : []),
       ...(submission.benchmarkRun
         ? [
-            `| Benchmark Run | task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\`, commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` |`,
+            `| Benchmark Run | task=\`${sanitizeCodeSpan(submission.benchmarkRun.taskId)}\`, seed=\`${sanitizeCodeSpan(submission.benchmarkRun.seed)}\`, outcome=\`${submission.benchmarkRun.outcome.toUpperCase()}\` (self-reported), commands=\`${submission.benchmarkRun.commandLog.length}\`, replayVerified=\`${String(submission.benchmarkRun.replayVerified ?? true)}\` (submitter field; the evidence of replay is the verified layers above) |`,
           ]
         : []),
       ...(submission.formalProof

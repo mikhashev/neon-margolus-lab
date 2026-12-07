@@ -1,5 +1,5 @@
 name: Scientific Hypothesis or Experiment
-description: Propose a falsifiable cellular automaton hypothesis, rule family, or new bundled experiment.
+description: Propose a cellular automaton hypothesis that could turn out false, a rule family, or a new bundled experiment.
 title: "[Hypothesis]: "
 labels: ["experiment", "research"]
 body:
@@ -12,7 +12,7 @@ body:
     id: hypothesis
     attributes:
       label: Hypothesis & Rationale
-      description: State a clear, falsifiable claim (avoid unverified claims about real physics or cosmology).
+      description: State a clear claim that could turn out false (avoid unverified claims about real physics or cosmology). The lab checks that your numbers reproduce; it does not assess whether the claim holds (ADR-001).
     validations:
       required: true
   - type: input

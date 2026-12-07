@@ -427,7 +427,7 @@ export const TRANSLATIONS = {
     'snap.benchSubmitted': 'бенчмарк {outcome} (со слов автора)',
     'snap.benchSubmittedTitle': 'Итог бенчмарка указывает автор; верификатор его пока не вычисляет (ADR-001).',
     'snap.hypothesisNotAssessed': 'гипотеза не оценивается',
-    'snap.hypothesisNotAssessedTitle': 'Числа воспроизводятся; верна ли гипотеза, не проверяет ни одна проверка.',
+    'snap.hypothesisNotAssessedTitle': 'Числа воспроизводятся; верна ли гипотеза, ни одна проверка не оценивает.',
     'snap.submitHeading': 'Отправить в базу лаборатории',
     'snap.submitHint':
       'Упаковывает текущее поле, правило, хэш и наблюдаемые в проверяемый отчёт. GitHub CI сам перепроверит его и добавит на сайт после мержа.',
