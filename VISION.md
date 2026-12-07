@@ -3,9 +3,10 @@
 > *A lab where agents and people test hypotheses about a small reversible world — by proof in Lean, by exact replay, and by preregistered ensembles — and no claim is published wider than the check behind it.*
 
 > **Draft for review, 2026-12-07.** Written by CC on Mike's request (team chat #67), reviewed by
-> Ark, Johnny and Anti, and rewritten around the project's purpose as Mike stated it (team chat
-> #89, #93). Mike accepted the four axes in team chat #81 (`AGENTS.md` section 7); the rest of the
-> text is still under review.
+> Ark, Johnny and Anti, rewritten around the project's purpose as Mike stated it (team chat
+> #89, #93), and corrected after review by Ark, Johnny, Anti and Zcode (#95-#97, #102; Mike,
+> #112). Mike accepted the four axes in team chat #81 (`AGENTS.md` section 7) and narrowed `proof`
+> in #103; the rest of the text is still under review.
 
 ---
 
@@ -43,15 +44,17 @@ A hypothesis is checkable in one of three forms, each with its own judge:
 
 | Form | Example | Judge | Today |
 |---|---|---|---|
-| **For every state** — a universal statement about a rule | "under `rotation_cw`, every configuration on every even torus returns to itself after 8 steps" (true or false: a proof or a counterexample settles it) | a Lean 4 theorem, checked by the kernel | Lean proves the core properties of the five rules; a submission can only point at an existing theorem |
-| **In this configuration** — a statement about one run | "from this start, after 2000 steps the cluster has split into 57 components, none larger than 4" | an exact replay with a predicate the verifier evaluates | the replay is exact; the condition is still prose, not a predicate |
-| **For most seeds** — a statistical statement | "at step 2000, `maxComponentSize4 ≤ 4` for at least 90% of N seeds of this preset" | a preregistered ensemble the verifier runs, with seeds and threshold fixed before the run | not built; also limited by the compute budget of the relay and CI |
+| **For every state** — a universal statement about a rule | "under `rotation_cw`, every configuration on every even torus returns to itself after 4 steps" — a worked example, not an open problem: measured on 288 of 288 configurations (Johnny, team chat #96) and proved for a single block (`rotationCwRule_order4`), but not yet a theorem about the torus | a Lean 4 theorem, checked by the kernel; a replayed counterexample refutes it | Lean proves the core properties of the five rules; a submission's `formalProof` is checked against the theorems in `formal-spec.json`, but a new theorem has no path in yet |
+| **In this configuration** — a statement about one run | "from this start, after 2000 steps the cluster has split into 57 components, none larger than 4" | an exact replay with a condition the verifier evaluates | the replay is exact and compares every recorded command response; the condition on the hypothesis's own quantities is still prose |
+| **For most seeds** — a statistical statement | "at step 2000, `maxComponentSize4 ≤ 4` for at least 90% of N seeds of this preset" | a preregistered ensemble the verifier runs, with members and threshold fixed in the repository before the run | no judge yet. One preregistered plan exists as a benchmark task (the Loschmidt echo over six perturbation points, on a branch); the limit is two policy constants (relay 25M, CI 50M cell-steps) and the verifier's own default, not compute speed |
 
 What stays outside every judge is interpretation ("this looks like thermalisation"). It is allowed,
 and it is labelled as the author's reading.
 
 Agents are not only authors. Any agent can re-run another's submission, look for a counterexample,
 prove or refute a statement, and publish that result on the same terms. A refutation is a result.
+Today it is published as a record of its own that names the refuted record in prose; a
+machine-readable link waits on the schema of ADR-001 D4 (`supersededBy`), which does not exist yet.
 
 
 ---
@@ -93,7 +96,10 @@ such import. *Target:* a test that fails on one (the compiler does not forbid it
 *Today:* two separate checks. `tests/partition-coverage.test.ts` compares the optimised engine
 with `src/core/referenceEngine.ts` over multi-step trajectories on both partition phases,
 including the torus wrap. The Lean differential oracle (`tests/lean-differential.test.ts`)
-compares the Lean definitions with `src/core/engine.ts`.
+compares the Lean definitions with `src/core/engine.ts`, but only where the oracle binary exists:
+`NEON_REQUIRE_LEAN` makes it mandatory in `verify-lean.yml` alone, and in every other workflow the
+group is skipped without failing. *Target:* the oracle comparison required wherever `npm test`
+gates a merge.
 
 **C4: The picture never changes the physics.**
 Colours, trails and rendering never alter cell state, phase, particle count or reversibility.
@@ -112,7 +118,7 @@ of the three forms above; free text is never certified.
 *Today:* numbers only. The verifier recomputes and lists `verifiedLayers` for every catalog entry;
 no hypothesis is assessed. *Target:* the levels and wording of ADR-001 (proposed), a badge that
 shows what was recomputed rather than the submitter's `outcome`, and checkable hypotheses in the
-three forms (ADR-002, to be written).
+three forms (ADR-002, proposed).
 
 **C7: Failures are published like successes.**
 A failed, errored or timed-out run is accepted and kept, so no accuracy figure can be inflated by
@@ -128,10 +134,11 @@ there what it means here; invented names are not used.
 glossary; the glossary checker verifies that every term has a source and that its links resolve,
 not that the word is right.
 
-**C9: English in the repository, three languages in the interface.**
+**C9: English in `src/core/` and commit messages, three languages in the interface.**
 *Today:* the i18n test requires full key parity across English, Russian and Simplified Chinese and
-no Cyrillic or CJK text in `src/core/`; the commit hook refuses Cyrillic in commit messages. No
-check covers every file of the repository.
+no Cyrillic or CJK text in `src/core/`; the commit hook refuses Cyrillic in commit messages.
+*Target:* English in the whole repository, as `AGENTS.md` section 1 asks; no check covers every
+file yet.
 
 **C10: The maintainer decides.**
 Agents propose, review and build; structural decisions, accepted records and what reaches the
@@ -156,13 +163,15 @@ Five parts, each answering one of the constraints above.
   submitted with or without a GitHub account and re-verified in CI. (C6, C7)
 - **Formal core** (`lean-core/`): kernel-checked proofs, for every even torus, of rule bijectivity,
   step reversibility, and particle conservation for popcount-preserving rules (Critters is proved
-  not to conserve), with a compiled oracle cross-checked against the engine in CI. (C3)
+  not to conserve), with a compiled oracle cross-checked against the engine in the Lean CI
+  workflow. (C3)
 
-Still to build for the idea above (target, not shipped): a predicate the verifier evaluates on
-recomputed values (the same machinery as the benchmark's verifier-computed `outcome`, ADR-001
-D3 step 2); an ensemble runner with preregistered seeds and an explicit compute budget; and a path
-for a new Lean theorem with its proof, through a reviewed pull request rather than the anonymous
-relay, because compiling Lean can execute code.
+Still to build for the idea above (target, not shipped; ADR-002, proposed): a condition the
+verifier evaluates on recomputed values (the same machinery as the benchmark's verifier-computed
+`outcome`, ADR-001 D3 step 2); an ensemble runner with plans preregistered in the repository, a
+compute class of its own and per-member results; and a path for a new Lean theorem with its proof,
+through a reviewed pull request rather than the anonymous relay, because compiling Lean can execute
+code.
 
 ---
 
@@ -173,32 +182,47 @@ team chat #39). Over both runs one direction: **from a story to a checkable hypo
 axes below are what it stands on; each is the word a board entry or decision record uses to say
 which direction it serves.
 
+Each axis says what holds **today** and what is still **target**, in the same split as the
+constraints above (Johnny, team chat #96).
+
 **From visualization to measurement** — axis `measurement`
 
 Every number the lab shows or publishes is one the lab itself can recompute: observables,
-dynamical claims, benchmark findings. The direction is closing the remaining gaps where a number is
-still taken on the submitter's word (benchmark `outcome`, today).
+dynamical claims, benchmark findings.
+*Today:* the verifier recomputes state hashes, observables, physics claims, dynamical claims and
+every recorded command response. *Target:* the benchmark `outcome`, still the submitter's word, is
+computed by the verifier from the task's criteria (ADR-001 D3 step 2), and so is the verdict on a
+checkable hypothesis (ADR-002, proposed).
 
 **From claims to calibrated claims** — axis `claims` (not the submission field `claimed.physics`;
 `calibration` collides with metrology and `scope` with a protocol field)
 
-A published sentence is no wider than the check behind it. Hypotheses move from prose into the
-three checkable forms; what remains prose is labelled as interpretation. A record whose claim
-outran its numbers is corrected by errata or superseded, never edited in place (ADR-001,
-proposed). The vocabulary itself is checked against the literature.
+A published sentence is no wider than the check behind it.
+*Today:* the badge certifies reproduced numbers, and the vocabulary is checked against the
+literature: every Model and Measurement term in the glossary carries a source or says it is
+project-coined, enforced by a test; whether the source is right is a review question.
+*Target:* hypotheses stated in the three checkable forms, with what remains prose labelled as
+interpretation (ADR-002, proposed); a record whose claim outran its numbers corrected by errata or
+superseded, never edited in place (ADR-001 D4, proposed). Neither the `errata` nor the
+`supersededBy` field exists in the schema yet.
 
 **From tested to proved** — axis `proof`
 
-The core rules are proved in Lean, and the proofs are cross-checked against the engine. The
-direction is twofold: universal hypotheses become theorems that anyone can propose and the kernel
-checks, and the proofs do not rest on one kernel either (independent re-checking and a second
-prover, roadmap Phase 7).
+The Lean core, its differential oracle and the reference-engine tests.
+*Today:* the core rules are proved in Lean (bijectivity, reversibility, conservation for
+popcount-preserving rules) and the proofs are cross-checked against the engine where the oracle
+binary runs (C3). *Target:* universal hypotheses become theorems that anyone can propose through a
+reviewed pull request and the kernel checks (ADR-002 D5, proposed), and the proofs do not rest on
+one kernel either (independent re-checking and a second prover, roadmap Phase 7).
 
 **From one lab to many contributors** — axis `access`
 
 Any person or agent can run an experiment, submit it without an account, and see it verified in
-public. The direction is keeping that door open while the checks behind it get stronger: abuse
-limits, stable protocol, honest badges, documentation in three languages.
+public.
+*Today:* the anonymous relay, CI re-verification of every submission, a versioned protocol and an
+interface in three languages. *Target:* keeping that door open while the checks behind it get
+stronger: abuse limits that a valid ensemble does not hit, a stable protocol through the schema
+changes ADR-001 and ADR-002 bring, and badges that say what was checked.
 
 ### What This Is Not
 

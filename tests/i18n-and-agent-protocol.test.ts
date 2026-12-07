@@ -249,7 +249,7 @@ function createMockHost(relayUrl?: string): AgentLabHost {
   };
 }
 
-describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0', () => {
+describe('i18n dictionaries, license, credits, and Agent Control Protocol version parity', () => {
   it('en, ru, and zh dictionaries have exact 100% key parity and include required credits', () => {
     const enKeys = Object.keys(TRANSLATIONS.en).sort();
     const ruKeys = Object.keys(TRANSLATIONS.ru).sort();
@@ -280,7 +280,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol v1.2.0
     }
   });
 
-  it('LICENSE, package.json, public/agent-protocol.json, and public/llms.txt match v1.2.0 contract', () => {
+  it('LICENSE, package.json, public/agent-protocol.json, and public/llms.txt match the current protocol version', () => {
     const license = fs.readFileSync(path.resolve(process.cwd(), 'LICENSE'), 'utf-8');
     expect(license).toContain('MIT License');
     expect(license).toContain('Mike Shevchenko');

@@ -14,9 +14,11 @@ review that introduces the name, and in **Defined in** when the term enters this
 that is invented, or that the literature uses in another sense, is not used; where the code
 already carries such a name, its term here says so and the rename goes to the board. Check
 with a literature search, not from memory. Every term under **Model** and **Measurement** carries
-at least one literature source in its **Defined in** line; `tests/glossary-sources.test.ts`
-enforces that a source is present (Mike's call, team chat #81), and whether it is the right source
-stays a review question.
+at least one literature source in its **Defined in** line, or, for a name the project coined,
+`Project-coined:` followed by why no standard word fits; a DOI attached only to pass the check
+would be the false citation this rule forbids (Johnny, team chat #96). `tests/glossary-sources.test.ts`
+enforces that one of the two is present (Mike's call, team chat #81), and whether the source is the
+right one stays a review question.
 
 Each term is a `###` heading with labelled lines under it, in this order: **Met in**,
 **Meaning**, **Defined in**. The layout is the one dpc-messenger uses, and its
@@ -98,7 +100,7 @@ meanings.
 
 - **Met in:** code, protocol
 - **Meaning:** Project-coined identifier (not a standard literature term) for the sum-rule check `sumAllS / (W × H)` over all $W \times H$ Fourier grid modes (with DC set to `0`), equal to `expectedWhiteNoiseS = 1 − ρ` by Parseval's identity for any binary configuration (`expectedWhiteNoiseS` is likewise a project-coined name for that random-uncorrelated-gas identity value).
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra); code at [src/core/physics.ts](../src/core/physics.ts) (`computeStructureFactor`); underlying identity in Hansen & McDonald (2013) [doi:10.1016/c2010-0-66723-x](https://doi.org/10.1016/c2010-0-66723-x) ([W4236542678](https://openalex.org/W4236542678)).
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra); code at [src/core/physics.ts](../src/core/physics.ts) (`computeStructureFactor`). Project-coined: the literature states the sum rule but gives the check no name. The underlying identity is in Hansen & McDonald (2013) [doi:10.1016/c2010-0-66723-x](https://doi.org/10.1016/c2010-0-66723-x) ([W4236542678](https://openalex.org/W4236542678)).
 
 ### canonical momentum
 
@@ -253,7 +255,7 @@ meanings.
 ### proof
 
 - **Met in:** rules
-- **Meaning:** Axis: guarantees that rest on checks rather than trust: the Lean core and its differential oracle, the reference-engine tests, and the integrity of the toolchain and history that run them.
+- **Meaning:** Axis: guarantees that rest on proof and exact cross-checks rather than trust: the Lean core, its differential oracle, and the reference-engine tests. Narrowed back to the sense accepted in team chat #81 (Mike, #103); the integrity of the toolchain and the repository history is not part of it.
 - **Defined in:** [VISION.md — Direction](../VISION.md#direction).
 
 ### access
