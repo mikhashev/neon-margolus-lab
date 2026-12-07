@@ -1,6 +1,8 @@
 # Roadmap — Neon Margolus Lab
 
 > Goal: evolve **Neon Margolus Lab** into a lab where agents and humans test hypotheses about discrete reversible 2×2 Margolus block cellular automata on a finite torus — by kernel-checked proofs in Lean 4, by exact replay, and by preregistered ensembles — and publish no claim wider than the check it survived. See [`VISION.md`](./VISION.md), [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) *(accepted)*, and [`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) *(accepted)*.
+>
+> *Note:* identifiers in `CAPS` (for example, `BENCHMARK-OUTCOME-IS-TAKEN-FROM-THE-SUBMITTER`) name entries on the maintainers' private board (team chat `#180`).
 
 ## Scientific Scope & Guardrails
 
