@@ -2,9 +2,9 @@
 
 > *A small reversible world where every number can be recomputed by anyone, every claim is no wider than its data, and the core rules are proved, not just tested.*
 
-> **Draft for review, 2026-12-07.** Written by CC on Mike's request (team chat #67); Ark, Johnny,
-> Anti and Zcode review; Mike decides. The directions in the last section become this project's
-> axes (`AGENTS.md` section 7) only once Mike accepts them.
+> **Draft for review, 2026-12-07.** Written by CC on Mike's request (team chat #67), reviewed by
+> Ark, Johnny and Anti. Mike accepted the four directions as this project's axes in team chat #81
+> (`AGENTS.md` section 7); the rest of the text is still under review.
 
 ---
 
@@ -142,9 +142,8 @@ Every number the lab shows or publishes is one the lab itself can recompute: obs
 dynamical claims, benchmark findings. The direction is closing the remaining gaps where a number is
 still taken on the submitter's word (benchmark `outcome`, today).
 
-**From claims to calibrated claims** — axis `claims` (not to be confused with the submission field
-`claimed.physics`; `calibration` collides with metrology and `scope` with a protocol field, so the
-reviewers kept `claims`, pending Mike's choice)
+**From claims to calibrated claims** — axis `claims` (not the submission field `claimed.physics`;
+`calibration` collides with metrology and `scope` with a protocol field)
 
 A published sentence is no wider than its data. The verifier says what it recomputed and nothing
 more; a record whose claim outran its numbers is corrected by errata or superseded, never edited in

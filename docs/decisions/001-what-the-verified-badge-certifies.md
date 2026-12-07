@@ -3,7 +3,7 @@ adr: 001
 title: "The verified badge certifies reproduction, not the truth of the claim"
 status: proposed
 date: 2026-12-07
-axis: honesty, reach
+axis: claims, measurement
 deciders: [Mike]
 consulted: [Ark, Johnny, Anti, Zcode, CC]
 informed: []

@@ -13,7 +13,10 @@ mean there what it means here. Cite the source (DOI, arXiv or OpenAlex id) in th
 review that introduces the name, and in **Defined in** when the term enters this file. A name
 that is invented, or that the literature uses in another sense, is not used; where the code
 already carries such a name, its term here says so and the rename goes to the board. Check
-with a literature search, not from memory.
+with a literature search, not from memory. Every term under **Model** and **Measurement** carries
+at least one literature source in its **Defined in** line; `tests/glossary-sources.test.ts`
+enforces that a source is present (Mike's call, team chat #81), and whether it is the right source
+stays a review question.
 
 Each term is a `###` heading with labelled lines under it, in this order: **Met in**,
 **Meaning**, **Defined in**. The layout is the one dpc-messenger uses, and its
@@ -100,13 +103,13 @@ meanings.
 ### canonical momentum
 
 - **Met in:** code, protocol
-- **Meaning:** `(px, py)` counted from single-cell 2×2 blocks on the active partition (`px = n1 − n2 + n4 − n8`, `py = n1 + n2 − n4 − n8`). Distinct from the 1-step displacement current `(jx, jy)`. **Conflicts with primary literature (under review on the board):** in physics, *canonical momentum* means the Hamiltonian conjugate momentum $p_i = \partial L / \partial \dot{q}_i$, not a 2×2 block population count; furthermore, this corner-to-diagonal mapping matches true 1-step velocity only for BBM/HPP-like rules, not `rotation_cw`, `single_rotation`, or `critters`.
+- **Meaning:** `(px, py)` counted from single-cell 2×2 blocks on the active partition (`px = n1 − n2 + n4 − n8`, `py = n1 + n2 − n4 − n8`). Distinct from the 1-step displacement current `(jx, jy)`. **Conflicts with primary literature (under review on the board):** in physics, *canonical momentum* means the Hamiltonian conjugate momentum $p_i = \partial L / \partial \dot{q}_i$, not a 2×2 block population count; furthermore, this corner-to-diagonal mapping matches true 1-step velocity only for BBM/HPP-like rules, not `rotation_cw`, `single_rotation`, or `critters`. **Decided rename (Mike, team chat #81):** `isolatedParticleMomentum`, after the "isolated particle" of Toffoli & Margolus (1987), Fig. 12.3, and the lattice-gas momentum convention sum of c_i n_i (Chopard & Droz 1998); the code and protocol rename is open on the board.
 - **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measurePhysics.momentum`); lattice-gas momentum conventions in Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)), Wolf-Gladrow (2000) [doi:10.1007/b72010](https://doi.org/10.1007/b72010) ([W2497980095](https://openalex.org/W2497980095)).
 
 ### mode diffusion
 
 - **Met in:** code, protocol, screen
-- **Meaning:** Spatial diffusivity `D` fitted from the exponential decay of a sinusoidal cosine density perturbation, $M(t) = \frac{2}{WH}\sum c(x,y)\cos(kx) \approx M(0)e^{-Dk^2 t}$ (`scope: "rule-ensemble-probe"`, `usesCurrentField: false`). **Name under review on the board:** in optical fibers, waveguides and acoustics, *mode diffusion* means random power diffusion between propagation mode numbers in mode space, whereas this lattice-gas procedure measures spatial diffusivity via *Fourier-mode density relaxation*.
+- **Meaning:** Spatial diffusivity `D` fitted from the exponential decay of a sinusoidal cosine density perturbation, $M(t) = \frac{2}{WH}\sum c(x,y)\cos(kx) \approx M(0)e^{-Dk^2 t}$ (`scope: "rule-ensemble-probe"`, `usesCurrentField: false`). **Name under review on the board:** in optical fibers, waveguides and acoustics, *mode diffusion* means random power diffusion between propagation mode numbers in mode space, whereas this lattice-gas procedure measures spatial diffusivity via *Fourier-mode density relaxation*. **Decided rename (Mike, team chat #81):** the result field becomes `modeRelaxationDiffusion`; the operation `measureDiffusion` keeps its name. The code and protocol rename is open on the board.
 - **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureDiffusion`); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity); lattice-gas density-mode relaxation in Frisch, Hasslacher & Pomeau (1986) [doi:10.1103/physrevlett.56.1505](https://doi.org/10.1103/physrevlett.56.1505) ([W2014786311](https://openalex.org/W2014786311)), Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)), Wolf-Gladrow (2000) [doi:10.1007/b72010](https://doi.org/10.1007/b72010) ([W2497980095](https://openalex.org/W2497980095)).
 
 ### Loschmidt echo
@@ -232,17 +235,29 @@ meanings.
 ### axis
 
 - **Met in:** rules
-- **Meaning:** The direction a board entry or decision serves. The vocabulary must come from this project's `VISION.md`, which does not exist yet; until then the board borrows two dpc-messenger axes, `honesty` and `reach`, as placeholders.
-- **Defined in:** [AGENTS.md §7](../AGENTS.md#7-the-chain-vision-roadmap-decisions-backlog).
+- **Meaning:** The direction a board entry or decision serves, one of the four directions `VISION.md` names: `measurement`, `claims`, `proof`, `access`. The board declares them in its front matter (`axes:`), and the shared backlog tool refuses any other word.
+- **Defined in:** [VISION.md — Direction](../VISION.md#direction); [AGENTS.md §7](../AGENTS.md#7-the-chain-vision-roadmap-decisions-backlog).
 
-### honesty
-
-- **Met in:** rules
-- **Meaning:** Placeholder axis borrowed from dpc-messenger: that the project's own numbers mean something (verification, CI, the board and its gates). Replaced when `VISION.md` names this project's directions.
-- **Defined in:** [AGENTS.md §7](../AGENTS.md#7-the-chain-vision-roadmap-decisions-backlog); origin: dpc-messenger `docs/BACKLOG_FORMAT.md` §4a.
-
-### reach
+### measurement
 
 - **Met in:** rules
-- **Meaning:** Placeholder axis borrowed from dpc-messenger: that someone outside can find and use the project (docs, protocol text, localisation). Replaced when `VISION.md` names this project's directions.
-- **Defined in:** [AGENTS.md §7](../AGENTS.md#7-the-chain-vision-roadmap-decisions-backlog); origin: dpc-messenger `docs/BACKLOG_FORMAT.md` §4a.
+- **Meaning:** Axis: every number the lab shows or publishes is one the lab itself recomputes (observables, dynamical claims, benchmark findings), not one taken on the submitter's word.
+- **Defined in:** [VISION.md — Direction](../VISION.md#direction).
+
+### claims
+
+- **Met in:** rules
+- **Meaning:** Axis: a published sentence is no wider than its data, and its words come from the literature. Not the submission field `claimed.physics`, which holds a submission's asserted values.
+- **Defined in:** [VISION.md — Direction](../VISION.md#direction).
+
+### proof
+
+- **Met in:** rules
+- **Meaning:** Axis: guarantees that rest on checks rather than trust: the Lean core and its differential oracle, the reference-engine tests, and the integrity of the toolchain and history that run them.
+- **Defined in:** [VISION.md — Direction](../VISION.md#direction).
+
+### access
+
+- **Met in:** rules
+- **Meaning:** Axis: any person or agent can run, submit and check an experiment without an account, through a stable, documented protocol in three languages, behind abuse limits that keep the door open.
+- **Defined in:** [VISION.md — Direction](../VISION.md#direction).
