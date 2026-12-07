@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "2.3.0",
-  "updatedAt": "2026-12-07T07:42:02.000Z",
+  "updatedAt": "2026-12-07T08:01:43.000Z",
   "tasks": [
     {
       "taskId": "bbm-cavity-period-v1",
@@ -359,7 +359,7 @@
       "taskId": "five-rule-loschmidt-hierarchy-v1",
       "taskVersion": "2.0.0",
       "title": "Five-Rule Loschmidt Echo Separation Averaged Over Perturbation Points",
-      "prompt": "Measure 60-step 1-bit Loschmidt echo damage spreading for the canonical rules rotation_cw, single_rotation, bbm, critters and hpp_gas on the untouched initial field (64x64, rho=0.25, seed=bench-echo-v1). For each rule, switch to it with setRule and call measureLoschmidtEcho once per perturbation point listed in expectedCriteria.perturbationPoints, with steps=echoSteps and explicit x and y. Average finalHammingDistance over those points for each rule. The task is met when the rotation_cw average equals rotationCwFinalHammingDistance and the single_rotation average is below singleRotationMaxRatio times the smallest average of bbm, critters and hpp_gas. The order among those three rules is not part of the task. Then switch back to critters, step targetStepCount times and submit from that reversible state.",
+      "prompt": "Measure 60-step 1-bit Loschmidt echo damage spreading for the canonical rules rotation_cw, single_rotation, bbm, critters and hpp_gas on the untouched initial field (64x64, rho=0.25, seed=bench-echo-v1). For each rule, switch to it with setRule and call measureLoschmidtEcho once per perturbation point listed in expectedCriteria.perturbationPoints, with steps=echoSteps and explicit x and y. Average finalHammingDistance over those points for each rule. The task is met when the rotation_cw average equals rotationCwMeanFinalHammingDistance and the single_rotation average is below singleRotationOverBbmCrittersHppGasMeanRatioMax times the smallest average of bbm, critters and hpp_gas. The order among those three rules is not part of the task. Then switch back to critters, step targetStepCount times and submit from that reversible state.",
       "seed": "bench-echo-v1",
       "maxCommandBudget": 48,
       "initialState": {
@@ -394,8 +394,8 @@
         "echoSteps": 60,
         "reversibilityPassed": true,
         "perturbationPoints": [[11, 11], [11, 32], [11, 53], [53, 11], [53, 32], [53, 53]],
-        "rotationCwFinalHammingDistance": 1,
-        "singleRotationMaxRatio": 0.75
+        "rotationCwMeanFinalHammingDistance": 1,
+        "singleRotationOverBbmCrittersHppGasMeanRatioMax": 0.75
       }
     },
     {
