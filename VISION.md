@@ -110,7 +110,8 @@ Every metric is deterministic, non-mutating unless asked otherwise, has an expli
 and exact unit tests.
 *Today:* mathematical definitions in `llms.txt` section 2, descriptions in `agent-protocol.json`,
 `AGENTS.md` section 3. *Known gap:* the documented default amplitude of `measureDiffusion` differs
-from the code (board entry `DOCS-DRIFT-FROM-PROTOCOL`).
+from the code (board entry `DOCS-DRIFT-FROM-PROTOCOL`; names in CAPS are entries on the maintainers'
+private board).
 
 **C6: Verification certifies what was checked, and nothing more.**
 The verifier says exactly what it recomputed or proved. A hypothesis counts as checked only in one
