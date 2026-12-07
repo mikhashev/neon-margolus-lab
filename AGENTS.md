@@ -30,3 +30,19 @@ Before opening or merging a Pull Request:
 1. Run `npm test` — all Vitest suites must pass with 0 failures.
 2. Run `npm run build` — `tsc --noEmit && vite build` must pass with 0 errors.
 3. For UI or WebGL changes, verify against a live Vite build with zero console/page errors.
+
+## 6. Reasoning Discipline (checked at the moment of action)
+1. A conclusion about what a source says as a whole (a chat, a log, a file, a submission) is drawn from the whole source. A search hit or a tail is a pointer to where to read, not the reading.
+2. A number taken from a colleague, an aggregator or an older note is fetched again from its primary source (code, `git show`, a replay), or marked "per X, unverified".
+3. "Done / green / works / fixed" names what was actually run in this session and the state of the tree. Until CI has run on the ref, "green" means "locally".
+4. "X does not exist" names where it was searched. Repository-wide search does not see gitignored paths; in a team clone the board (`backlog.md`), `ideas/` and `.claude/` live there, so a search over the repository does not see them at all.
+5. Work starts on an explicit action verb from whoever owns the decision ("do", "commit", "publish"). "Ok", "agreed" and "makes sense" are not verbs.
+
+Claims about a cause, review conclusions, backlog closures and judgements about a submission are written as **Observed** (anchored to `file:line`, a log line or a measurement) / **Inferred** / **Verified by** (the check actually run, or "not yet"). The same split applies to the catalog: a verification badge certifies that the numbers reproduce, not that the hypothesis holds. The exact vocabulary of what each badge certifies is the subject of the first decision record.
+
+## 7. The Chain: Vision, Roadmap, Decisions, Backlog
+- `VISION.md` names the project's directions; each direction is an axis. The axis vocabulary comes from this project's vision, not from another project's tool defaults.
+- `ROADMAP.md` phases cite decisions. A generated status block in it is rendered, never typed, and must distinguish "no data yet" from zero.
+- A decision future contributors would otherwise re-litigate goes to `docs/decisions/NNN-<the-decision>.md`, one per file, with `status` and `axis` in front matter.
+- In a team clone, read `backlog.md` before starting work if it is present. The backlog is non-public and gitignored (format: dpc-messenger `docs/BACKLOG_FORMAT.md`); entries carry an axis and cite decisions, and an entry leaves the board with a closure line carrying evidence (a commit and an observation, or the measurement that disproved it).
+- Once per clone: `git config core.hooksPath tools/git-hooks`. The hooks refuse non-English (Cyrillic) commit messages and private data in added lines; `git commit --no-verify` is a deliberate, visible exception.
