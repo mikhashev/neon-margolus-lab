@@ -1,0 +1,2 @@
+# The hook wrappers run under /bin/sh on Linux and macOS: a CRLF checkout breaks them.
+tools/git-hooks/* text eol=lf
