@@ -32,120 +32,120 @@ meanings.
 ### Margolus neighborhood
 
 - **Met in:** code, rules, screen
-- **Meaning:** The 2×2 block partition of the lattice on which the rule acts; the partition shifts by one cell in each direction on alternate steps, so information crosses block boundaries.
-- **Defined in:** [llms.txt — Model Scope](../public/llms.txt#model-scope--disclaimer); the two partitions in code at `src/core/engine.ts` (`applyPartitionFast`, phase `0` aligned to even coordinates).
+- **Meaning:** The 2×2 block partition of the lattice on which the rule acts; the partition shifts by one cell in each direction on alternate steps, so information crosses block boundaries. In cellular automata literature, the general class is also called a *block* or *partitioning* cellular automaton.
+- **Defined in:** [llms.txt — Model Scope](../public/llms.txt#model-scope--disclaimer); code at [src/core/engine.ts](../src/core/engine.ts) (`applyPartitionFast`, phase `0` aligned to even coordinates); primary literature: Margolus (1984) [doi:10.1016/0167-2789(84)90252-5](https://doi.org/10.1016/0167-2789(84)90252-5) ([W2016397907](https://openalex.org/W2016397907)), Toffoli & Margolus (1987) ([W1524077745](https://openalex.org/W1524077745)), Kari (2001) [doi:10.46298/dmtcs.2297](https://doi.org/10.46298/dmtcs.2297) ([W1883422274](https://openalex.org/W1883422274)).
 
 ### partition phase
 
 - **Met in:** code, protocol
-- **Meaning:** Which of the two block partitions the next step uses, `0` or `1`; exposed as `nextPhase` and flipped after every step. Part of the state: two fields with equal cells and different phases are different states.
-- **Defined in:** [src/core/engine.ts](../src/core/engine.ts) (`nextPhase`, "applies rule on partition offsets[nextPhase], flips nextPhase ^= 1"); [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureTrajectory` recurrence on `(cells, nextPhase)`).
+- **Meaning:** Which of the two alternating block-partition alignments the next step uses, `0` or `1`; exposed as `nextPhase` and flipped after every step. Part of the full state: two fields with equal cells and different phases are distinct configurations.
+- **Defined in:** [src/core/engine.ts](../src/core/engine.ts) (`nextPhase`, "applies rule on partition offsets[nextPhase], flips nextPhase ^= 1"); [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureTrajectory` recurrence on `(cells, nextPhase)`); primary literature: Margolus (1984) [doi:10.1016/0167-2789(84)90252-5](https://doi.org/10.1016/0167-2789(84)90252-5) ([W2016397907](https://openalex.org/W2016397907)), Kari (2005) [doi:10.1016/j.tcs.2004.11.021](https://doi.org/10.1016/j.tcs.2004.11.021) ([W2022060148](https://openalex.org/W2022060148)).
 
 ### block code
 
 - **Met in:** code, protocol
-- **Meaning:** The integer `0..15` that names a 2×2 block: `[[a, b], [c, d]]` maps to `a + 2*b + 4*c + 8*d`. Rule tables, block histograms and momentum counts are all indexed by it.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) ("Block encoding").
+- **Meaning:** The integer `0..15` encoding a 2×2 Boolean block (`[[a, b], [c, d]]` maps to `a + 2*b + 4*c + 8*d`, standard 4-bit binary indexing of 2×2 Margolus cells). Rule lookup tables, block histograms and single-cell block counts are indexed by it.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) ("Block encoding"); primary literature: Toffoli & Margolus (1987) ([W1524077745](https://openalex.org/W1524077745)), Kari (2001) [doi:10.46298/dmtcs.2297](https://doi.org/10.46298/dmtcs.2297) ([W1883422274](https://openalex.org/W1883422274)).
 
 ### rule table
 
 - **Met in:** code, protocol, screen
-- **Meaning:** A 16-entry lookup from block code to block code. Reversible when it is a bijection; `analyzeRule` reports its cycles, order, parity and fixed points.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`analyzeRule`); tables in code at [src/core/rules.ts](../src/core/rules.ts).
+- **Meaning:** A 16-entry local block transition table (`{0..15} -> {0..15}`). Reversible globally iff it is a bijection on `0..15`; `analyzeRule` reports its permutation cycles, order, parity and fixed points.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`analyzeRule`); tables in code at [src/core/rules.ts](../src/core/rules.ts); primary literature: Kari (2005) [doi:10.1016/j.tcs.2004.11.021](https://doi.org/10.1016/j.tcs.2004.11.021) ([W2022060148](https://openalex.org/W2022060148)), Morita (2008) [doi:10.1016/j.tcs.2008.01.041](https://doi.org/10.1016/j.tcs.2008.01.041) ([W1998896169](https://openalex.org/W1998896169)).
 
 ### BBM
 
 - **Met in:** code, rules, screen, protocol
-- **Meaning:** Margolus's 1984 Billiard-Ball Model cellular automaton; the base rule `BBM_RULE` / `BASE_RULE` (`1↔8, 2↔4, 6↔9`). Rule name `bbm`.
-- **Defined in:** [llms.txt — Model Scope](../public/llms.txt#model-scope--disclaimer); [src/core/rules.ts](../src/core/rules.ts).
+- **Meaning:** Margolus's 1984 Billiard-Ball Model cellular automaton (`BBM-CA`) implementing Fredkin & Toffoli's conservative billiard-ball logic; the base rule `BBM_RULE` / `BASE_RULE` (`1↔8, 2↔4, 6↔9`). Rule id `bbm`.
+- **Defined in:** [llms.txt — Model Scope](../public/llms.txt#model-scope--disclaimer); [src/core/rules.ts](../src/core/rules.ts); primary literature: Fredkin & Toffoli (1982) [doi:10.1007/bf01857727](https://doi.org/10.1007/bf01857727) ([W4251109627](https://openalex.org/W4251109627)), Margolus (1984) [doi:10.1016/0167-2789(84)90252-5](https://doi.org/10.1016/0167-2789(84)90252-5) ([W2016397907](https://openalex.org/W2016397907)).
 
 ### canonical rules
 
 - **Met in:** code, protocol
-- **Meaning:** The five named rule tables the lab ships and the Lean core proves bijective: `bbm`, `critters`, `hpp_gas`, `single_rotation`, `rotation_cw`. Listed by the `listRules` operation.
-- **Defined in:** [src/core/rules.ts](../src/core/rules.ts) (`CANONICAL_RULES`); [llms.txt — Changelog 1.8.0, 2.3.0](../public/llms.txt#changelog-summary). Citation and alias corrections are open on the board (`hpp_gas` / `tm_gas`, Critters orientation).
+- **Meaning:** The five named rule tables the lab ships and the Lean core proves bijective: `bbm`, `critters`, `hpp_gas`, `single_rotation`, `rotation_cw`. Listed by `listRules`. Three literature mismatches are under review for the board: (1) `hpp_gas` implements Toffoli–Margolus `TM-Gas` (isomorphic to 1976 link-based HPP only on a 45°-rotated sublattice, not link-HPP directly); (2) `critters` in code uses the time-reversed orientation `Critters*` (rotates popcount 1 instead of popcount 3 from Toffoli & Margolus 1987); (3) `single_rotation` carries the alias `pair_rotation` in `src/core/rules.ts`, which is a misnomer because only single-particle blocks rotate while 2-particle blocks stay fixed.
+- **Defined in:** [src/core/rules.ts](../src/core/rules.ts) (`CANONICAL_RULES`); [llms.txt — Changelog 1.8.0, 2.3.0](../public/llms.txt#changelog-summary); primary literature: Hardy, de Pazzis & Pomeau (1976) [doi:10.1103/physreva.13.1949](https://doi.org/10.1103/physreva.13.1949) ([W2078916342](https://openalex.org/W2078916342)), Toffoli & Margolus (1987) ([W1524077745](https://openalex.org/W1524077745)).
 
 ### torus
 
 - **Met in:** code, rules, screen
-- **Meaning:** The lattice wraps in both directions; every neighbourhood, distance and centre of mass is periodic. Width and height are even so both partitions tile it.
-- **Defined in:** [llms.txt](../public/llms.txt) (header and §2: torus edges, toroidal centre of mass, periodic displacement `wrapDelta`).
+- **Meaning:** Periodic 2D boundary conditions in both axes ($(\mathbb{Z}/W\mathbb{Z}) \times (\mathbb{Z}/H\mathbb{Z})$); every neighborhood, distance and center of mass is periodic. Width and height are even so both Margolus partitions tile the lattice cleanly.
+- **Defined in:** [llms.txt](../public/llms.txt) (header and §2: torus edges, toroidal centre of mass, periodic displacement `wrapDelta`); standard lattice-gas literature: Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)).
 
 ### step
 
 - **Met in:** code, protocol, screen
-- **Meaning:** One application of the rule table to every block of the current partition, followed by the phase flip; `stepCount` counts them. A backward step flips the phase first, then applies the inverse table on that partition.
-- **Defined in:** [src/core/engine.ts](../src/core/engine.ts) (`step`, `stepBackward`, `stepCount`).
+- **Meaning:** One global discrete time evolution: apply the rule table to every 2×2 block of the current partition, then flip `nextPhase`; `stepCount` counts steps. A backward step flips `nextPhase` first, then applies the inverse table on that partition.
+- **Defined in:** [src/core/engine.ts](../src/core/engine.ts) (`step`, `stepBackward`, `stepCount`); primary literature: Kari (2005) [doi:10.1016/j.tcs.2004.11.021](https://doi.org/10.1016/j.tcs.2004.11.021) ([W2022060148](https://openalex.org/W2022060148)).
 
 ## Measurement
 
 ### observable
 
 - **Met in:** code, protocol, screen
-- **Meaning:** A deterministic, non-mutating measurement of the current field (entropy, perimeter, correlations, centre of mass, activity), returned by `measureObservables`.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity) (non-mutating, exact tests).
+- **Meaning:** A deterministic, non-mutating measurement of the current configuration (non-overlapping active-partition 2×2 block Shannon entropy `blockEntropyBits`, active perimeter, correlations, center of mass, activity), returned by `measureObservables`.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity) (non-mutating, exact tests); standard statistical-mechanics definition: Hansen & McDonald (2013) [doi:10.1016/c2010-0-66723-x](https://doi.org/10.1016/c2010-0-66723-x) ([W4236542678](https://openalex.org/W4236542678)).
 
 ### structure factor
 
 - **Met in:** code, protocol, screen
-- **Meaning:** `S(k) = |FFT(δρ)|² / liveCells` over the torus, binned radially into `radialBins`. Its mean over non-DC modes equals `1 − ρ` for every state (Parseval), so `parsevalMeanS` is an identity check, not evidence of mixing.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measurePhysics.structureFactor`).
+- **Meaning:** Static structure factor $S(\mathbf{k}) = |\mathrm{FFT}(\delta\rho)|^2 / N_{\mathrm{live}}$ over the periodic lattice ($\delta\rho = c - \rho$, with $S(0) = 0$), radially averaged into `radialBins`. By Parseval's theorem for binary occupation, averaging $S(\mathbf{k})$ over all $W \times H$ Fourier modes (including the zero DC mode) equals `1 − ρ` for every configuration.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measurePhysics.structureFactor`); primary statistical-mechanics definition: Hansen & McDonald (2013) [doi:10.1016/c2010-0-66723-x](https://doi.org/10.1016/c2010-0-66723-x) ([W4236542678](https://openalex.org/W4236542678)).
 
 ### parsevalMeanS
 
 - **Met in:** code, protocol
-- **Meaning:** The mean of `S(k)` over non-DC modes, equal to `expectedWhiteNoiseS = 1 − ρ` by Parseval's sum rule for any configuration.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra).
+- **Meaning:** Project-coined identifier (not a standard literature term) for the sum-rule check `sumAllS / (W × H)` over all $W \times H$ Fourier grid modes (with DC set to `0`), equal to `expectedWhiteNoiseS = 1 − ρ` by Parseval's identity for any binary configuration (`expectedWhiteNoiseS` is likewise a project-coined name for that random-uncorrelated-gas identity value).
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra); code at [src/core/physics.ts](../src/core/physics.ts) (`computeStructureFactor`); underlying identity in Hansen & McDonald (2013) [doi:10.1016/c2010-0-66723-x](https://doi.org/10.1016/c2010-0-66723-x) ([W4236542678](https://openalex.org/W4236542678)).
 
 ### canonical momentum
 
 - **Met in:** code, protocol
-- **Meaning:** `(px, py)` counted from single-cell blocks on the active partition (`px = n1 − n2 + n4 − n8`, `py = n1 + n2 − n4 − n8`). Distinct from the rule displacement current `(jx, jy)`. Not the canonical (conjugate) momentum of Hamiltonian mechanics, which is what the phrase means in physics; the name is under review on the board.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measurePhysics.momentum`).
+- **Meaning:** `(px, py)` counted from single-cell 2×2 blocks on the active partition (`px = n1 − n2 + n4 − n8`, `py = n1 + n2 − n4 − n8`). Distinct from the 1-step displacement current `(jx, jy)`. **Conflicts with primary literature (under review on the board):** in physics, *canonical momentum* means the Hamiltonian conjugate momentum $p_i = \partial L / \partial \dot{q}_i$, not a 2×2 block population count; furthermore, this corner-to-diagonal mapping matches true 1-step velocity only for BBM/HPP-like rules, not `rotation_cw`, `single_rotation`, or `critters`.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measurePhysics.momentum`); lattice-gas momentum conventions in Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)), Wolf-Gladrow (2000) [doi:10.1007/b72010](https://doi.org/10.1007/b72010) ([W2497980095](https://openalex.org/W2497980095)).
 
 ### mode diffusion
 
 - **Met in:** code, protocol, screen
-- **Meaning:** The coefficient `D` fitted from the decay of a cosine density mode, `ln(M(t)/M(0)) = −D k² t`. A rule-ensemble probe: it builds fresh fields from the rule table and does not read the current field (`scope: "rule-ensemble-probe"`, `usesCurrentField: false`).
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureDiffusion`); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity).
+- **Meaning:** Spatial diffusivity `D` fitted from the exponential decay of a sinusoidal cosine density perturbation, $M(t) = \frac{2}{WH}\sum c(x,y)\cos(kx) \approx M(0)e^{-Dk^2 t}$ (`scope: "rule-ensemble-probe"`, `usesCurrentField: false`). **Name under review on the board:** in optical fibers, waveguides and acoustics, *mode diffusion* means random power diffusion between propagation mode numbers in mode space, whereas this lattice-gas procedure measures spatial diffusivity via *Fourier-mode density relaxation*.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureDiffusion`); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity); lattice-gas density-mode relaxation in Frisch, Hasslacher & Pomeau (1986) [doi:10.1103/physrevlett.56.1505](https://doi.org/10.1103/physrevlett.56.1505) ([W2014786311](https://openalex.org/W2014786311)), Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)), Wolf-Gladrow (2000) [doi:10.1007/b72010](https://doi.org/10.1007/b72010) ([W2497980095](https://openalex.org/W2497980095)).
 
 ### Loschmidt echo
 
 - **Met in:** code, protocol, screen
-- **Meaning:** Run forward `steps`, flip one cell in a copy, run both backward `steps`, report the Hamming distance and damage fraction. Today a single perturbation point; ensemble averaging is open on the board.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureLoschmidtEcho`).
+- **Meaning:** Classical forward–perturbation–backward echo test: evolve forward `steps`, flip 1 cell in a sibling clone at $t=T$, evolve both backward `steps` under the exact inverse dynamics, and measure the resulting Hamming distance and damage fraction (also called *damage spreading* in CA literature). Unlike continuous Hamiltonian echoes that perturb the backward generator, this CA echo perturbs the state once at reversal time. Today a single perturbation point; ensemble averaging is open on the board.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureLoschmidtEcho`); primary literature: Peres (1984) [doi:10.1103/physreva.30.1610](https://doi.org/10.1103/physreva.30.1610) ([W2086818467](https://openalex.org/W2086818467)), Veble & Prosen (2004) [doi:10.1103/physrevlett.92.034101](https://doi.org/10.1103/physrevlett.92.034101) ([W2075969248](https://openalex.org/W2075969248)), Goussev et al. (2012) [doi:10.4249/scholarpedia.11687](https://doi.org/10.4249/scholarpedia.11687) ([W3037539694](https://openalex.org/W3037539694) / [arXiv:1206.6348](https://arxiv.org/abs/1206.6348)), Derrida & Pomeau (1986) [doi:10.1209/0295-5075/1/2/001](https://doi.org/10.1209/0295-5075/1/2/001) ([W2065178468](https://openalex.org/W2065178468)), Bagnoli & Rechtman (2000) [doi:10.1007/3-540-44929-9_18](https://doi.org/10.1007/3-540-44929-9_18) ([W1482917855](https://openalex.org/W1482917855) / [arXiv:cond-mat/9811159](https://arxiv.org/abs/cond-mat/9811159)).
 
 ### component tracking
 
 - **Met in:** code, protocol
-- **Meaning:** Matching equal-mass connected components between `t` and `t + Δt` by the shortest periodic displacement, reporting velocity, momentum and winding.
-- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`trackComponents`).
+- **Meaning:** Connected-component labeling (4- or 8-connectivity) combined with equal-mass nearest-image periodic tracking between `t` and `t + Δt`, reporting unwrapped displacement, velocity, momentum and integer torus winding.
+- **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`trackComponents`); connected-component labeling in Rosenfeld & Pfaltz (1966) [doi:10.1145/321356.321357](https://doi.org/10.1145/321356.321357) ([W2158240273](https://openalex.org/W2158240273)); particle tracking methodology in Crocker & Grier (1996) [doi:10.1006/jcis.1996.0217](https://doi.org/10.1006/jcis.1996.0217) ([W2042629182](https://openalex.org/W2042629182)).
 
 ### reversibility check
 
 - **Met in:** code, protocol, screen
-- **Meaning:** Run `n` steps forward and `n` backward and compare cells bit for bit; reported as mismatched cells. In a submission, `reversibilityCheckSteps` is the `n` the verifier replays.
-- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (`reversibilityCheckSteps`); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity).
+- **Meaning:** Empirical cycle-inversion self-test (`T^n` forward followed by `T^{-n}` backward, bit-for-bit comparison of cells, phase and `stepCount`). In a submission, `reversibilityCheckSteps` is the `n` the verifier replays.
+- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (`reversibilityCheckSteps`); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity); invertibility theory in Toffoli & Margolus (1987) ([W1524077745](https://openalex.org/W1524077745)), Morita (2008) [doi:10.1016/j.tcs.2008.01.041](https://doi.org/10.1016/j.tcs.2008.01.041) ([W1998896169](https://openalex.org/W1998896169)).
 
 ### cell-step
 
 - **Met in:** code, protocol
-- **Meaning:** The unit of compute cost: one cell advanced one step. The relay refuses a submission above `width × height × (presetSteps + 2 × reversibilityCheckSteps + dynamicalSteps) = 25,000,000` cell-steps.
-- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (relay CPU guard, `E_COMPUTE_LIMIT`).
+- **Meaning:** Project unit of compute cost: one lattice cell advanced one step (equivalent to one *site update* in cellular-automata performance literature, typically benchmarked in MUPS — million site updates per second). The relay refuses a submission above `25,000,000` estimated cell-steps and CI refuses above `50,000,000` cell-steps.
+- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (relay CPU guard, `E_COMPUTE_LIMIT`); [src/core/submission.ts](../src/core/submission.ts) (`MAX_EDGE_CELL_STEPS`, `MAX_CI_CELL_STEPS`); CA site-update conventions in Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)).
 
 ## Submission and verification
 
 ### submission
 
 - **Met in:** code, protocol, screen, rules
-- **Meaning:** A deterministic JSON bundle describing one experiment (seed, preset or initial state, steps, `claimed` values, hypothesis, optional passport, benchmark run, formal proof) that any verifier can replay against `src/core/`.
+- **Meaning:** A deterministic JSON bundle describing one experiment (seed, preset or initial state, steps, `claimed` values, hypothesis, optional passport, benchmark run, formal proof attestation) that any verifier can replay against `src/core/`.
 - **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (`buildSubmission`); [AGENTS.md §3](../AGENTS.md#3-scientific-rigor--reversibility-integrity) (`src/core/submission.ts`).
 
 ### stateHash
 
 - **Met in:** code, protocol, screen
-- **Meaning:** The FNV-1a 64-bit hash of width, height, partition phase, rule table and cells, written `fnv1a64:<16 hex>`; the main value a replay must match. It does not cover `stepCount`, which the replay checks separately.
-- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) ("FNV-1a `stateHash`"); defined only in code beyond that: `src/core/submission.ts` (`computeStateHash`).
+- **Meaning:** A non-cryptographic FNV-1a 64-bit integrity digest over width, height, partition phase, rule table and cells, written `fnv1a64:<16 hex>`; the main state value a replay must match. It does not cover `stepCount`, which the replay checks separately.
+- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) ("FNV-1a `stateHash`"); code at [src/core/submission.ts](../src/core/submission.ts) (`computeStateHash`); algorithm specification: RFC 9923 [doi:10.17487/rfc9923](https://doi.org/10.17487/rfc9923) ([W7131824946](https://openalex.org/W7131824946)).
 
 ### hypothesis
 
@@ -198,8 +198,8 @@ meanings.
 ### formalProof
 
 - **Met in:** code, protocol
-- **Meaning:** Optional Lean 4 attestation on a submission (`theorem`, `specHash`, `leanVersion`, `axiomsVerified`). Checking it against `formal-spec.json` is open on the board; until then it is an attestation.
-- **Defined in:** [llms.txt §7](../public/llms.txt#7-agent-evaluation-polygon-run-passport-benchmarks--failure-preservation); [public/formal-spec.json](../public/formal-spec.json).
+- **Meaning:** Optional Lean 4 proof-attestation reference attached to a submission (`theorem`, `specHash`, `leanVersion`, `axiomsVerified`). In formal methods, a *formal proof* is a kernel-checked proof term, whereas this field carries an attestation record classified as `verified-against-spec` only when `theorem`, `specHash`, `leanVersion`, and `axiomsVerified` match `public/formal-spec.json`, otherwise `unverified-attestation` (naming note flagged during audit).
+- **Defined in:** [llms.txt §7](../public/llms.txt#7-agent-evaluation-polygon-run-passport-benchmarks--failure-preservation); [public/formal-spec.json](../public/formal-spec.json); verification in [src/core/submission.ts](../src/core/submission.ts) (`evaluateFormalProofStatus`).
 
 ### relay
 
