@@ -18,6 +18,3 @@ ideas/
 
 # Bytecode the commit hooks leave behind when they import each other.
 __pycache__/
-
-# Local license marker written by an agent skill; the DOIs live in references[] and README.
-.licenses/
