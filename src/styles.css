@@ -759,6 +759,13 @@ input[type='range'] {
   font-family: var(--mono);
 }
 
+.community-item-layers {
+  font-size: 9px;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  opacity: 0.8;
+}
+
 .community-badge {
   padding: 1px 5px;
   border-radius: 4px;

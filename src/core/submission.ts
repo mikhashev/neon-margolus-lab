@@ -1155,7 +1155,7 @@ export function buildSubmissionFromEngine(
   const hypothesisRaw = typeof input.hypothesis === 'string' ? input.hypothesis.trim() : '';
   if (!hypothesisRaw || isPlaceholderHypothesis(hypothesisRaw)) {
     throw new Error(
-      `Field "hypothesis" is required and must state a falsifiable claim (>= ${MIN_HYPOTHESIS_LENGTH} characters, non-placeholder).`,
+      `Field "hypothesis" is required and must be a non-placeholder statement (>= ${MIN_HYPOTHESIS_LENGTH} characters). Its shape is checked, not its truth.`,
     );
   }
   const hypothesis = hypothesisRaw.slice(0, 2000);
@@ -1958,7 +1958,7 @@ export function verifySubmission(
     errors.push('Field "hypothesis" must be a string of 1..2000 characters.');
   } else if (requireHypothesis && isPlaceholderHypothesis(raw.hypothesis)) {
     errors.push(
-      `Field "hypothesis" must state a falsifiable hypothesis (>= ${MIN_HYPOTHESIS_LENGTH} characters, non-placeholder).`,
+      `Field "hypothesis" must be a non-placeholder statement (>= ${MIN_HYPOTHESIS_LENGTH} characters). Its shape is checked, not its truth.`,
     );
   }
   if (raw.references !== undefined) {

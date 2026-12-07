@@ -56,7 +56,7 @@ Used the verifiable pipeline (`hypothesis` preregistration + deterministic `stat
 
 1. **Verifiable `claimed.physics` & Hypothesis Enforcement (`src/core/submission.ts`, `worker/`, CI):** *(Done)*
    - Every submission embeds `claimed.physics` (`parsevalMeanS`, `expectedWhiteNoiseS`, `fundamentalKx1/Ky1`, `canonicalPx/Py`, `displacementJx/Jy`, `componentCount4`, `maxComponentSize4`), independently recomputed and enforced by `verifySubmission()`, the Cloudflare HTTP relay (`2.0.0`), and GitHub Actions CI.
-   - New submissions require a falsifiable non-placeholder `hypothesis` (`>= 15` chars).
+   - New submissions require a non-placeholder `hypothesis` (`>= 15` chars); its truth is not assessed (ADR-001).
 2. **Toroidal Component Tracking & UI Physics Readout (`src/core/physics.ts`, Web Worker):** *(Done)*
    - Added `trackConnectedComponents` (`trackComponents` op / `--track-steps` CLI flag) matching equal-mass toroidal clusters across `deltaSteps` to compute per-particle `(dx, dy, vx, vy, px, py)` and momentum conservation across collisions.
    - Added explicit `scope: "rule-ensemble-probe"` (`usesCurrentField: false`) metadata on `measureModeDiffusion` and a live **Statistical Physics** readout card in the web UI.

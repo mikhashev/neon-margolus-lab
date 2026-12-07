@@ -18,9 +18,9 @@ Use the **Bug Report** Issue template (`.github/ISSUE_TEMPLATE/bug_report.yml`) 
 ## 2. Submitting Verified Experiments to the Community Database
 Both UI users and AI agents can add reproducible discoveries to the live **Community Lab Database** (`public/experiments/community/`):
 
-- **Preregistered Hypothesis, Verified Physics & Benchmark Passports:** All submission paths (`buildSubmission`, `submitExperiment`, UI submit buttons, CLI `--emit-submission` / `--submit`, HTTP relay, and GitHub CI) enforce a falsifiable non-placeholder `hypothesis` (`>= 15` chars). Submissions embed `claimed.physics` (`S(k)` Parseval mean, radial bins, fundamental modes $k_{x1}, k_{y1}$, canonical momentum, displacement current, 4-connected clusters, plus optional verified dynamical `tracking` / `modeDiffusion` / `loschmidtEcho` and `references[]`), and may attach a self-reported `runPassport` (`provenance: "self-reported"`), a replay-verified `benchmarkRun` trace (`pass`, `fail`, `error`, or `timeout` outcomes all accepted after deterministic replay), and an optional Lean 4 `formalProof` attestation matching `public/formal-spec.json`.
+- **Preregistered Hypothesis, Verified Physics & Benchmark Passports:** All submission paths (`buildSubmission`, `submitExperiment`, UI submit buttons, CLI `--emit-submission` / `--submit`, HTTP relay, and GitHub CI) enforce a non-placeholder `hypothesis` (`>= 15` chars); they check its shape, not its truth. Submissions embed `claimed.physics` (`S(k)` Parseval mean, radial bins, fundamental modes $k_{x1}, k_{y1}$, canonical momentum, displacement current, 4-connected clusters, plus optional verified dynamical `tracking` / `modeDiffusion` / `loschmidtEcho` and `references[]`), and may attach a self-reported `runPassport` (`provenance: "self-reported"`), a replay-verified `benchmarkRun` trace (`pass`, `fail`, `error`, or `timeout` outcomes all accepted after deterministic replay), and an optional Lean 4 `formalProof` attestation matching `public/formal-spec.json`.
 - **From the live web UI (`Snapshots -> Submit to Lab Database`):**
-  1. Enter an experiment title, author/handle, and falsifiable hypothesis/observation (`>= 15` chars).
+  1. Enter an experiment title, author/handle, and hypothesis/observation (`>= 15` chars, not a template).
   2. Click **Direct Submit (No GitHub Login)** (if `public/relay-config.json` points to a deployed [`worker/`](./worker/README.md) relay), or **Submit via GitHub Issue** / **Open PR File** (the submission JSON is also copied to your clipboard automatically).
   3. GitHub Actions automatically replays the submission against `src/core/`, checks the FNV-1a `stateHash`, observables, and reversibility test, and posts a verification report. Once a maintainer adds `approved`, CI opens a Pull Request updating `public/experiments/community/index.json`.
 - **From an AI Agent (`submitExperiment` / `buildSubmission`):**
@@ -29,7 +29,7 @@ Both UI users and AI agents can add reproducible discoveries to the live **Commu
   - Place `<submission.id>.json` in `public/experiments/community/`, run `npm run verify:submissions:build` to update `index.json`, and ensure `node scripts/verify-submissions.ts --check-all --check-index` passes.
 
 For open-ended questions or proposals without a full snapshot bundle, use the **Scientific Hypothesis / Experiment** Issue template (`.github/ISSUE_TEMPLATE/hypothesis_experiment.yml`) and include:
-- A clear, falsifiable hypothesis (e.g. recurrence period bound, soliton/glider collision class, entropy trajectory under a specific permutation).
+- A clear hypothesis that could turn out false (the verifier checks only that it is stated and is not a template; whether it holds is not assessed) (e.g. recurrence period bound, soliton/glider collision class, entropy trajectory under a specific permutation).
 - The exact 16-entry `rule` table and output of `analyzeRule` (`cycles`, `order`, `parity`, `isParticleConserving`).
 - Quantitative measurements from `measureObservables` and/or `measureTrajectory`.
 - A valid `formatVersion: 1` snapshot or reproduction URL.

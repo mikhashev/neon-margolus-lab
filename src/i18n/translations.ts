@@ -161,6 +161,14 @@ export const TRANSLATIONS = {
     'snap.communityRefresh': 'Refresh',
     'snap.communityEmpty': 'No verified community experiments indexed yet.',
     'snap.communityLoadError': 'Could not load community database index.',
+    'snap.levelReproduced': 'reproduced',
+    'snap.levelGraded': 'graded',
+    'snap.levelReplayed': 'reproduced + command replay',
+    'snap.levelTitle': 'What the verifier recomputed ({tier}): {layers}',
+    'snap.benchSubmitted': 'bench {outcome} (self-reported)',
+    'snap.benchSubmittedTitle': 'The benchmark outcome is written by the submitter; the verifier does not compute it yet (ADR-001).',
+    'snap.hypothesisNotAssessed': 'hypothesis not assessed',
+    'snap.hypothesisNotAssessedTitle': 'The numbers reproduce; whether the hypothesis holds is not assessed by any check.',
     'snap.submitHeading': 'Submit to Lab Database',
     'snap.submitHint':
       'Packages the current field, rule, hash, and observables into a verifiable submission. GitHub CI replays it automatically and updates the live database once merged.',
@@ -180,7 +188,7 @@ export const TRANSLATIONS = {
       'Relay not configured in relay-config.json yet. Copied JSON ({hash}) to clipboard — use GitHub Issue or deploy worker/.',
     'snap.submitRelayError': 'Relay error: {msg}',
     'snap.submitHypothesisRequired':
-      'Please enter a falsifiable hypothesis or observation (at least 15 characters) before submitting.',
+      'Please enter a hypothesis or observation (at least 15 characters, not a template) before submitting. The lab checks that your numbers reproduce; it does not judge whether the hypothesis holds.',
     'snap.submitStatusReady': 'Prepared {mode} submission ({hash}). Copied JSON to clipboard.',
     'snap.submitStatusTruncated':
       'Prepared {mode} submission ({hash}). JSON exceeded URL limit and was copied to clipboard — paste it into the opened GitHub form.',
@@ -412,6 +420,14 @@ export const TRANSLATIONS = {
     'snap.communityRefresh': 'Обновить',
     'snap.communityEmpty': 'Проверенных опытов сообщества пока нет.',
     'snap.communityLoadError': 'Не удалось загрузить каталог базы сообщества.',
+    'snap.levelReproduced': 'воспроизведено',
+    'snap.levelGraded': 'пересчитано',
+    'snap.levelReplayed': 'воспроизведено + повтор команд',
+    'snap.levelTitle': 'Что пересчитал верификатор ({tier}): {layers}',
+    'snap.benchSubmitted': 'бенчмарк {outcome} (со слов автора)',
+    'snap.benchSubmittedTitle': 'Итог бенчмарка указывает автор; верификатор его пока не вычисляет (ADR-001).',
+    'snap.hypothesisNotAssessed': 'гипотеза не оценивается',
+    'snap.hypothesisNotAssessedTitle': 'Числа воспроизводятся; верна ли гипотеза, не проверяет ни одна проверка.',
     'snap.submitHeading': 'Отправить в базу лаборатории',
     'snap.submitHint':
       'Упаковывает текущее поле, правило, хэш и наблюдаемые в проверяемый отчёт. GitHub CI сам перепроверит его и добавит на сайт после мержа.',
@@ -431,7 +447,7 @@ export const TRANSLATIONS = {
       'Релей пока не настроен в relay-config.json. JSON ({hash}) скопирован в буфер — используйте GitHub Issue или задеплойте worker/.',
     'snap.submitRelayError': 'Ошибка релея: {msg}',
     'snap.submitHypothesisRequired':
-      'Перед отправкой укажите проверяемую гипотезу или наблюдение (минимум 15 символов).',
+      'Перед отправкой укажите гипотезу или наблюдение (минимум 15 символов, не шаблон). Лаборатория проверяет, что ваши числа воспроизводятся; верна ли гипотеза, она не оценивает.',
     'snap.submitStatusReady': 'Готово ({mode}, {hash}). JSON скопирован в буфер обмена.',
     'snap.submitStatusTruncated':
       'Готово ({mode}, {hash}). JSON слишком длинный для URL, но скопирован в буфер — вставьте его в открытую форму GitHub.',
@@ -663,6 +679,14 @@ export const TRANSLATIONS = {
     'snap.communityRefresh': '刷新',
     'snap.communityEmpty': '暂无已验证的社区实验记录。',
     'snap.communityLoadError': '无法加载社区实验数据库索引。',
+    'snap.levelReproduced': '已复现',
+    'snap.levelGraded': '已重算',
+    'snap.levelReplayed': '已复现 + 命令重放',
+    'snap.levelTitle': '验证器重新计算的内容（{tier}）：{layers}',
+    'snap.benchSubmitted': '基准 {outcome}（提交者自报）',
+    'snap.benchSubmittedTitle': '基准结果由提交者填写；验证器目前尚未计算它（ADR-001）。',
+    'snap.hypothesisNotAssessed': '假设未经评估',
+    'snap.hypothesisNotAssessedTitle': '数值可以复现；假设是否成立，没有任何检查加以评估。',
     'snap.submitHeading': '提交到实验数据库',
     'snap.submitHint':
       '将当前网格、规则、状态哈希与可观测量打包为可验证提交。GitHub CI 会自动重演校验，合并后同步到在线数据库。',
@@ -682,7 +706,7 @@ export const TRANSLATIONS = {
       'relay-config.json 尚未配置中继地址。JSON ({hash}) 已复制到剪贴板，请使用 GitHub Issue 提交或部署 worker/。',
     'snap.submitRelayError': '中继提交失败: {msg}',
     'snap.submitHypothesisRequired':
-      '提交前请输入可证伪的科学假设或观察结论（至少 15 个字符）。',
+      '提交前请输入假设或观察结论（至少 15 个字符，不能是模板文本）。实验室会核验您的数值能否复现，但不评判假设是否成立。',
     'snap.submitStatusReady': '已生成 {mode} 提交 ({hash})，JSON 已复制到剪贴板。',
     'snap.submitStatusTruncated':
       '已生成 {mode} 提交 ({hash})。由于 JSON 超出 URL 长度限制，已复制到剪贴板——请在打开的 GitHub 表单中粘贴。',

@@ -1507,6 +1507,9 @@ export class AppController {
       badgeEl.className = `community-badge ${entry.authorType === 'agent' ? 'agent' : 'human'}`;
       badgeEl.textContent = entry.authorType;
 
+      // ADR-001 D1: the badge names what the verifier recomputed, not the tier field's
+      // version tag. A benchmark run is "reproduced + command replay": nothing computes
+      // its outcome yet, so no record is shown as scored.
       const tierBadge = document.createElement('span');
       const tier = entry.verificationTier ?? (entry.physics ? 'physics-snapshot' : 'legacy-1.5');
       tierBadge.className = `community-badge ${
@@ -1520,28 +1523,32 @@ export class AppController {
       }`;
       tierBadge.textContent =
         tier === 'benchmark-replayed'
-          ? 'v2.2 bench'
+          ? i18n.t('snap.levelReplayed')
           : tier === 'physics-dynamical'
-            ? 'v2.1 dyn'
-            : tier === 'physics-snapshot'
-              ? 'physics'
-              : 'legacy 1.5';
+            ? i18n.t('snap.levelGraded')
+            : i18n.t('snap.levelReproduced');
+      const layers = Array.isArray(entry.verifiedLayers) ? entry.verifiedLayers.join(', ') : '';
+      tierBadge.title = i18n.t('snap.levelTitle', { tier, layers });
 
       metaEl.appendChild(badgeEl);
       metaEl.appendChild(tierBadge);
 
       if (entry.benchmarkSummary) {
         const outBadge = document.createElement('span');
-        const ok = entry.benchmarkSummary.outcome === 'pass';
-        outBadge.className = `community-badge ${ok ? 'tier-dyn' : 'bench-fail'}`;
-        outBadge.textContent =
-          entry.benchmarkSummary.outcome === 'pass'
-            ? 'bench PASS'
-            : entry.benchmarkSummary.outcome === 'fail'
-              ? 'bench FAIL'
-              : `bench ${entry.benchmarkSummary.outcome.toUpperCase()}`;
+        outBadge.className = 'community-badge tier-legacy';
+        outBadge.textContent = i18n.t('snap.benchSubmitted', {
+          outcome: entry.benchmarkSummary.outcome.toUpperCase(),
+        });
+        outBadge.title = i18n.t('snap.benchSubmittedTitle');
         metaEl.appendChild(outBadge);
       }
+
+      // ADR-001 D2: beside every level, the hypothesis is not assessed.
+      const hypBadge = document.createElement('span');
+      hypBadge.className = 'community-badge tier-legacy';
+      hypBadge.textContent = i18n.t('snap.hypothesisNotAssessed');
+      hypBadge.title = i18n.t('snap.hypothesisNotAssessedTitle');
+      metaEl.appendChild(hypBadge);
 
       const infoEl = document.createElement('span');
       const modelNote =
@@ -1553,6 +1560,12 @@ export class AppController {
       metaEl.appendChild(infoEl);
       btn.appendChild(titleEl);
       btn.appendChild(metaEl);
+      if (layers.length > 0) {
+        const layersEl = document.createElement('div');
+        layersEl.className = 'community-item-layers';
+        layersEl.textContent = layers;
+        btn.appendChild(layersEl);
+      }
       this.communityListEl.appendChild(btn);
     }
   }

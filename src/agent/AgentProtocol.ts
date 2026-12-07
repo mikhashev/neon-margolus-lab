@@ -796,7 +796,7 @@ function validateSubmissionMetaArgs(cmd: {
   if (cmd.hypothesis === undefined) {
     throw new AgentProtocolError(
       'E_INVALID_HYPOTHESIS',
-      `Field "hypothesis" is required and must state a falsifiable claim (>= ${MIN_HYPOTHESIS_LENGTH} chars, non-placeholder).`,
+      `Field "hypothesis" is required and must be a non-placeholder statement (>= ${MIN_HYPOTHESIS_LENGTH} chars). Its shape is checked, not its truth.`,
     );
   }
   if (typeof cmd.hypothesis !== 'string') {
@@ -806,7 +806,7 @@ function validateSubmissionMetaArgs(cmd: {
   if (hypTrimmed.length > 2000 || isPlaceholderHypothesis(hypTrimmed)) {
     throw new AgentProtocolError(
       'E_INVALID_HYPOTHESIS',
-      `Field "hypothesis" must state a falsifiable claim (${MIN_HYPOTHESIS_LENGTH}..2000 chars, non-placeholder).`,
+      `Field "hypothesis" must be a non-placeholder statement (${MIN_HYPOTHESIS_LENGTH}..2000 chars). Its shape is checked, not its truth.`,
     );
   }
   const revSteps = cmd.reversibilityCheckSteps ?? 100;
