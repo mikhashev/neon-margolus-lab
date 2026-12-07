@@ -1,16 +1,12 @@
 name: Commit Hook Tests
 
+# Runs on every push and pull request, not only when the hooks change: the tests take
+# seconds, and a green run on any commit then says something about the hooks too
+# (team chat #155, #189). workflow_dispatch allows a manual run on any ref.
 on:
   push:
-    paths:
-      - 'tools/git-hooks/**'
-      - '.gitattributes'
-      - '.github/workflows/hooks.yml'
   pull_request:
-    paths:
-      - 'tools/git-hooks/**'
-      - '.gitattributes'
-      - '.github/workflows/hooks.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
