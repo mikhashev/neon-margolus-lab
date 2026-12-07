@@ -1,0 +1,32 @@
+name: Commit Hook Tests
+
+on:
+  push:
+    paths:
+      - 'tools/git-hooks/**'
+      - '.gitattributes'
+      - '.github/workflows/hooks.yml'
+  pull_request:
+    paths:
+      - 'tools/git-hooks/**'
+      - '.gitattributes'
+      - '.github/workflows/hooks.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hooks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run hook tests
+        run: python -B -m unittest discover -s tools/git-hooks -p "test_*.py" -v
