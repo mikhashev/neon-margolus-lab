@@ -6,13 +6,11 @@ dist/
 Thumbs.db
 lean-core/.lake/
 
-# Non-public working layer: the board, raw ideas and per-agent settings never reach
-# the public repository. The backlog views are rendered by the shared backlog tool.
+# Non-public working layer: the board (with its private status stub and rendered views),
+# raw ideas and per-agent settings never reach the public repository.
+.board/
 backlog.md
 backlog_closed.md
-backlog.html
-graph.html
-graph.json
 ideas/
 .claude/
 

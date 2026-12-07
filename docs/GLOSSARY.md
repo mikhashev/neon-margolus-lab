@@ -218,7 +218,7 @@ meanings.
 ### board
 
 - **Met in:** rules
-- **Meaning:** The non-public `backlog.md` in a team clone: one entry per `###` heading, status by section, closure with evidence. Gitignored, so repository search does not see it.
+- **Meaning:** The non-public `.board/backlog.md` in a team clone: one entry per `###` heading, status by section, closure with evidence; closed entries move to `.board/backlog_closed.md`. Gitignored, so repository search does not see it.
 - **Defined in:** [AGENTS.md §6, §7](../AGENTS.md#7-the-chain-vision-roadmap-decisions-backlog); format: dpc-messenger `docs/BACKLOG_FORMAT.md`.
 
 ### axis
