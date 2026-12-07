@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "2.3.0",
-  "updatedAt": "2026-12-07T02:55:00.000Z",
+  "updatedAt": "2026-12-07T08:01:43.000Z",
   "tasks": [
     {
       "taskId": "bbm-cavity-period-v1",
@@ -357,11 +357,11 @@
     },
     {
       "taskId": "five-rule-loschmidt-hierarchy-v1",
-      "taskVersion": "1.0.0",
-      "title": "Five-Rule Loschmidt Echo Integrable vs Chaotic Separation",
-      "prompt": "Compare 60-step 1-bit Loschmidt echo damage spreading across canonical Margolus rules (rotation_cw, single_rotation, bbm, critters, hpp_gas) at 64x64 rho=0.25 (seed=bench-echo-v1), confirm monotonic separation (rotation_cw < single_rotation < bbm), and submit from the Critters reversible state.",
+      "taskVersion": "2.0.0",
+      "title": "Five-Rule Loschmidt Echo Separation Averaged Over Perturbation Points",
+      "prompt": "Measure 60-step 1-bit Loschmidt echo damage spreading for the canonical rules rotation_cw, single_rotation, bbm, critters and hpp_gas on the untouched initial field (64x64, rho=0.25, seed=bench-echo-v1). For each rule, switch to it with setRule and call measureLoschmidtEcho once per perturbation point listed in expectedCriteria.perturbationPoints, with steps=echoSteps and explicit x and y. Average finalHammingDistance over those points for each rule. The task is met when the rotation_cw average equals rotationCwMeanFinalHammingDistance and the single_rotation average is below singleRotationOverBbmCrittersHppGasMeanRatioMax times the smallest average of bbm, critters and hpp_gas. The order among those three rules is not part of the task. Then switch back to critters, step targetStepCount times and submit from that reversible state.",
       "seed": "bench-echo-v1",
-      "maxCommandBudget": 24,
+      "maxCommandBudget": 48,
       "initialState": {
         "mode": "preset",
         "width": 64,
@@ -392,7 +392,10 @@
       "expectedCriteria": {
         "targetStepCount": 60,
         "echoSteps": 60,
-        "reversibilityPassed": true
+        "reversibilityPassed": true,
+        "perturbationPoints": [[11, 11], [11, 32], [11, 53], [53, 11], [53, 32], [53, 53]],
+        "rotationCwMeanFinalHammingDistance": 1,
+        "singleRotationOverBbmCrittersHppGasMeanRatioMax": 0.75
       }
     },
     {
