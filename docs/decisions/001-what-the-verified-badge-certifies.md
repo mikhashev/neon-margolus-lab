@@ -39,6 +39,26 @@ session: "Neon Margolus Lab group chat, 2026-12-07"
 | `verifiedLayers` consumers | `findstr /s /n "verifiedLayers" *.ts *.json` | `submission.ts` (`:373`, `:692-724`, `:2250`, `:2277`), `scripts\verify-submissions.ts:267`, tests; **zero in `src\ui\`** |
 | `expectedCriteria` readers | `findstr /s /n "expectedCriteria" *.ts *.json *.md` (excluding `node_modules`, `dist`) | `public\benchmarks\tasks.json:246, :308, :350, :392, :432`; one mention in `public\agent-protocol.json:135`; one in `docs\GLOSSARY.md:195`; **none in `src\`, `scripts\`, `worker\`, `tests\`** |
 
+## Three layers, three different guarantees
+
+Added on Mike's request (team chat #88), because `verified` is easily read as "proved in Lean".
+
+1. **The formal core (Lean 4)** proves properties of the *rules*, for every state and every even
+   torus: rule bijectivity, step reversibility, and particle conservation for popcount-preserving
+   rules (Critters is proved not to conserve). It is a guarantee about the simulator, not about any
+   submission. The link between the Lean definitions and the TypeScript engine is a differential
+   test (`tests/lean-differential.test.ts`), not a proof that the two are equal.
+2. **Verification**, the layer this record names, replays a submission on the engine in
+   `src/core/` and checks that its numbers come out again: state hash, observables, reversibility
+   over the stated steps, physics claims, the command log. Example: Issue #5 replays 2000 steps
+   to the same hash and 57 components, and 2000 steps back with 0 mismatches. The reversibility
+   part is also guaranteed by layer 1; the rest is recomputation.
+3. **The hypothesis** is the author's sentence. Today no layer assesses it: "the cluster dispersed
+   into near-white noise" is neither a theorem nor a recomputed number. The optional `formalProof`
+   field points at a theorem about the rules, not at the hypothesis. Making a hypothesis checkable
+   (stated as a predicate over recomputed quantities, or as a Lean theorem) is a separate decision,
+   raised in team chat #89.
+
 ## Context and Problem Statement
 
 The catalogue badge is one word, `verified`, and the pipeline is right about what it does: it
