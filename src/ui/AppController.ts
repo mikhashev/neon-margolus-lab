@@ -499,14 +499,17 @@ export class AppController {
       },
       measureTrajectory: async (steps, sampleEvery, restore) => {
         if (this.loop.isRunning()) this.setRunning(false);
-        const out = await this.simWorker.runTrajectory(this.engine, steps, sampleEvery, restore);
-        if (
-          !restore &&
-          out.finalCells &&
-          out.finalPhase !== undefined &&
-          out.finalStepCount !== undefined
-        ) {
-          this.engine.loadState(out.finalCells, out.finalPhase, out.finalStepCount);
+        const engine = this.engine;
+        const out = await this.simWorker.runTrajectory(engine, steps, sampleEvery, restore);
+        if (out.stateAdvanced) {
+          if (this.engine !== engine) {
+            // A resize or snapshot load replaced the engine while the worker ran: the result
+            // landed on the discarded engine, and the current one is left as it is.
+            throw new AgentProtocolError(
+              'E_STATE_CHANGED',
+              'The field was replaced while measureTrajectory(restore: false) ran; its final state was not applied and the current field was kept. Run it again.',
+            );
+          }
           this.scene.fieldRenderer.syncFromEngine(this.engine, true);
           this.refreshStateUI(false);
         }

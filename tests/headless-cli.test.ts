@@ -231,9 +231,9 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
 
     const trajAdvance = await client.runTrajectory(engine, 10, 5, false);
     expect(trajAdvance.result.restored).toBe(false);
-    expect(trajAdvance.finalStepCount).toBe(10);
-    expect(trajAdvance.finalPhase).toBe(0);
-    expect(trajAdvance.finalCells?.length).toBe(64 * 64);
+    expect(trajAdvance.stateAdvanced).toBe(true);
+    expect(engine.stepCount).toBe(10);
+    expect(engine.nextPhase).toBe(0);
 
     const phys = await client.runPhysics(engine, 4, 8);
     expect(phys.structureFactor.radialBins.length).toBeGreaterThan(0);

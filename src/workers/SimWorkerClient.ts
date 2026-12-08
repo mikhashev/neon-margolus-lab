@@ -20,13 +20,47 @@ import type {
   ReversibilityTestResult,
   TrajectoryResult,
 } from '../core/types.ts';
+import { AgentProtocolError } from '../agent/AgentProtocol.ts';
 import type { SimWorkerRequest, SimWorkerResponse } from './simWorker.ts';
 
 export interface WorkerTrajectoryOutcome {
   result: TrajectoryResult;
-  finalCells?: Uint8Array;
-  finalPhase?: Phase;
-  finalStepCount?: number;
+  /** True when `restore: false` left `engine` in the final stepped state. */
+  stateAdvanced: boolean;
+}
+
+/** The full state a worker request started from: cells, phase, step counter and rule. */
+interface StartState {
+  cells: Uint8Array;
+  nextPhase: Phase;
+  stepCount: number;
+  rule: Uint8Array;
+}
+
+function captureStartState(engine: MargolusEngine): StartState {
+  return {
+    cells: engine.cloneCells(),
+    nextPhase: engine.nextPhase,
+    stepCount: engine.stepCount,
+    rule: new Uint8Array(engine.rule),
+  };
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function stateUnchangedSince(engine: MargolusEngine, start: StartState): boolean {
+  return (
+    engine.nextPhase === start.nextPhase &&
+    engine.stepCount === start.stepCount &&
+    sameBytes(engine.rule, start.rule) &&
+    sameBytes(engine.cells, start.cells)
+  );
 }
 
 interface PendingTask {
@@ -118,15 +152,7 @@ export class SimWorkerClient {
     restore: boolean,
   ): WorkerTrajectoryOutcome {
     const result = measureTrajectory(engine, steps, sampleEvery, restore);
-    if (!restore) {
-      return {
-        result,
-        finalCells: engine.cloneCells(),
-        finalPhase: engine.nextPhase,
-        finalStepCount: engine.stepCount,
-      };
-    }
-    return { result };
+    return { result, stateAdvanced: !restore };
   }
 
   public async runReversibility(
@@ -164,6 +190,15 @@ export class SimWorkerClient {
     }
   }
 
+  /**
+   * Measures a trajectory. With `restore: false` the engine ends in the final stepped state.
+   *
+   * On the worker path the main thread keeps running while the worker steps a copy, so the
+   * field may be edited, stepped, re-ruled or reloaded in the meantime. The worker's final
+   * state is then applied only if the engine still holds the exact state the request started
+   * from; otherwise nothing is applied and the call fails with `E_STATE_CHANGED`, so a later
+   * edit is never silently overwritten by an older result.
+   */
   public async runTrajectory(
     engine: MargolusEngine,
     steps: number,
@@ -175,6 +210,7 @@ export class SimWorkerClient {
       return this.runTrajectorySync(engine, steps, sampleEvery, restore);
     }
 
+    const start = captureStartState(engine);
     const cellsCopy = engine.cloneCells();
     const req: SimWorkerRequest = {
       id: this.nextRequestId(),
@@ -190,20 +226,34 @@ export class SimWorkerClient {
       restore,
     };
 
+    let resp: SimWorkerResponse;
     try {
-      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
-      if (resp.ok && resp.kind === 'measureTrajectory') {
-        return {
-          result: resp.result,
-          finalCells: resp.finalCells,
-          finalPhase: resp.finalPhase,
-          finalStepCount: resp.finalStepCount,
-        };
+      resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
+      if (!resp.ok || resp.kind !== 'measureTrajectory') {
+        throw new Error('Unexpected worker response for measureTrajectory.');
       }
-      throw new Error('Unexpected worker response for measureTrajectory.');
     } catch {
       return this.runTrajectorySync(engine, steps, sampleEvery, restore);
     }
+
+    if (restore) {
+      return { result: resp.result, stateAdvanced: false };
+    }
+    if (
+      !resp.finalCells ||
+      resp.finalPhase === undefined ||
+      resp.finalStepCount === undefined
+    ) {
+      throw new Error('Worker response for measureTrajectory(restore: false) has no final state.');
+    }
+    if (!stateUnchangedSince(engine, start)) {
+      throw new AgentProtocolError(
+        'E_STATE_CHANGED',
+        'The field changed while measureTrajectory(restore: false) ran (an edit, step, rule or state load arrived meanwhile); its final state was not applied and the current field was kept. Run it again.',
+      );
+    }
+    engine.loadState(resp.finalCells, resp.finalPhase, resp.finalStepCount);
+    return { result: resp.result, stateAdvanced: true };
   }
 
   public async runPhysics(

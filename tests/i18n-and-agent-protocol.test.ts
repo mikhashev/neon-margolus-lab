@@ -310,6 +310,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
       'E_UNKNOWN_CONDITION_METRIC',
       'E_INVALID_CONDITION_SCHEMA',
       'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY',
+      'E_STATE_CHANGED',
     ]) {
       expect(manifest.errorCodes).toContain(code);
     }
