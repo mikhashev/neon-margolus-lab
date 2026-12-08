@@ -5,19 +5,19 @@
   "title": "90-Degree Rotation: Two Non-Interacting Particles (Order 4)",
   "author": "mikhashev",
   "authorType": "human",
-  "hypothesis": "Under the 90-degree clockwise block rotation rule (permutation order 4), every block is mapped by a fixed permutation of its four cells, so each cell moves independently of the others and two particles cannot collide. In this record each of the two particles circles a 2x2 orbit with period 4, and the two stay 11 cells apart (Chebyshev distance on the torus) over 200 steps. The state returns exactly after a 200-step forward/backward cycle via inverse[rule[i]].",
+  "hypothesis": "Under the 90-degree clockwise block rotation rule (permutation order 4), every block is mapped by a fixed permutation of its four cells, so each cell moves independently of the others and two particles cannot collide. In this record each of the two particles circles a 2x2 orbit with period 4, and over 200 steps the two are never closer than 11 cells (torus Chebyshev distance 11 or 13, alternating with period 4). The state returns exactly after a 200-step forward/backward cycle via inverse[rule[i]].",
   "corrections": [
     {
       "date": "2026-12-08",
       "field": "title",
       "oldText": "90-Degree Rotation Collision (Order 4)",
-      "reason": "The title claimed a collision. The rule maps every block by a fixed permutation of its four cells (rule[a|b] = rule[a] | rule[b] for disjoint a, b), so cells move independently and cannot collide; the two particles of this record stay 11 cells apart (per Zcode, team chat #14; replayed by CC)."
+      "reason": "The title claimed a collision. The rule maps every block by a fixed permutation of its four cells (rule[a|b] = rule[a] | rule[b] for disjoint a, b), so cells move independently and cannot collide; the two particles of this record are never closer than 11 cells (torus Chebyshev distance 11 or 13; per Zcode, team chat #14 and #219; replayed by CC)."
     },
     {
       "date": "2026-12-08",
       "field": "hypothesis",
       "oldText": "Under the non-self-inverse 90-degree clockwise block rotation rule (permutation order 4), head-on particles rebound identically over a 200-step forward/backward cycle via inverse[rule[i]].",
-      "reason": "The hypothesis said head-on particles rebound. Replaying the record shows no contact: each particle circles its own 2x2 orbit and the two stay 11 cells apart; the rule table makes particles independent, so no rebound can occur."
+      "reason": "The hypothesis said head-on particles rebound. Replaying the record shows no contact: each particle circles its own 2x2 orbit and the two are never closer than 11 cells (torus Chebyshev distance 11 or 13); the rule table makes particles independent, so no rebound can occur."
     }
   ],
   "submittedAt": "2026-12-06T12:00:00.000Z",
