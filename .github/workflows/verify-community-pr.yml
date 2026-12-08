@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'public/experiments/community/**'
+      - 'public/benchmarks/tasks.json'
       - 'src/core/**'
       - 'scripts/verify-submissions.ts'
   workflow_dispatch:
@@ -29,6 +30,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A plan is preregistered when it was on main before the record arrived (ADR-002 D1). So a
+      # pull request is first judged by the benchmark tasks of its base branch: one that brings a
+      # plan together with a record that uses it is refused here.
+      - name: Verify community submissions & index by the benchmark tasks of the base branch
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --depth=1 origin "$BASE_REF"
+          git show "FETCH_HEAD:public/benchmarks/tasks.json" > "$RUNNER_TEMP/benchmark-tasks.of-the-base.json"
+          node scripts/verify-submissions.ts --check-all --check-index --benchmark-tasks "$RUNNER_TEMP/benchmark-tasks.of-the-base.json"
+
+      # Then by the tasks of the pull request itself: what main holds once it merges.
       - name: Verify community submissions & index
         run: node scripts/verify-submissions.ts --check-all --check-index
 
