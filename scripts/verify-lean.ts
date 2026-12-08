@@ -237,6 +237,29 @@ export function runLeanAstGate(
   });
 }
 
+/**
+ * Runs the trusted axiom audit (`scripts/lean-axiom-audit.lean`) over EVERY declaration in the
+ * theorem modules after `lake build`, so a theorem that `formal-spec.json` does not list cannot rest
+ * on `sorryAx` or any axiom outside propext / Classical.choice / Quot.sound either.
+ */
+export function runLeanAxiomAudit(
+  lakeCmd: string,
+  repoRoot: string,
+  leanDir: string,
+  envWithElan: NodeJS.ProcessEnv,
+  stdio: 'inherit' | 'pipe' = 'inherit',
+): void {
+  const auditScript = path.join(repoRoot, 'scripts', 'lean-axiom-audit.lean');
+  if (!fs.existsSync(auditScript)) {
+    throw new Error(`Missing trusted axiom audit script at ${auditScript}`);
+  }
+  execFileSync(lakeCmd, ['env', 'lean', '--run', auditScript], {
+    cwd: leanDir,
+    env: envWithElan,
+    stdio,
+  });
+}
+
 function main(): void {
   const args = new Set(process.argv.slice(2));
   const checkAstOnly = args.has('--check-ast');
@@ -278,11 +301,14 @@ function main(): void {
     return;
   }
 
-  execFileSync(lakeCmd, ['build', 'NeonCore', 'margolus-oracle'], {
+  // `--wfail`: a warning fails the build, so `declaration uses sorry` (from `stop`, `apply?`, ...)
+  // cannot slip through as a mere warning.
+  execFileSync(lakeCmd, ['build', '--wfail', 'NeonCore', 'margolus-oracle'], {
     cwd: leanDir,
     env: envWithElan,
     stdio: 'inherit',
   });
+  runLeanAxiomAudit(lakeCmd, repoRoot, leanDir, envWithElan);
 
   const axiomsStdout = execFileSync(lakeCmd, ['env', 'lean', 'NeonCore/VerifyAxioms.lean'], {
     cwd: leanDir,

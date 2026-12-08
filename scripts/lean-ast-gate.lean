@@ -85,6 +85,7 @@ private def forbiddenIdentParts : List String :=
 
 private def forbiddenAtomStrings : List String :=
   [ "#eval"
+  , "stop"
   , "#print"
   , "#check"
   , "#reduce"
@@ -256,6 +257,10 @@ private partial def walkSyntaxSecurity (file : String) (stx : Syntax) : IO Unit 
   | .atom _ val =>
     if forbiddenAtomStrings.contains val then
       throw (IO.userError s!"{file}: forbidden syntax atom `{val}`")
+    -- Search tactics (`apply?`, `exact?`, `try?`, `simp?`, ...) are atoms ending in `?` and admit
+    -- the goal when they find nothing; function names such as `find?` are identifiers, not atoms.
+    if val.length > 1 && val.endsWith "?" then
+      throw (IO.userError s!"{file}: forbidden search tactic `{val}`")
   | .node _ _ args =>
     for child in args do
       walkSyntaxSecurity file child

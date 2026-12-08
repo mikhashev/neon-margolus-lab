@@ -88,6 +88,8 @@ export const FORBIDDEN_THEOREM_TOKENS = [
   'include_str',
   'init',
   'builtin_init',
+  // Closes the goal with sorryAx although the source never says sorry (Init macro `repeat sorry`).
+  'stop',
   'csimp',
   'initialize',
   'builtin_initialize',
@@ -142,6 +144,22 @@ export const FORBIDDEN_THEOREM_TOKENS = [
 ] as const;
 
 const FORBIDDEN_TOKEN_SET = new Set<string>(FORBIDDEN_THEOREM_TOKENS);
+
+/** Stems of search tactics that close an unsolved goal with sorryAx (`apply?`, `try?`, ...). */
+export const SORRY_SEARCH_TACTIC_STEMS = new Set<string>([
+  'apply',
+  'exact',
+  'try',
+  'simp',
+  'simp_all',
+  'dsimp',
+  'rw',
+  'aesop',
+  'hint',
+  'decide',
+  'omega',
+  'grind',
+]);
 const ALLOWED_DECLARATION_SET = new Set<string>(ALLOWED_DECLARATION_COMMANDS);
 const MODIFIER_DECLARATION_SET = new Set<string>(['abbrev', 'def', 'theorem', 'lemma', 'structure', 'inductive']);
 
@@ -691,6 +709,20 @@ export function scanLeanSourceForForbiddenTokens(src: string, fileLabel: string)
     if (tok.kind === 'ident') {
       if (FORBIDDEN_TOKEN_SET.has(tok.value)) {
         addHit(hits, seen, fileLabel, tok.value);
+      }
+      // `apply?`, `exact?`, `try?` and kin admit the goal when they find nothing. The lexer splits
+      // `apply?` into `apply` and `?`, as it splits the function name `find?`, so only the
+      // tactic stems are refused when `?` follows with no space.
+      if (SORRY_SEARCH_TACTIC_STEMS.has(tok.value) && i + 1 < tokens.length) {
+        const nextTok = tokens[i + 1];
+        if (
+          nextTok.kind === 'symbol' &&
+          nextTok.value === '?' &&
+          nextTok.line === tok.line &&
+          nextTok.col === tok.col + tok.value.length
+        ) {
+          addHit(hits, seen, fileLabel, `${tok.value}?`);
+        }
       }
       if (tok.value === 'decide' && i + 1 < tokens.length) {
         const nextTok = tokens[i + 1];

@@ -12,7 +12,7 @@ import {
   scanVerifyAxiomsFile,
   stripLeanCommentsAndStrings,
 } from '../scripts/lean-pr-gate.ts';
-import { parseAxiomsOutput, runLeanAstGate } from '../scripts/verify-lean.ts';
+import { parseAxiomsOutput, runLeanAstGate, runLeanAxiomAudit } from '../scripts/verify-lean.ts';
 
 const lakeExe = process.platform === 'win32' ? 'lake.exe' : 'lake';
 const elanBinDir = path.join(os.homedir(), '.elan', 'bin');
@@ -170,12 +170,23 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
       ['indented #eval in namespace', 'namespace NeonCore\n  #eval 1\nend NeonCore'],
       ['indented run_cmd in namespace', 'namespace NeonCore\n  run_cmd pure ()\nend NeonCore'],
       ['same-line axiom', 'theorem ok : True := trivial axiom bad : False'],
+      // Close the goal with sorryAx while the source never says sorry
+      ['stop', 'theorem neonStopFalse : False := by\n  stop\n    exact trivial'],
+      ['apply?', 'theorem t (a b : Nat) : a + b = b + a + 1 := by\n  apply?'],
+      ['try?', 'theorem t (a b : Nat) : a + b = b + a + 1 := by\n  try?'],
+      ['exact?', 'theorem t : False := by exact?'],
+      ['simp?', 'theorem t : 1 + 1 = 2 := by simp?'],
     ];
 
     for (const [label, src] of bypassSamples) {
       const hits = scanLeanSourceForForbiddenTokens(src, 'NeonCore/Bad.lean');
       expect(hits.length, `Expected rejection for "${label}"`).toBeGreaterThan(0);
     }
+  });
+
+  it('keeps function names that end in ? (find?, get?) while refusing search tactics', () => {
+    const src = 'def g (r : Nat -> Nat) (y : Nat) : Nat :=\n  ((List.range 16).find? fun x => r x == y).getD y\n';
+    expect(scanLeanSourceForForbiddenTokens(src, 'NeonCore/Ok.lean')).toEqual([]);
   });
 
   it('allows valid theorem modules with imports, namespaces, safe attributes, array literals, primes, and nested comments', () => {
@@ -467,6 +478,10 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
           ['where @[extern]', 'def f : Nat := 1 where @[extern] g : Nat := 0\n'],
           ['where @[implemented_by]', 'def f : Nat := 1 where @[implemented_by evil] g : Nat := 0\n'],
           ['where @[export]', 'def f : Nat := 1 where @[export evil] g : Nat := 0\n'],
+          ['stop', 'theorem neonStopFalse : False := by\n  stop\n    exact trivial\n'],
+          ['apply?', 'theorem t (a b : Nat) : a + b = b + a + 1 := by\n  apply?\n'],
+          ['try?', 'theorem t (a b : Nat) : a + b = b + a + 1 := by\n  try?\n'],
+          ['exact?', 'theorem t : False := by exact?\n'],
         ];
 
         for (let i = 0; i < samples.length; i += 1) {
@@ -488,5 +503,53 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
       }
     },
     90000,
+  );
+
+  it.skipIf(!hasLake && process.env.NEON_REQUIRE_LEAN !== '1')(
+    'fails the build and the axiom audit for a theorem closed by stop, which never says sorry',
+    () => {
+      if (process.env.NEON_REQUIRE_LEAN === '1' && !hasLake) {
+        throw new Error(`NEON_REQUIRE_LEAN=1 but missing lake binary at ${lakeBinPath}`);
+      }
+      const repoRoot = process.cwd();
+      const envWithElan = {
+        ...process.env,
+        PATH: `${elanBinDir}${path.delimiter}${process.env.PATH ?? ''}`,
+      };
+      // A scratch copy of lean-core with one more module: the real tree is never edited.
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-axiom-audit-'));
+      const leanCopy = path.join(tmpRoot, 'lean-core');
+      try {
+        fs.cpSync(path.join(repoRoot, 'lean-core'), leanCopy, { recursive: true });
+        fs.writeFileSync(
+          path.join(leanCopy, 'NeonCore', 'StopProbe.lean'),
+          'theorem neonStopFalse : False := by\n  stop\n    exact trivial\n',
+          'utf-8',
+        );
+        fs.appendFileSync(path.join(leanCopy, 'NeonCore.lean'), '\nimport NeonCore.StopProbe\n', 'utf-8');
+
+        // `--wfail` turns `declaration uses sorry` into a failed build
+        expect(() =>
+          execFileSync(lakeBinPath, ['build', '--wfail', 'NeonCore'], { cwd: leanCopy, env: envWithElan, stdio: 'pipe' }),
+        ).toThrow();
+
+        // Built without --wfail, the theorem is still refused by the audit of every declaration
+        execFileSync(lakeBinPath, ['build', 'NeonCore'], { cwd: leanCopy, env: envWithElan, stdio: 'pipe' });
+        let stderr = '';
+        try {
+          runLeanAxiomAudit(lakeBinPath, repoRoot, leanCopy, envWithElan, 'pipe');
+        } catch (err) {
+          stderr = String((err as { stderr?: Buffer }).stderr ?? err);
+        }
+        expect(stderr).toContain('neonStopFalse');
+        expect(stderr).toContain('sorryAx');
+
+        // The repository modules themselves pass the audit
+        expect(() => runLeanAxiomAudit(lakeBinPath, repoRoot, path.join(repoRoot, 'lean-core'), envWithElan, 'pipe')).not.toThrow();
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    },
+    180000,
   );
 });
