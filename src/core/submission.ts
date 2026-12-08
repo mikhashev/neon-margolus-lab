@@ -2320,6 +2320,11 @@ function reconstructEngineFromReproduction(
   } else if (reproRaw.mode === 'snapshot') {
     if (!isPlainObject(reproRaw.snapshot)) {
       errors.push(`${fieldLabel}: Snapshot requires object "snapshot".`);
+    } else if (reproRaw.snapshot.kind === SUBMISSION_KIND) {
+      // A record nested as a snapshot would be verified at its own size, which no cost estimate reads.
+      errors.push(
+        `${fieldLabel}: Snapshot must be a lattice snapshot (kind "neon-margolus-snapshot"), not a nested "${SUBMISSION_KIND}".`,
+      );
     } else {
       try {
         const parsed = parseAndValidateImport(JSON.stringify(reproRaw.snapshot), 'en', {
@@ -2545,7 +2550,13 @@ export function verifySubmission(
       benchmarkTasks: options?.benchmarkTasks,
       includeEnsemble: options?.evaluateEnsemble !== false,
     });
-    if (estimatedWork !== null && estimatedWork > budgetLimit) {
+    if (estimatedWork === null) {
+      errors.push(
+        `Verification work cannot be estimated from the record's size fields, so it is refused before any work (compute class "${computeClass}").`,
+      );
+      return { valid: false, errors, errorCode: 'E_COMPUTE_LIMIT', computeClass };
+    }
+    if (estimatedWork > budgetLimit) {
       errors.push(
         `Estimated verification work (${estimatedWork} cell-steps) exceeds compute budget (${budgetLimit} cell-steps, class "${computeClass}").`,
       );
