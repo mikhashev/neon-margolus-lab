@@ -263,7 +263,7 @@ meanings.
 ### plan
 
 - **Met in:** rules, code, protocol
-- **Meaning:** What an ensemble fixes before it is judged: its members (seeds, perturbation points, sizes), the condition and its threshold. A record carries it as `checkableHypothesis.plan`, either as its `members` or as a `task` whose `ensemblePlan` in `tasks.json` holds all of it. Who fixed the plan is said by *preregistered*.
+- **Meaning:** What an ensemble fixes before it is judged: its members (seeds, perturbation points, sizes), the condition and its threshold. A record carries it as `checkableHypothesis.plan`, either as its `members` or as a `task` it names by `taskId` and `taskVersion`, whose `ensemblePlan` in `tasks.json` holds all of it: a record is judged by the plan of the version it names, and a plan that changes makes a new record. Who fixed the plan is said by *preregistered*.
 - **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); code at [src/core/conditions.ts](../src/core/conditions.ts) (`EnsemblePlanSpec`, `EnsemblePlanRef`).
 
 ### member
