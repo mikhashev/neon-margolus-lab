@@ -7,6 +7,10 @@ on:
         description: Pull request number reviewed by a maintainer before building untrusted Lean code
         required: true
         type: string
+      head_sha:
+        description: Exact 40-char commit SHA reviewed by the maintainer
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,33 +20,57 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout base branch
+      - name: Checkout trusted base branch
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Validate and checkout reviewed PR head
-        env:
-          PR_NUMBER: ${{ inputs.pr_number }}
-        run: |
-          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-            echo "Invalid PR number: $PR_NUMBER"
-            exit 1
-          fi
-          git fetch origin "pull/${PR_NUMBER}/head:pr-head"
-          git checkout pr-head
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
-      - name: Install npm dependencies
-        run: npm ci
+      - name: Fetch reviewed PR into isolated directory and pin SHA
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid PR number: $PR_NUMBER"
+            exit 1
+          fi
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid 40-char lowercase head SHA: $HEAD_SHA"
+            exit 1
+          fi
+          PR_DIR="${RUNNER_TEMP}/pr-checkout"
+          rm -rf "$PR_DIR"
+          git init "$PR_DIR"
+          git -C "$PR_DIR" fetch --no-tags "$GITHUB_WORKSPACE" HEAD:refs/base/main
+          BASE_SHA="$(git -C "$PR_DIR" rev-parse refs/base/main)"
+          git -C "$PR_DIR" fetch --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" "pull/${PR_NUMBER}/head:refs/pr/head"
+          FETCHED_SHA="$(git -C "$PR_DIR" rev-parse refs/pr/head)"
+          if [[ "$FETCHED_SHA" != "$HEAD_SHA" ]]; then
+            echo "PR head SHA mismatch: expected reviewed $HEAD_SHA, fetched $FETCHED_SHA"
+            exit 1
+          fi
+          git -C "$PR_DIR" merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null
+          git -C "$PR_DIR" checkout --detach "$HEAD_SHA"
+          {
+            echo "PR_DIR=$PR_DIR"
+            echo "BASE_SHA=$BASE_SHA"
+            echo "HEAD_SHA=$HEAD_SHA"
+          } >> "$GITHUB_ENV"
 
-      - name: Run pre-build path allowlist and theorem token gate
-        run: node scripts/lean-pr-gate.ts --check-pr-paths origin/main...HEAD --check-tokens
+      - name: Run pre-build path allowlist, token gate, and overlay validated PR files
+        run: |
+          node scripts/lean-pr-gate.ts \
+            --repo-dir "$PR_DIR" \
+            --check-pr-paths "${BASE_SHA}...${HEAD_SHA}" \
+            --lean-dir "$PR_DIR/lean-core" \
+            --check-tokens \
+            --apply-pr-files "$GITHUB_WORKSPACE"
 
       - name: Install elan (Lean version manager)
         run: |
@@ -51,6 +79,9 @@ jobs:
 
       - name: Build Lean 4 formal core, check zero-sorry & axioms, verify formalSpecHash
         run: node scripts/verify-lean.ts --check-spec
+
+      - name: Install npm dependencies from trusted base lockfile
+        run: npm ci
 
       - name: Run TS-vs-Lean differential oracle conformance tests
         env:

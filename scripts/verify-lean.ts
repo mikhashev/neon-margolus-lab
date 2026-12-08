@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Builds `lean-core/` (`margolus-oracle`), verifies all headline theorems in
- * `NeonCore/VerifyAxioms.lean` use zero `sorry` and only standard Lean axioms,
- * computes canonical LF-normalized SHA-256 `formalSpecHash`, and writes or
- * checks `public/formal-spec.json`.
+ * Builds `lean-core/` (`NeonCore` library + `margolus-oracle` binary), verifies all
+ * baseline theorems in `NeonCore/VerifyAxioms.lean` AND every theorem listed in
+ * `public/formal-spec.json` via `#print axioms` use zero `sorry` and only standard
+ * Lean axioms, computes canonical LF-normalized SHA-256 `formalSpecHash`, and writes
+ * or checks `public/formal-spec.json`.
  *
  * Usage:
  *   node scripts/verify-lean.ts --write-spec
@@ -15,10 +16,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { scanTheoremModulesDir, stripLeanCommentsAndStrings } from './lean-pr-gate.ts';
 
 export const ALLOWED_AXIOMS = ['propext', 'Classical.choice', 'Quot.sound'] as const;
 const ALLOWED_AXIOM_SET = new Set<string>(ALLOWED_AXIOMS);
+const VALID_THEOREM_NAME_REGEX = /^NeonCore\.[A-Za-z_][A-Za-z0-9_.]*$/;
 
 export interface VerifiedTheoremRecord {
   name: string;
@@ -117,15 +120,75 @@ export function parseAxiomsOutput(stdout: string): {
       continue;
     }
 
-    if (/error:|sorryAx/i.test(line)) {
-      throw new Error(`Unexpected axiom-check output: ${line}`);
-    }
+    throw new Error(`Unexpected axiom-check output: ${line}`);
   }
 
   return {
     theorems,
     disallowedAxioms: [...disallowed].sort(),
   };
+}
+
+/**
+ * Audits an explicit list of theorems directly via `lake env lean --stdin` so PRs
+ * adding theorems to `public/formal-spec.json` cannot skip axiom auditing when
+ * `VerifyAxioms.lean` is read-only.
+ */
+export function auditTheoremListWithLean(
+  lakeCmd: string,
+  leanDir: string,
+  envWithElan: NodeJS.ProcessEnv,
+  theoremNames: readonly string[],
+): VerifiedTheoremRecord[] {
+  if (theoremNames.length === 0) {
+    throw new Error('Expected at least 1 theorem name to audit.');
+  }
+
+  const seen = new Set<string>();
+  const commands = ['import NeonCore'];
+  for (const name of theoremNames) {
+    if (!VALID_THEOREM_NAME_REGEX.test(name)) {
+      throw new Error(`Invalid Lean theorem name in formal-spec.json: "${name}".`);
+    }
+    if (seen.has(name)) {
+      throw new Error(`Duplicate Lean theorem name in formal-spec.json: "${name}".`);
+    }
+    seen.add(name);
+    commands.push(`#print axioms ${name}`);
+  }
+
+  const stdout = execFileSync(lakeCmd, ['env', 'lean', '--stdin'], {
+    cwd: leanDir,
+    env: envWithElan,
+    input: `${commands.join('\n')}\n`,
+    encoding: 'utf-8',
+  });
+
+  const { theorems, disallowedAxioms } = parseAxiomsOutput(stdout);
+  if (disallowedAxioms.length > 0) {
+    throw new Error(`Disallowed / custom Lean axioms detected: ${disallowedAxioms.join(', ')}`);
+  }
+  if (theorems.length !== theoremNames.length) {
+    throw new Error(
+      `Axiom audit count mismatch: expected ${theoremNames.length} theorem(s), got ${theorems.length}.`,
+    );
+  }
+  for (let i = 0; i < theoremNames.length; i += 1) {
+    if (theorems[i]?.name !== theoremNames[i]) {
+      throw new Error(
+        `Axiom audit mismatch at index ${i}: expected "${theoremNames[i]}", got "${theorems[i]?.name}".`,
+      );
+    }
+  }
+  return theorems;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 function main(): void {
@@ -163,7 +226,7 @@ function main(): void {
     PATH: `${path.join(os.homedir(), '.elan', 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
   };
 
-  execFileSync(lakeCmd, ['build'], {
+  execFileSync(lakeCmd, ['build', 'NeonCore', 'margolus-oracle'], {
     cwd: leanDir,
     env: envWithElan,
     stdio: 'inherit',
@@ -234,15 +297,65 @@ function main(): void {
     if (existing.sorryCount !== 0 || (existing.customAxioms?.length ?? 0) !== 0) {
       throw new Error('formal-spec.json records non-zero sorryCount or customAxioms.');
     }
-    if (existing.theorems.length !== theorems.length) {
+    if (!Array.isArray(existing.theorems) || existing.theorems.length < theorems.length) {
       throw new Error(
-        `formal-spec.json theorem count (${existing.theorems.length}) does not match VerifyAxioms.lean (${theorems.length}).`,
+        `formal-spec.json theorem count (${existing.theorems?.length ?? 0}) must be >= VerifyAxioms.lean baseline (${theorems.length}).`,
       );
     }
+
+    const declaredMap = new Map<string, string[]>();
+    for (const rec of existing.theorems) {
+      if (!rec || typeof rec.name !== 'string' || !Array.isArray(rec.axioms)) {
+        throw new Error('formal-spec.json contains a malformed theorem entry.');
+      }
+      if (declaredMap.has(rec.name)) {
+        throw new Error(`formal-spec.json contains duplicate theorem "${rec.name}".`);
+      }
+      declaredMap.set(rec.name, rec.axioms);
+    }
+
+    for (const baseline of theorems) {
+      const listed = declaredMap.get(baseline.name);
+      if (!listed) {
+        throw new Error(`formal-spec.json dropped baseline theorem "${baseline.name}".`);
+      }
+      if (!sameStringArray(listed, baseline.axioms)) {
+        throw new Error(
+          `formal-spec.json axioms mismatch for "${baseline.name}": declared [${listed.join(', ')}], baseline [${baseline.axioms.join(', ')}].`,
+        );
+      }
+    }
+
+    const auditedDeclared = auditTheoremListWithLean(
+      lakeCmd,
+      leanDir,
+      envWithElan,
+      existing.theorems.map((t) => t.name),
+    );
+    for (let i = 0; i < auditedDeclared.length; i += 1) {
+      const actual = auditedDeclared[i];
+      const listed = existing.theorems[i];
+      if (!sameStringArray(listed.axioms, actual.axioms)) {
+        throw new Error(
+          `formal-spec.json axioms mismatch for "${actual.name}": declared [${listed.axioms.join(', ')}], actual [${actual.axioms.join(', ')}].`,
+        );
+      }
+    }
+
     console.log(
-      `Verified Lean 4 formal core (${theorems.length} theorems, 0 sorry, standard axioms only, hash ${formalSpecHash.slice(0, 12)}...).`,
+      `Verified Lean 4 formal core (${auditedDeclared.length} theorems, ${theorems.length} baseline, 0 sorry, standard axioms only, hash ${formalSpecHash.slice(0, 12)}...).`,
     );
   }
 }
 
-main();
+const isEntrypoint =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isEntrypoint) {
+  try {
+    main();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+}

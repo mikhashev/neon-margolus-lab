@@ -1,10 +1,18 @@
 #!/usr/bin/env node
 /**
  * Pre-build security gate for Lean 4 theorem PRs (ADR-002 D5):
- * 1. Enforces a fixed file allowlist so theorem PRs cannot touch build configs,
- *    the oracle entrypoint (Main.lean), verification scripts, or workflows.
- * 2. Strips `--` comments, nested block comments, and string literals from
- *    theorem modules before rejecting meta-programming, axiom, or evaluation bypass tokens.
+ * 1. Enforces a strict single-level file allowlist, rejects renames (`--no-renames`),
+ *    and rejects symlinks (`120000` git mode & `lstat` check) before any untrusted
+ *    build or copy occurs.
+ * 2. Properly lexes Lean comments (line & nested block), Char literals, string
+ *    literals, attributes (`@[...]`), `#` commands (only `#[` array literals are
+ *    allowed), metaprogramming `%` elaborators, and bidi/guillemet obfuscations.
+ * 3. Enforces a strict top-level command allowlist plus forbidden-token/construct
+ *    rejection across theorem modules (`NeonCore.lean`, flat `NeonCore/*.lean`
+ *    excluding `Main.lean` and `VerifyAxioms.lean`), and validates `VerifyAxioms.lean`
+ *    strictly when present.
+ * 4. Supports `--apply-pr-files <targetDir>` so CI runs the gate solely from the
+ *    trusted base checkout and overlays only validated PR files into workspace.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -12,24 +20,120 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+export const ALLOWED_TOP_LEVEL_COMMANDS = [
+  'import',
+  'namespace',
+  'section',
+  'end',
+  'variable',
+  'universe',
+  'private',
+  'protected',
+  'abbrev',
+  'def',
+  'theorem',
+  'lemma',
+  'structure',
+  'inductive',
+  'example',
+] as const;
+
+export const ALLOWED_DECLARATION_COMMANDS = [
+  'abbrev',
+  'def',
+  'theorem',
+  'lemma',
+  'structure',
+  'inductive',
+  'example',
+] as const;
+
+export const ALLOWED_LEAN_ATTRIBUTES = new Set<string>([
+  'simp',
+  'reducible',
+  'irreducible',
+  'ext',
+]);
+
 export const FORBIDDEN_THEOREM_TOKENS = [
   'sorry',
   'admit',
   'axiom',
   'opaque',
   'unsafe',
+  'partial',
   'extern',
   'implemented_by',
   'native_decide',
-  'partial',
+  'sorryAx',
+  'ofReduceBool',
+  'ofReduceNat',
   'elab',
+  'elab_rules',
   'macro',
+  'macro_rules',
+  'syntax',
+  'declare_syntax_cat',
+  'notation',
+  'infix',
+  'infixl',
+  'infixr',
+  'prefix',
+  'postfix',
+  'run_cmd',
+  'run_tac',
+  'run_meta',
+  'by_elab',
+  'include_str',
+  'initialize',
+  'builtin_initialize',
+  'set_option',
+  'attribute',
+  'register_option',
+  'register_simp_attr',
+  'register_linter_set',
+  'deriving',
+  'open',
+  'export',
+  'local',
+  'scoped',
+  'mutual',
+  'noncomputable',
+  'meta',
+  'prelude',
+  'module',
+  'simproc',
+  'dsimproc',
+  'builtin_simproc',
+  'builtin_dsimproc',
+  'init_quot',
+  'Lean',
+  'IO',
+  'BaseIO',
+  'EIO',
+  'System',
+  'Task',
+  'MetaM',
+  'TacticM',
+  'TermElabM',
+  'CommandElabM',
+  'CoreM',
+  'MacroM',
 ] as const;
 
-const FORBIDDEN_TOKEN_REGEX = new RegExp(`\\b(${FORBIDDEN_THEOREM_TOKENS.join('|')})\\b`, 'g');
-const THEOREM_SUBPATH_REGEX = /^lean-core\/NeonCore\/[A-Za-z0-9_]+(?:\/[A-Za-z0-9_]+)*\.lean$/;
+const FORBIDDEN_TOKEN_SET = new Set<string>(FORBIDDEN_THEOREM_TOKENS);
+const ALLOWED_DECLARATION_SET = new Set<string>(ALLOWED_DECLARATION_COMMANDS);
+const MODIFIER_DECLARATION_SET = new Set<string>(['abbrev', 'def', 'theorem', 'lemma', 'structure', 'inductive']);
+
+const THEOREM_SUBPATH_REGEX = /^lean-core\/NeonCore\/[A-Za-z0-9_]+\.lean$/;
 const ORACLE_MAIN_PATH = 'lean-core/NeonCore/Main.lean';
+const VERIFY_AXIOMS_PATH = 'lean-core/NeonCore/VerifyAxioms.lean';
+const DISALLOWED_NEONCORE_FILES = new Set<string>([ORACLE_MAIN_PATH, VERIFY_AXIOMS_PATH]);
 const FIXED_ALLOWED_PATHS = new Set<string>(['lean-core/NeonCore.lean', 'public/formal-spec.json']);
+
+const VALID_IMPORT_REGEX = /^NeonCore\.[A-Za-z][A-Za-z0-9_]*$/;
+const VALID_DOTTED_IDENT_REGEX = /^[A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*$/;
+const VALID_SIMPLE_IDENT_REGEX = /^[A-Za-z_][A-Za-z0-9_']*$/;
 
 export interface ForbiddenTokenHit {
   file: string;
@@ -42,6 +146,31 @@ export interface TheoremPrPathCheckResult {
   disallowedPaths: string[];
 }
 
+export interface GitDiffRawEntry {
+  oldMode: string;
+  newMode: string;
+  status: string;
+  path: string;
+}
+
+export interface PrGitDiffCheckResult extends TheoremPrPathCheckResult {
+  entries: GitDiffRawEntry[];
+  specialModePaths: string[];
+}
+
+interface LeanToken {
+  kind: 'ident' | 'attr' | 'symbol' | 'hash_array' | 'char' | 'string';
+  value: string;
+  line: number;
+  col: number;
+}
+
+interface LexResult {
+  stripped: string;
+  tokens: LeanToken[];
+  errors: string[];
+}
+
 /**
  * Normalizes a repository-relative path with forward slashes cleanly.
  */
@@ -50,9 +179,10 @@ export function normalizeRepoPath(rawPath: string): string {
 }
 
 /**
- * Returns true iff `filePath` is inside the ADR-002 D5 theorem PR allowlist.
- * Explicitly excludes `NeonCore/Main.lean`, `lakefile.toml`, `lean-toolchain`,
- * `lake-manifest.json`, `scripts/**`, and `.github/**`.
+ * Returns true iff `rawPath` is inside the hardened ADR-002 D5 theorem PR allowlist.
+ * Permits only `lean-core/NeonCore.lean`, `public/formal-spec.json`, and flat
+ * single-level modules under `lean-core/NeonCore/<Name>.lean` except `Main.lean`
+ * and `VerifyAxioms.lean`.
  */
 export function isAllowedTheoremPrPath(rawPath: string): boolean {
   const norm = normalizeRepoPath(rawPath);
@@ -62,7 +192,7 @@ export function isAllowedTheoremPrPath(rawPath: string): boolean {
   if (FIXED_ALLOWED_PATHS.has(norm)) {
     return true;
   }
-  if (norm === ORACLE_MAIN_PATH) {
+  if (DISALLOWED_NEONCORE_FILES.has(norm)) {
     return false;
   }
   return THEOREM_SUBPATH_REGEX.test(norm);
@@ -89,24 +219,136 @@ export function checkTheoremPrPaths(changedPaths: readonly string[]): TheoremPrP
 }
 
 /**
- * Removes Lean line comments (`-- ...`), arbitrarily nested block comments
- * (`/- ... -/`), and string literals (`"..."`) prior to token scanning.
+ * Parses `git diff --no-renames --raw -z <range>` output safely, rejecting renames,
+ * symlinks (`120000`), submodules (`160000`), empty diffs, and disallowed paths.
  */
-export function stripLeanCommentsAndStrings(src: string): string {
-  let out = '';
+export function inspectPrGitDiff(repoDir: string, range: string): PrGitDiffCheckResult {
+  const rawBuf = execFileSync('git', ['diff', '--no-renames', '--raw', '-z', range], {
+    cwd: repoDir,
+    encoding: 'utf-8',
+  });
+
+  const parts = rawBuf.split('\0').filter((p) => p.length > 0);
+  const entries: GitDiffRawEntry[] = [];
+  const specialModePaths: string[] = [];
+
+  for (let i = 0; i < parts.length; i += 2) {
+    const meta = parts[i];
+    const filePath = parts[i + 1];
+    if (!meta || filePath === undefined) {
+      throw new Error(`Malformed git diff --raw -z record near "${meta ?? ''}".`);
+    }
+    const match = meta.match(/^:([0-7]{6})\s+([0-7]{6})\s+[0-9a-f]+\s+[0-9a-f]+\s+([A-Z])(\d*)$/);
+    if (!match) {
+      throw new Error(`Unrecognized git diff --raw header: "${meta}" for path "${filePath}".`);
+    }
+    const oldMode = match[1];
+    const newMode = match[2];
+    const status = match[3];
+    const normPath = normalizeRepoPath(filePath);
+    entries.push({ oldMode, newMode, status, path: normPath });
+
+    if (
+      oldMode === '120000' ||
+      newMode === '120000' ||
+      oldMode === '160000' ||
+      newMode === '160000' ||
+      status === 'R' ||
+      status === 'C' ||
+      status === 'T'
+    ) {
+      specialModePaths.push(`${normPath}(${oldMode}->${newMode}:${status})`);
+    }
+  }
+
+  const pathCheck = checkTheoremPrPaths(entries.map((e) => e.path));
+  const disallowedPaths = [...pathCheck.disallowedPaths];
+  for (const special of specialModePaths) {
+    disallowedPaths.push(special);
+  }
+
+  return {
+    ok: pathCheck.ok && specialModePaths.length === 0,
+    checkedPaths: pathCheck.checkedPaths,
+    disallowedPaths,
+    entries,
+    specialModePaths,
+  };
+}
+
+function isPrevCharIdentOrIndexEnd(ch: string | undefined): boolean {
+  if (!ch) return false;
+  return /[A-Za-z0-9_?!\])⟩»']/.test(ch);
+}
+
+function tryMatchCharLiteral(src: string, idx: number): number {
+  const rest = src.slice(idx);
+  const m = rest.match(
+    /^'(?:[^'\\\r\n]|\\(?:[\\'"ntr0]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}))'/,
+  );
+  return m ? m[0].length : 0;
+}
+
+function isIdentStart(ch: string): boolean {
+  return /[A-Za-z_]/.test(ch);
+}
+
+function isIdentPart(ch: string): boolean {
+  return /[A-Za-z0-9_']/.test(ch);
+}
+
+/**
+ * Lexes a Lean 4 source file while stripping comments and strings cleanly.
+ * Tracks line/column numbers and detects unsafe lexical/pre-build constructs
+ * (bidi control chars, guillemets, raw/interpolated strings, `#` commands other
+ * than `#[`, disallowed `@[...]` attributes, and `%` metaprogramming elaborators).
+ */
+export function lexLeanTheoremSource(src: string): LexResult {
+  const errors: string[] = [];
+  const tokens: LeanToken[] = [];
+  let stripped = '';
+
   let i = 0;
+  let line = 1;
+  let col = 0;
   let blockDepth = 0;
   let inLineComment = false;
-  let inString = false;
+
+  const pushError = (tag: string): void => {
+    if (!errors.includes(tag)) {
+      errors.push(tag);
+    }
+  };
 
   while (i < src.length) {
     const ch = src[i];
     const next = i + 1 < src.length ? src[i + 1] : '';
 
+    if (ch === '\0') {
+      pushError('nul_byte');
+      i += 1;
+      continue;
+    }
+    if ((ch >= '\u202A' && ch <= '\u202E') || (ch >= '\u2066' && ch <= '\u2069')) {
+      pushError('bidi_control_char');
+      i += 1;
+      continue;
+    }
+    if (ch === '«' || ch === '»') {
+      pushError('guillemet_identifier');
+      i += 1;
+      col += 1;
+      continue;
+    }
+
     if (inLineComment) {
       if (ch === '\n') {
         inLineComment = false;
-        out += '\n';
+        stripped += '\n';
+        line += 1;
+        col = 0;
+      } else {
+        col += 1;
       }
       i += 1;
       continue;
@@ -116,162 +358,660 @@ export function stripLeanCommentsAndStrings(src: string): string {
       if (ch === '/' && next === '-') {
         blockDepth += 1;
         i += 2;
+        col += 2;
         continue;
       }
       if (ch === '-' && next === '/') {
         blockDepth -= 1;
         i += 2;
+        col += 2;
         continue;
       }
-      if (ch === '\n') out += '\n';
+      if (ch === '\n') {
+        stripped += '\n';
+        line += 1;
+        col = 0;
+      } else {
+        col += 1;
+      }
       i += 1;
       continue;
     }
 
-    if (inString) {
-      if (ch === '\\' && i + 1 < src.length) {
-        i += 2;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-      }
+    if (ch === '\r') {
       i += 1;
+      continue;
+    }
+
+    if (ch === '\n') {
+      stripped += '\n';
+      i += 1;
+      line += 1;
+      col = 0;
+      continue;
+    }
+
+    if (ch === ' ' || ch === '\t') {
+      stripped += ch;
+      i += 1;
+      col += 1;
       continue;
     }
 
     if (ch === '-' && next === '-') {
       inLineComment = true;
       i += 2;
+      col += 2;
       continue;
     }
+
     if (ch === '/' && next === '-') {
       blockDepth = 1;
       i += 2;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out += ' "" ';
-      i += 1;
+      col += 2;
       continue;
     }
 
-    out += ch;
+    // Raw strings: r#"..."#, r##"..."##, etc.
+    if (ch === 'r' && next === '#') {
+      let j = i + 1;
+      while (j < src.length && src[j] === '#') j += 1;
+      if (j < src.length && src[j] === '"') {
+        pushError('raw_string_literal');
+      }
+    }
+
+    // String literals (including interpolated strings like s!"...")
+    if (ch === '"') {
+      const tokLine = line;
+      const tokCol = col;
+      i += 1;
+      col += 1;
+      let closed = false;
+      while (i < src.length) {
+        const sCh = src[i];
+        if (sCh === '\\' && i + 1 < src.length) {
+          const escNext = src[i + 1];
+          if (escNext === '\n') {
+            line += 1;
+            col = 0;
+          } else {
+            col += 2;
+          }
+          i += 2;
+          continue;
+        }
+        if (sCh === '"') {
+          closed = true;
+          i += 1;
+          col += 1;
+          break;
+        }
+        if (sCh === '\n') {
+          line += 1;
+          col = 0;
+        } else {
+          col += 1;
+        }
+        i += 1;
+      }
+      if (!closed) {
+        pushError('unclosed_string_literal');
+      }
+      stripped += ' "" ';
+      tokens.push({ kind: 'string', value: '""', line: tokLine, col: tokCol });
+      continue;
+    }
+
+    // Char literals (avoiding `arr[idx]'h` or primed identifiers `a'`)
+    if (ch === "'") {
+      const prev = i > 0 ? src[i - 1] : undefined;
+      if (!isPrevCharIdentOrIndexEnd(prev)) {
+        const charLen = tryMatchCharLiteral(src, i);
+        if (charLen > 0) {
+          tokens.push({
+            kind: 'char',
+            value: src.slice(i, i + charLen),
+            line,
+            col,
+          });
+          stripped += ' \'\' ';
+          i += charLen;
+          col += charLen;
+          continue;
+        }
+      }
+    }
+
+    // Hash constructs: allow `#[` array literals, reject all `#command` directives
+    if (ch === '#') {
+      if (next === '[') {
+        tokens.push({ kind: 'hash_array', value: '#[', line, col });
+        stripped += '#[';
+        i += 2;
+        col += 2;
+        continue;
+      }
+      pushError('hash_command');
+      stripped += '#';
+      i += 1;
+      col += 1;
+      continue;
+    }
+
+    // Attributes: allow only exact simple attribute names in ALLOWED_LEAN_ATTRIBUTES
+    if (ch === '@' && next === '[') {
+      const tokLine = line;
+      const tokCol = col;
+      const closeIdx = src.indexOf(']', i + 2);
+      if (closeIdx === -1) {
+        pushError('unclosed_attribute');
+        break;
+      }
+      const rawBody = src.slice(i + 2, closeIdx);
+      const newlineOffset = rawBody.indexOf('\n');
+      if (newlineOffset !== -1) {
+        pushError('disallowed_attribute:multiline');
+      } else {
+        const parts = rawBody.split(',').map((part) => part.trim()).filter(Boolean);
+        if (parts.length === 0) {
+          pushError('disallowed_attribute:empty');
+        } else {
+          for (const attr of parts) {
+            if (!ALLOWED_LEAN_ATTRIBUTES.has(attr)) {
+              pushError(`disallowed_attribute:${attr.split(/\s+/)[0] || attr}`);
+            }
+          }
+        }
+      }
+      tokens.push({
+        kind: 'attr',
+        value: `@[${rawBody.trim()}]`,
+        line: tokLine,
+        col: tokCol,
+      });
+      stripped += ' ';
+      for (let k = i; k <= closeIdx; k += 1) {
+        if (src[k] === '\n') {
+          line += 1;
+          col = 0;
+        } else if (src[k] !== '\r') {
+          col += 1;
+        }
+      }
+      i = closeIdx + 1;
+      continue;
+    }
+
+    // Identifiers and dotted suffixes
+    if (isIdentStart(ch)) {
+      const tokLine = line;
+      const tokCol = col;
+      let j = i + 1;
+      while (j < src.length && isIdentPart(src[j])) {
+        j += 1;
+      }
+      const ident = src.slice(i, j);
+      // Reject interpolated strings like s!"..." or m!"..." or f!"..."
+      if (j + 1 < src.length && src[j] === '!' && src[j + 1] === '"') {
+        pushError('interpolated_string_literal');
+      }
+      // Reject Lean metaprogramming quotation/elaborator syntax (`ident%`)
+      if (j < src.length && src[j] === '%') {
+        pushError(`metaprogram_elaborator:${ident}%`);
+      }
+      tokens.push({ kind: 'ident', value: ident, line: tokLine, col: tokCol });
+      stripped += ident;
+      col += j - i;
+      i = j;
+      continue;
+    }
+
+    // Symbols and operators
+    tokens.push({ kind: 'symbol', value: ch, line, col });
+    stripped += ch;
     i += 1;
+    col += 1;
   }
 
-  return out;
+  if (blockDepth > 0) {
+    pushError('unclosed_block_comment');
+  }
+
+  return { stripped, tokens, errors };
 }
 
 /**
- * Scans a single Lean source string for forbidden bypass tokens after stripping comments/strings.
+ * Removes Lean line comments (`-- ...`), arbitrarily nested block comments
+ * (`/- ... -/`), Char literals, and string literals cleanly.
+ */
+export function stripLeanCommentsAndStrings(src: string): string {
+  return lexLeanTheoremSource(src).stripped;
+}
+
+function addHit(hits: ForbiddenTokenHit[], seen: Set<string>, fileLabel: string, token: string): void {
+  if (!seen.has(token)) {
+    seen.add(token);
+    hits.push({ file: fileLabel, token });
+  }
+}
+
+function reconstructDottedIdent(lineTokens: readonly LeanToken[], startIdx: number): {
+  dotted: string;
+  nextIdx: number;
+} | null {
+  const first = lineTokens[startIdx];
+  if (!first || first.kind !== 'ident') return null;
+  let dotted = first.value;
+  let idx = startIdx + 1;
+  while (
+    idx + 1 < lineTokens.length &&
+    lineTokens[idx].kind === 'symbol' &&
+    lineTokens[idx].value === '.' &&
+    lineTokens[idx + 1].kind === 'ident' &&
+    lineTokens[idx].col === lineTokens[idx - 1].col + lineTokens[idx - 1].value.length &&
+    lineTokens[idx + 1].col === lineTokens[idx].col + 1
+  ) {
+    dotted += `.${lineTokens[idx + 1].value}`;
+    idx += 2;
+  }
+  return { dotted, nextIdx: idx };
+}
+
+/**
+ * Validates a theorem module against:
+ * - Lexical integrity (comments, Char literals, strings, attributes, `#`, `%`, bidi/guillemets)
+ * - Strict forbidden token & tactic/option constructs (`+native`, `-kernel`, `decide (`)
+ * - Strict top-level command allowlist (on `col === 0` or whenever `expectCommand` holds)
  */
 export function scanLeanSourceForForbiddenTokens(src: string, fileLabel: string): ForbiddenTokenHit[] {
-  const stripped = stripLeanCommentsAndStrings(src);
+  const lex = lexLeanTheoremSource(src);
   const hits: ForbiddenTokenHit[] = [];
   const seen = new Set<string>();
-  FORBIDDEN_TOKEN_REGEX.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = FORBIDDEN_TOKEN_REGEX.exec(stripped)) !== null) {
-    const token = match[1];
-    if (!seen.has(token)) {
-      seen.add(token);
-      hits.push({ file: fileLabel, token });
-    }
-  }
-  return hits;
-}
 
-function collectLeanFilesRecursive(dir: string, relBase: string, out: string[]): void {
-  if (!fs.existsSync(dir)) return;
-  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    const rel = `${relBase}/${entry.name}`;
-    if (entry.isDirectory()) {
-      collectLeanFilesRecursive(full, rel, out);
-    } else if (entry.isFile() && entry.name.endsWith('.lean')) {
-      out.push(rel);
+  for (const err of lex.errors) {
+    addHit(hits, seen, fileLabel, err);
+  }
+
+  const tokens = lex.tokens;
+
+  // Whole-stream forbidden tokens and construct guards (also catches same-line & indented bypasses)
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok.kind === 'ident') {
+      if (FORBIDDEN_TOKEN_SET.has(tok.value)) {
+        addHit(hits, seen, fileLabel, tok.value);
+      }
+      if (tok.value === 'decide' && i + 1 < tokens.length) {
+        const nextTok = tokens[i + 1];
+        if (nextTok.kind === 'symbol' && nextTok.value === '(') {
+          addHit(hits, seen, fileLabel, 'decide_config');
+        }
+      }
+    } else if (tok.kind === 'symbol' && i + 1 < tokens.length) {
+      const nextTok = tokens[i + 1];
+      if (tok.value === '+' && nextTok.kind === 'ident' && nextTok.value === 'native') {
+        addHit(hits, seen, fileLabel, 'decide_native_flag');
+      }
+      if (tok.value === '-' && nextTok.kind === 'ident' && nextTok.value === 'kernel') {
+        addHit(hits, seen, fileLabel, 'kernel_flag');
+      }
     }
   }
+
+  // Group tokens by physical source line and enforce strict top-level command allowlist
+  const lineGroups: LeanToken[][] = [];
+  let currentLine = -1;
+  for (const tok of tokens) {
+    if (tok.line !== currentLine) {
+      currentLine = tok.line;
+      lineGroups.push([tok]);
+    } else {
+      lineGroups[lineGroups.length - 1].push(tok);
+    }
+  }
+
+  let expectCommand = true;
+
+  for (const lineTokens of lineGroups) {
+    const first = lineTokens[0];
+    if (!first) continue;
+
+    if (first.col !== 0 && !expectCommand) {
+      continue;
+    }
+
+    let idx = 0;
+    while (idx < lineTokens.length && lineTokens[idx].kind === 'attr') {
+      idx += 1;
+    }
+
+    // Standalone `@[simp]` attribute line preceding a declaration
+    if (idx === lineTokens.length) {
+      expectCommand = true;
+      continue;
+    }
+
+    const head = lineTokens[idx];
+    if (head.kind !== 'ident') {
+      addHit(hits, seen, fileLabel, `disallowed_command:${head.value}`);
+      expectCommand = false;
+      continue;
+    }
+
+    if (head.value === 'import') {
+      const mod = reconstructDottedIdent(lineTokens, idx + 1);
+      if (
+        !mod ||
+        mod.nextIdx !== lineTokens.length ||
+        !VALID_IMPORT_REGEX.test(mod.dotted) ||
+        mod.dotted === 'NeonCore.Main' ||
+        mod.dotted === 'NeonCore.VerifyAxioms'
+      ) {
+        addHit(hits, seen, fileLabel, `disallowed_import:${mod?.dotted ?? '<invalid>'}`);
+      }
+      expectCommand = true;
+      continue;
+    }
+
+    if (head.value === 'namespace') {
+      const ns = reconstructDottedIdent(lineTokens, idx + 1);
+      if (!ns || ns.nextIdx !== lineTokens.length || !VALID_DOTTED_IDENT_REGEX.test(ns.dotted)) {
+        addHit(hits, seen, fileLabel, 'disallowed_command:namespace');
+      }
+      expectCommand = true;
+      continue;
+    }
+
+    if (head.value === 'section') {
+      if (idx + 1 < lineTokens.length) {
+        const sec = lineTokens[idx + 1];
+        if (
+          lineTokens.length !== idx + 2 ||
+          sec.kind !== 'ident' ||
+          !VALID_SIMPLE_IDENT_REGEX.test(sec.value)
+        ) {
+          addHit(hits, seen, fileLabel, 'disallowed_command:section');
+        }
+      }
+      expectCommand = true;
+      continue;
+    }
+
+    if (head.value === 'end') {
+      if (idx + 1 < lineTokens.length) {
+        const ns = reconstructDottedIdent(lineTokens, idx + 1);
+        if (!ns || ns.nextIdx !== lineTokens.length || !VALID_DOTTED_IDENT_REGEX.test(ns.dotted)) {
+          addHit(hits, seen, fileLabel, 'disallowed_command:end');
+        }
+      }
+      expectCommand = true;
+      continue;
+    }
+
+    if (head.value === 'variable' || head.value === 'universe') {
+      expectCommand = false;
+      continue;
+    }
+
+    if (head.value === 'private' || head.value === 'protected') {
+      const declTok = lineTokens[idx + 1];
+      if (!declTok || declTok.kind !== 'ident' || !MODIFIER_DECLARATION_SET.has(declTok.value)) {
+        addHit(hits, seen, fileLabel, `disallowed_command:${head.value}`);
+      }
+      expectCommand = false;
+      continue;
+    }
+
+    if (ALLOWED_DECLARATION_SET.has(head.value)) {
+      expectCommand = false;
+      continue;
+    }
+
+    addHit(hits, seen, fileLabel, `disallowed_command:${head.value}`);
+    expectCommand = false;
+  }
+
+  return hits;
 }
 
 /**
- * Scans all theorem modules under `leanDir` (`NeonCore.lean` and `NeonCore/**\/*.lean`
- * excluding `NeonCore/Main.lean`, which hosts the CLI oracle loop) before any `lake build`.
+ * Strictly validates `NeonCore/VerifyAxioms.lean` if present so only
+ * `import NeonCore.<Module>` and `#print axioms NeonCore.<Theorem>` lines exist.
  */
-export function scanTheoremModulesDir(leanDir: string): ForbiddenTokenHit[] {
-  const filesToScan: string[] = [];
-  const rootEntry = path.join(leanDir, 'NeonCore.lean');
-  if (fs.existsSync(rootEntry)) {
-    filesToScan.push('NeonCore.lean');
-  }
-  collectLeanFilesRecursive(path.join(leanDir, 'NeonCore'), 'NeonCore', filesToScan);
-
+export function scanVerifyAxiomsFile(raw: string, fileLabel = 'NeonCore/VerifyAxioms.lean'): ForbiddenTokenHit[] {
   const hits: ForbiddenTokenHit[] = [];
-  for (const rel of filesToScan) {
-    if (rel === 'NeonCore/Main.lean') continue;
-    const raw = fs.readFileSync(path.join(leanDir, rel), 'utf-8');
-    hits.push(...scanLeanSourceForForbiddenTokens(raw, rel));
+  const seen = new Set<string>();
+  const lex = lexLeanTheoremSource(raw);
+  for (const err of lex.errors) {
+    if (err !== 'hash_command') {
+      addHit(hits, seen, fileLabel, err);
+    }
+  }
+
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  let blockDepth = 0;
+  for (const rawLine of lines) {
+    // Strip comments line-by-line while keeping `#print axioms ...` intact
+    let cleaned = '';
+    for (let i = 0; i < rawLine.length; i += 1) {
+      const ch = rawLine[i];
+      const next = i + 1 < rawLine.length ? rawLine[i + 1] : '';
+      if (blockDepth > 0) {
+        if (ch === '/' && next === '-') {
+          blockDepth += 1;
+          i += 1;
+        } else if (ch === '-' && next === '/') {
+          blockDepth -= 1;
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === '-' && next === '-') {
+        break;
+      }
+      if (ch === '/' && next === '-') {
+        blockDepth += 1;
+        i += 1;
+        continue;
+      }
+      cleaned += ch;
+    }
+
+    const line = cleaned.trim();
+    if (!line) continue;
+    if (
+      /^import\s+NeonCore\.[A-Za-z][A-Za-z0-9_]*$/.test(line) &&
+      !line.endsWith('.Main') &&
+      !line.endsWith('.VerifyAxioms')
+    ) {
+      continue;
+    }
+    if (/^#print\s+axioms\s+NeonCore\.[A-Za-z_][A-Za-z0-9_.']*(?:\.[A-Za-z_][A-Za-z0-9_.']*)*$/.test(line)) {
+      continue;
+    }
+    addHit(hits, seen, fileLabel, `disallowed_verify_axioms_line:${line}`);
   }
   return hits;
+}
+
+/**
+ * Scans all theorem modules under `leanDir` (`NeonCore.lean` and flat `NeonCore/*.lean`
+ * excluding `NeonCore/Main.lean`, which hosts the CLI oracle loop) before any `lake build`.
+ * Rejects symlinks (`lstat`) and nested subdirectories under `NeonCore/`.
+ */
+export function scanTheoremModulesDir(leanDir: string): ForbiddenTokenHit[] {
+  const hits: ForbiddenTokenHit[] = [];
+
+  if (fs.lstatSync(leanDir).isSymbolicLink()) {
+    hits.push({ file: 'lean-core', token: 'symlink' });
+    return hits;
+  }
+
+  const rootEntry = path.join(leanDir, 'NeonCore.lean');
+  if (fs.existsSync(rootEntry)) {
+    if (fs.lstatSync(rootEntry).isSymbolicLink()) {
+      hits.push({ file: 'NeonCore.lean', token: 'symlink' });
+    } else {
+      const rawRoot = fs.readFileSync(rootEntry, 'utf-8');
+      hits.push(...scanLeanSourceForForbiddenTokens(rawRoot, 'NeonCore.lean'));
+    }
+  }
+
+  const coreDir = path.join(leanDir, 'NeonCore');
+  if (!fs.existsSync(coreDir)) {
+    return hits;
+  }
+  if (fs.lstatSync(coreDir).isSymbolicLink()) {
+    hits.push({ file: 'NeonCore', token: 'symlink' });
+    return hits;
+  }
+
+  const entries = fs.readdirSync(coreDir).sort((a, b) => a.localeCompare(b));
+  for (const name of entries) {
+    const full = path.join(coreDir, name);
+    const rel = `NeonCore/${name}`;
+    const stat = fs.lstatSync(full);
+    if (stat.isSymbolicLink()) {
+      hits.push({ file: rel, token: 'symlink' });
+      continue;
+    }
+    if (stat.isDirectory()) {
+      hits.push({ file: rel, token: 'nested_module_directory' });
+      continue;
+    }
+    if (!stat.isFile() || !name.endsWith('.lean')) {
+      continue;
+    }
+    if (rel === 'NeonCore/Main.lean') {
+      continue;
+    }
+    const raw = fs.readFileSync(full, 'utf-8');
+    if (rel === 'NeonCore/VerifyAxioms.lean') {
+      hits.push(...scanVerifyAxiomsFile(raw, rel));
+      continue;
+    }
+    hits.push(...scanLeanSourceForForbiddenTokens(raw, rel));
+  }
+
+  return hits;
+}
+
+/**
+ * Applies validated allowlisted PR file changes from `sourceRepoDir` into `targetRepoDir`
+ * ONLY after confirming regular files (never symlinks) and path containment.
+ */
+export function applyAllowedPrFiles(
+  sourceRepoDir: string,
+  targetRepoDir: string,
+  entries: readonly GitDiffRawEntry[],
+): string[] {
+  const applied: string[] = [];
+  const resolvedSourceRoot = path.resolve(sourceRepoDir);
+  const resolvedTargetRoot = path.resolve(targetRepoDir);
+
+  for (const entry of entries) {
+    if (!isAllowedTheoremPrPath(entry.path)) {
+      throw new Error(`Refusing to apply disallowed path: ${entry.path}`);
+    }
+    const srcPath = path.resolve(resolvedSourceRoot, entry.path);
+    const dstPath = path.resolve(resolvedTargetRoot, entry.path);
+    if (!srcPath.startsWith(`${resolvedSourceRoot}${path.sep}`)) {
+      throw new Error(`Source path escapes repository root: ${entry.path}`);
+    }
+    if (!dstPath.startsWith(`${resolvedTargetRoot}${path.sep}`)) {
+      throw new Error(`Target path escapes workspace root: ${entry.path}`);
+    }
+
+    if (entry.status === 'D') {
+      if (fs.existsSync(dstPath)) {
+        fs.unlinkSync(dstPath);
+      }
+      applied.push(`D ${entry.path}`);
+      continue;
+    }
+
+    const stat = fs.lstatSync(srcPath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new Error(`Refusing non-regular or symlinked PR file: ${entry.path}`);
+    }
+
+    fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+    fs.copyFileSync(srcPath, dstPath);
+    applied.push(`${entry.status} ${entry.path}`);
+  }
+
+  return applied;
 }
 
 function main(): void {
   const argv = process.argv.slice(2);
   let checkTokens = false;
-  let leanDir = path.join(process.cwd(), 'lean-core');
+  let repoDir = process.cwd();
+  let leanDirOverride: string | undefined;
   let prRange: string | undefined;
   let explicitFiles: string[] | undefined;
+  let applyTargetDir: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--check-tokens') {
       checkTokens = true;
+    } else if (arg === '--repo-dir') {
+      const next = argv[i + 1];
+      if (!next) throw new Error('Missing value for --repo-dir.');
+      repoDir = path.resolve(next);
+      i += 1;
     } else if (arg === '--lean-dir') {
       const next = argv[i + 1];
       if (!next) throw new Error('Missing value for --lean-dir.');
-      leanDir = path.resolve(next);
+      leanDirOverride = path.resolve(next);
       i += 1;
     } else if (arg === '--check-pr-paths') {
       const next = argv[i + 1];
       if (!next) throw new Error('Missing git revision range for --check-pr-paths.');
       prRange = next;
       i += 1;
+    } else if (arg === '--apply-pr-files') {
+      const next = argv[i + 1];
+      if (!next) throw new Error('Missing target directory for --apply-pr-files.');
+      applyTargetDir = path.resolve(next);
+      i += 1;
     } else if (arg === '--files') {
       explicitFiles = argv.slice(i + 1);
       break;
     } else {
       throw new Error(
-        `Unknown flag "${arg}". Supported: --check-tokens, --lean-dir <dir>, --check-pr-paths <range>, --files <p1>...`,
+        `Unknown flag "${arg}". Supported: --check-tokens, --repo-dir <dir>, --lean-dir <dir>, --check-pr-paths <range>, --apply-pr-files <dir>, --files <p1>...`,
       );
     }
   }
 
-  if (!checkTokens && prRange === undefined && explicitFiles === undefined) {
+  const leanDir = leanDirOverride ?? path.join(repoDir, 'lean-core');
+
+  if (!checkTokens && prRange === undefined && explicitFiles === undefined && applyTargetDir === undefined) {
     checkTokens = true;
   }
 
-  if (prRange !== undefined || explicitFiles !== undefined) {
-    const paths =
-      explicitFiles !== undefined
-        ? explicitFiles
-        : execFileSync('git', ['diff', '--name-only', prRange!], {
-            cwd: process.cwd(),
-            encoding: 'utf-8',
-          })
-            .split(/\r?\n/)
-            .map((line) => line.trim())
-            .filter(Boolean);
+  let gitEntries: GitDiffRawEntry[] | undefined;
 
-    const pathResult = checkTheoremPrPaths(paths);
+  if (explicitFiles !== undefined) {
+    const pathResult = checkTheoremPrPaths(explicitFiles);
     if (!pathResult.ok) {
       throw new Error(
         `Lean theorem PR path gate rejected disallowed path(s): ${pathResult.disallowedPaths.join(', ')}`,
       );
     }
     console.log(`Lean PR path allowlist passed (${pathResult.checkedPaths.length} file(s)).`);
+  } else if (prRange !== undefined) {
+    const diffResult = inspectPrGitDiff(repoDir, prRange);
+    if (!diffResult.ok) {
+      throw new Error(
+        `Lean theorem PR path gate rejected disallowed path(s): ${diffResult.disallowedPaths.join(', ')}`,
+      );
+    }
+    gitEntries = diffResult.entries;
+    console.log(`Lean PR path allowlist passed (${diffResult.checkedPaths.length} file(s)).`);
   }
 
   if (checkTokens) {
@@ -285,6 +1025,14 @@ function main(): void {
       );
     }
     console.log(`Lean theorem pre-build token gate passed (${leanDir}).`);
+  }
+
+  if (applyTargetDir !== undefined) {
+    if (prRange === undefined || !checkTokens || !gitEntries) {
+      throw new Error('--apply-pr-files requires both --check-pr-paths <range> and --check-tokens.');
+    }
+    const applied = applyAllowedPrFiles(repoDir, applyTargetDir, gitEntries);
+    console.log(`Applied ${applied.length} verified PR file change(s) into ${applyTargetDir}.`);
   }
 }
 
