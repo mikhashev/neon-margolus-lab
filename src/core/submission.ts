@@ -1200,6 +1200,14 @@ function sortJsonKeys(value: unknown): unknown {
  * only the block differs (ADR-002 D6, Identity), so the 8 characters are then read from a digest of
  * `stateHash` and the canonical JSON of the block.
  */
+/**
+ * Published records whose id was built before the block entered the suffix (ADR-002 D6 note): they
+ * keep the id they were created with, since a published record is never rewritten (ADR-001 D4).
+ */
+const LEGACY_RECORD_ID_SUFFIXES: ReadonlySet<string> = new Set([
+  '2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe',
+]);
+
 export function recordIdSuffix(stateHash: string, checkableHypothesis?: CheckableHypothesis): string {
   const digest =
     checkableHypothesis === undefined
@@ -2618,6 +2626,15 @@ export function verifySubmission(
     errors.push(
       `stateHash mismatch: claimed "${String(claimedRaw.stateHash)}", recomputed "${recomputed.stateHash}".`,
     );
+  } else if (typeof raw.id === 'string') {
+    // ADR-002 D6 implementation note: the id ends with the 8 characters recordIdSuffix gives.
+    const block = raw.checkableHypothesis as CheckableHypothesis | undefined;
+    const expectedSuffix = recordIdSuffix(recomputed.stateHash, block);
+    if (!raw.id.endsWith(`-${expectedSuffix}`) && !LEGACY_RECORD_ID_SUFFIXES.has(raw.id)) {
+      errors.push(
+        `Field "id" must end with "-${expectedSuffix}": the first 8 characters of ${block === undefined ? 'stateHash' : 'the digest of stateHash and the checkable hypothesis block'} (ADR-002 D6).`,
+      );
+    }
   }
   if (claimedRaw.stepCount !== recomputed.stepCount) {
     errors.push(

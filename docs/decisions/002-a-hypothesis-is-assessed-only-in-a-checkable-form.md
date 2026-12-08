@@ -255,8 +255,10 @@ candidate, `refuted`.
     chat #206; Mike's yes given to Zcode directly and recorded in team chat #238):* for a record that carries the block, the 8 characters
     at the end of its `id` (ADR-001 D4) are the first 8 of an FNV-1a 64 digest over `stateHash`, a
     newline and the canonical JSON of the block (the keys of every object in code-unit order); a
-    record without the block keeps the first 8 of `stateHash`. The builder computes them. The
-    verifier does not recompute an `id`, so a published record keeps the `id` it was created with.
+    record without the block keeps the first 8 of `stateHash`. The builder computes them, and the
+    verifier refuses an `id` that does not end with them. The one record published before the block
+    entered the suffix (`2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe`) keeps the `id`
+    it was created with, named in `LEGACY_RECORD_ID_SUFFIXES` (`src/core/submission.ts`).
 
 ## Order of work and a dependency
 

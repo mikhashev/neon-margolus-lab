@@ -11,6 +11,7 @@ import {
   buildSubmissionFromEngine,
   estimateSubmissionCellSteps,
   verifySubmission,
+  recordIdSuffix,
 } from '../src/core/submission.ts';
 import type { SnapshotParams } from '../src/core/types.ts';
 
@@ -209,10 +210,16 @@ const TRAJECTORY: ConditionClause = {
 
 describe('Cost estimate of runOp clauses', () => {
   it('costs a command once for the clauses that share it, as the evaluation runs it once', () => {
-    const withClauses = (count: number): WithHypothesis => ({
-      ...record(64),
-      checkableHypothesis: { form: 'replay', clauses: Array.from({ length: count }, () => TRAJECTORY) },
-    });
+    const withClauses = (count: number): WithHypothesis => {
+      const base = record(64);
+      const checkableHypothesis: WithHypothesis['checkableHypothesis'] = {
+        form: 'replay',
+        clauses: Array.from({ length: count }, () => TRAJECTORY),
+      };
+      // The id names the block (ADR-002 D6 note), so a record given a block gets the matching id.
+      const id = base.id.replace(/-[0-9a-f]{8}$/, `-${recordIdSuffix(base.claimed.stateHash, checkableHypothesis)}`);
+      return { ...base, id, checkableHypothesis };
+    };
     expect(estimateSubmissionCellSteps(withClauses(1))! - ownCellSteps(64)).toBe(64 * 64 * 2000);
     expect(estimateSubmissionCellSteps(withClauses(6))).toBe(estimateSubmissionCellSteps(withClauses(1)));
 

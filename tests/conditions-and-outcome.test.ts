@@ -24,6 +24,7 @@ import {
   formatSubmissionIssueMarkdown,
   toCommunityIndexEntry,
   verifySubmission,
+  recordIdSuffix,
 } from '../src/core/submission.ts';
 import { type RelayEnv, createRateLimiter, handleRelayRequest } from '../worker/src/index.ts';
 
@@ -504,6 +505,11 @@ describe('Declarative Condition Language, CheckableHypothesis & Verifier-Compute
       form: 'replay',
       clauses: [{ source: { kind: 'claimed' }, path: 'liveCells', op: 'eq', value: 42 }],
     };
+    // Another block is another record (ADR-002 D6): its id carries the block's suffix
+    failingSub.id = failingSub.id.replace(
+      /-[0-9a-f]{8}$/,
+      `-${recordIdSuffix(failingSub.claimed.stateHash, failingSub.checkableHypothesis)}`,
+    );
     const failCheck = verifySubmission(failingSub);
     expect(failCheck.valid).toBe(true);
     expect(failCheck.hypothesisVerdict).toBe('fails');

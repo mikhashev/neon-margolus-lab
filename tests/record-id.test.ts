@@ -73,7 +73,27 @@ describe('The last 8 characters of a record id', () => {
     // ...and the block tells the records apart
     expect(new Set([plain.id, oneCell.id, twoCells.id]).size).toBe(3);
 
-    // The verifier does not recompute the id of a record it is given
+    // Ids the builder made pass the verifier's suffix check
     for (const sub of [plain, oneCell, twoCells]) expect(verifySubmission(sub).valid).toBe(true);
   });
+
+  it('are checked by the verifier, with the one published record built before the formula kept as it is', () => {
+    const plain = build();
+    const withBlock = build(lives(1));
+
+    // A record without a block whose suffix is not the stateHash prefix
+    const wrongPlain = { ...plain, id: plain.id.replace(/-[0-9a-f]{8}$/, '-00000000') };
+    expect(verifySubmission(wrongPlain).errors.join(' ')).toMatch(/must end with/);
+
+    // A record with a block that reuses the plain suffix: the id would not name the block
+    const reused = { ...withBlock, id: plain.id };
+    const res = verifySubmission(reused);
+    expect(res.valid).toBe(false);
+    expect(res.errors.join(' ')).toMatch(/digest of stateHash and the checkable hypothesis block/);
+
+    // Built ids pass
+    expect(verifySubmission(plain).errors).toEqual([]);
+    expect(verifySubmission(withBlock).errors).toEqual([]);
+  });
 });
+

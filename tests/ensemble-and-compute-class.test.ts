@@ -21,6 +21,7 @@ import {
   formatSubmissionIssueMarkdown,
   toCommunityIndexEntry,
   verifySubmission,
+  recordIdSuffix,
 } from '../src/core/submission.ts';
 import type { SnapshotParams } from '../src/core/types.ts';
 import { i18n } from '../src/i18n/i18n.ts';
@@ -690,6 +691,10 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     // is still named by the version of that task
     const taskSub = structuredClone(sub) as unknown as Record<string, unknown>;
     taskSub.checkableHypothesis = { form: 'ensemble', plan: { task: { taskId: 'not-loaded-in-the-browser', taskVersion: '1.0.0' } } };
+    taskSub.id = String(taskSub.id).replace(
+      /-[0-9a-f]{8}$/,
+      `-${recordIdSuffix((taskSub.claimed as { stateHash: string }).stateHash, taskSub.checkableHypothesis as CheckableHypothesisEnsemble)}`,
+    );
     expect(() => parseAndValidateImport(JSON.stringify(taskSub))).not.toThrow();
     const unversionedSub = structuredClone(taskSub);
     unversionedSub.checkableHypothesis = { form: 'ensemble', plan: { task: { taskId: 'not-loaded-in-the-browser' } } };
