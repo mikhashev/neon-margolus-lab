@@ -135,12 +135,12 @@ meanings.
 ### cell-step
 
 - **Met in:** code, protocol
-- **Meaning:** Project unit of compute cost: one lattice cell advanced one step (equivalent to one *site update* in cellular-automata performance literature, typically benchmarked in MUPS — million site updates per second). The relay refuses a submission above `25,000,000` estimated cell-steps and CI refuses above `50,000,000` cell-steps.
-- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (relay CPU guard, `E_COMPUTE_LIMIT`); [src/core/submission.ts](../src/core/submission.ts) (`MAX_EDGE_CELL_STEPS`, `MAX_CI_CELL_STEPS`); CA site-update conventions in Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)).
+- **Meaning:** Project unit of compute cost: one lattice cell advanced one step (equivalent to one *site update* in cellular-automata performance literature, typically benchmarked in MUPS — million site updates per second). The limit is that of the record's *compute class*: `25,000,000` on the relay, `50,000,000` in CI for any record, `250,000,000` in CI for an ensemble.
+- **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans) (relay CPU guard, `E_COMPUTE_LIMIT`); [llms.txt §7](../public/llms.txt#7-agent-evaluation-polygon-run-passport-benchmarks--failure-preservation) (compute classes); [src/core/submission.ts](../src/core/submission.ts) (`COMPUTE_CLASS_CELL_STEPS`); CA site-update conventions in Chopard & Droz (1998) [doi:10.1017/cbo9780511549755](https://doi.org/10.1017/cbo9780511549755) ([W4301321901](https://openalex.org/W4301321901)).
 
 ### ensemble
 
-- **Met in:** rules, protocol
+- **Met in:** code, rules, protocol
 - **Meaning:** A collection of runs prepared under the same plan and averaged over, in the statistical-mechanics sense. Two objects carry the one sense: the protocol scope `rule-ensemble-probe` averages over synthetic fields generated from the rule, and the ensemble form of a checkable hypothesis averages over the members of a plan. Who fixed the members is said by *preregistered* or "not preregistered", not by a second word.
 - **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); primary literature: Gibbs (1902), *Elementary Principles in Statistical Mechanics*, reissued Cambridge University Press 2010, [doi:10.1017/CBO9780511686948](https://doi.org/10.1017/CBO9780511686948).
 
@@ -215,14 +215,14 @@ meanings.
 ### relay
 
 - **Met in:** code, protocol, screen
-- **Meaning:** The anonymous HTTP submission endpoint (a Cloudflare Worker): `POST /submit` opens a GitHub Issue without the submitter holding GitHub credentials. Enforces the cell-step guard, duplicates and rate limits.
+- **Meaning:** The anonymous HTTP submission endpoint (a Cloudflare Worker): `POST /submit` opens a GitHub Issue without the submitter holding GitHub credentials. Enforces the cell-step guard of the `relay` compute class, duplicates and rate limits, and refuses an ensemble-form record: the relay never judges an ensemble.
 - **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans); code at `worker/src/index.ts`.
 
 ### checkable hypothesis
 
-- **Met in:** rules
-- **Meaning:** A hypothesis stated in one of three forms, each with its own judge: **theorem** (a universal statement about a rule, judged by the Lean kernel or refuted by a replayed counterexample), **replay** (a condition on one run, evaluated by the verifier on recomputed values) and **ensemble** (a condition over a stated share of a plan's runs). A form is checkable only if a concrete observation would make its verdict negative.
-- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1, accepted, team chat #142).
+- **Met in:** rules, code, protocol
+- **Meaning:** A hypothesis stated in one of three forms, each with its own judge: **theorem** (a universal statement about a rule, judged by the Lean kernel or refuted by a replayed counterexample), **replay** (a condition on one run, evaluated by the verifier on recomputed values) and **ensemble** (a condition over a stated share of a plan's runs). A form is checkable only if a concrete observation would make its verdict negative. A submission carries it as the field `checkableHypothesis`, beside the free-text *hypothesis*.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1, accepted, team chat #142); [llms.txt §7](../public/llms.txt#7-agent-evaluation-polygon-run-passport-benchmarks--failure-preservation); code at [src/core/conditions.ts](../src/core/conditions.ts) (`CheckableHypothesis`).
 
 ### interpretation
 
@@ -232,14 +232,14 @@ meanings.
 
 ### condition
 
-- **Met in:** rules
+- **Met in:** rules, code
 - **Meaning:** A conjunction of **clauses**; each clause names where the verifier recomputes a value (`claimed`, `commandLog`, `runOp`, `aggregate`), a comparator (`eq`, `lt`, `le`, `gt`, `ge`) and a value or a reference to another clause's value, with a tolerance no smaller than the recomputation tolerance. Closed declarative JSON, no expressions. The same language computes the benchmark `outcome`.
-- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D2); a predicate in the logical sense.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D2); a predicate in the logical sense; code at [src/core/conditions.ts](../src/core/conditions.ts) (`ConditionClause`, `evaluateConditionClauses`).
 
 ### preregistered
 
-- **Met in:** rules
-- **Meaning:** Said of an ensemble whose plan (condition, threshold and members) sits in a commit that was on `main` before the submission arrived, either as a task in `tasks.json` or as a committed rule for deriving the members. A plan written inside the submission, or kept on a branch, is not preregistered.
+- **Met in:** rules, code, protocol
+- **Meaning:** Said of an ensemble whose plan (condition, threshold and members) sits in a commit that was on `main` before the submission arrived, either as a task in `tasks.json` or as a committed rule for deriving the members. A plan written inside the submission, or kept on a branch, is not preregistered. The verifier sets the field `preregistered` on an ensemble's result only for the first path; the second has no code yet.
 - **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); primary literature: Nosek, Ebersole, DeHaven & Mellor (2018), PNAS 115, 2600-2606, [doi:10.1073/pnas.1708274114](https://doi.org/10.1073/pnas.1708274114).
 
 ### counterexample
@@ -250,15 +250,39 @@ meanings.
 
 ### verdict
 
-- **Met in:** rules, screen
-- **Meaning:** A judge's output, computed by the lab and never submitted: `proved`, `refuted`, `open` (no theorem for the statement or its negation in `formal-spec.json`, not "unprovable") or `model-engine mismatch` for a theorem; `holds` or `fails` for a replay or an ensemble; `not assessed` for free text.
-- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1, D3, D6).
+- **Met in:** rules, code, screen
+- **Meaning:** A judge's output, computed by the lab and never submitted: `proved`, `refuted`, `open` (no theorem for the statement or its negation in `formal-spec.json`, not "unprovable") or `model-engine mismatch` for a theorem; `holds` or `fails` for a replay or an ensemble; `not assessed` for free text. The verifier returns the verdict of a checkable hypothesis as `hypothesisVerdict` with the observed value of every clause.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1, D3, D6); code at [src/core/submission.ts](../src/core/submission.ts) (`hypothesisVerdict`, `hypothesisClauseResults`).
+
+### compute class
+
+- **Met in:** rules, code
+- **Meaning:** Which of three cell-step budgets judges a record: `relay` (`25,000,000`, the anonymous relay), `submission` (`50,000,000`, CI, any record) and `ensemble` (`250,000,000`, CI, ensemble-form records only, in a job of their own). The verifier takes the class as an argument and never falls back from `ensemble` to `submission`; the relay never runs an ensemble. The ensemble limit is re-set from the first run measured on a CI runner.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D4); code at [src/core/submission.ts](../src/core/submission.ts) (`ComputeClass`, `COMPUTE_CLASS_CELL_STEPS`).
+
+### plan
+
+- **Met in:** rules, code, protocol
+- **Meaning:** What an ensemble fixes before it is judged: its members (seeds, perturbation points, sizes), the condition and its threshold. A record carries it as `checkableHypothesis.plan`, either as its `members` or as a `task` whose `ensemblePlan` in `tasks.json` holds all of it. Who fixed the plan is said by *preregistered*.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); code at [src/core/conditions.ts](../src/core/conditions.ts) (`EnsemblePlanSpec`, `EnsemblePlanRef`).
+
+### member
+
+- **Met in:** code, protocol
+- **Meaning:** One run of an ensemble plan: an initial state and the commands the verifier replays on it (`memberId`, optional `group`, `initialState`, `commandLog`). A plan written in a record holds at most 512 members.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D6); code at [src/core/conditions.ts](../src/core/conditions.ts) (`EnsemblePlanMember`).
+
+### memberResults
+
+- **Met in:** code, protocol
+- **Meaning:** The verifier's result for every member of an ensemble, published in the CI report and in the catalogue index beside the record: `[{ memberId, group?, values, holds }]`. `values` are the observed values of the member's clauses, `holds` says whether they all hold; "4 of 6" is recomputed from them, never announced.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D6); code at [src/core/conditions.ts](../src/core/conditions.ts) (`EnsembleMemberResult`).
 
 ### submittedOutcome
 
-- **Met in:** rules
-- **Meaning:** Proposed index name for the benchmark outcome the submitter wrote, kept apart from `outcome` once the verifier computes `outcome` from the task's clauses (ADR-001 D3 step 2). Not in the code yet.
-- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D3).
+- **Met in:** rules, code
+- **Meaning:** The benchmark `outcome` the submitter wrote (`benchmarkRun.outcome`), kept in the catalogue index apart from the `outcome` the verifier computes from the task's clauses; `outcomeSource` names which of the two is shown, `verifier` or `self-reported`. Not shown in the lab UI yet.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D3); code at [src/core/submission.ts](../src/core/submission.ts) (`toCommunityIndexEntry`).
 
 ### correction
 

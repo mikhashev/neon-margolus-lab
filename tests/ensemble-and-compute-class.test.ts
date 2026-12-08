@@ -519,6 +519,37 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(fetchCalls).toEqual([]);
   });
 
+  it('the ensemble example llms.txt carries verifies as the text says it does', () => {
+    const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf8').replace(/\r\n/g, '\n');
+    const heading = llms.indexOf('**`checkableHypothesis` (a hypothesis the verifier judges;');
+    expect(heading).toBeGreaterThan(0);
+    const fenceStart = llms.indexOf('```json\n', heading) + '```json\n'.length;
+    const documented = JSON.parse(llms.slice(fenceStart, llms.indexOf('```', fenceStart))) as CheckableHypothesisEnsemble;
+    expect(documented.form).toBe('ensemble');
+    if (!('members' in documented.plan)) throw new Error('the documented plan was expected to list its members');
+
+    // "p2 and p3 are the same with the flip at (32, 31) and (32, 32)"
+    const [p0, p1] = documented.plan.members;
+    const later = (memberId: string, x: number, y: number): EnsemblePlanMember => ({
+      ...structuredClone(p1),
+      memberId,
+      commandLog: [{ command: { op: 'measureLoschmidtEcho', steps: 8, x, y } }],
+    });
+    const sub = buildEnsemble({ members: [p0, p1, later('p2', 32, 31), later('p3', 32, 32)] }, documented.memberClauses!, documented.clauses!);
+    const res = verifySubmission(sub);
+
+    expect(res.valid).toBe(true);
+    expect(res.hypothesisVerdict).toBe('holds');
+    expect(res.ensemble).toMatchObject({ membersTotal: 4, membersHold: 3 });
+    expect(res.memberResults!.map((m) => [m.memberId, m.values.returns, m.holds])).toEqual([
+      ['p0', 3, false],
+      ['p1', 1, true],
+      ['p2', 1, true],
+      ['p3', 1, true],
+    ]);
+    expect(res.hypothesisClauseResults![0].observed).toBe(0.75);
+  });
+
   it('--detect-form routes an issue by the declared form and sends everything else to the regular job', () => {
     const detect = (issueBody: string): string => runVerifierCli(['--detect-form'], issueBody).trim();
 
