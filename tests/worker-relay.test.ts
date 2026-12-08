@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { LAB_VERSION } from '../src/core/version.ts';
 import { parseDeployArgs, resolveCommitSha } from '../scripts/deploy-worker.ts';
 import {
   MAX_BODY_BYTES,
@@ -50,7 +51,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     };
     expect(healthJson.ok).toBe(true);
     expect(healthJson.configured).toBe(true);
-    expect(healthJson.version).toBe('2.4.0');
+    expect(healthJson.version).toBe(LAB_VERSION);
     expect(healthJson.buildCommit).toBe('unknown');
     expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
 

@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
