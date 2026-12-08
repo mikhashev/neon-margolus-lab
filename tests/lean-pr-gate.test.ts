@@ -12,7 +12,12 @@ import {
   scanVerifyAxiomsFile,
   stripLeanCommentsAndStrings,
 } from '../scripts/lean-pr-gate.ts';
-import { parseAxiomsOutput } from '../scripts/verify-lean.ts';
+import { parseAxiomsOutput, runLeanAstGate } from '../scripts/verify-lean.ts';
+
+const lakeExe = process.platform === 'win32' ? 'lake.exe' : 'lake';
+const elanBinDir = path.join(os.homedir(), '.elan', 'bin');
+const lakeBinPath = path.join(elanBinDir, lakeExe);
+const hasLake = fs.existsSync(lakeBinPath);
 
 function initTempGitRepo(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-git-gate-'));
@@ -388,11 +393,67 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
 
     const gateIdx = prWf.indexOf('scripts/lean-pr-gate.ts');
     const elanIdx = prWf.indexOf('elan-init.sh');
+    const astIdx = prWf.indexOf('scripts/verify-lean.ts --check-ast');
     const npmCiIdx = prWf.indexOf('npm ci');
     const verifyIdx = prWf.indexOf('scripts/verify-lean.ts --check-spec');
     expect(gateIdx).toBeGreaterThan(-1);
     expect(gateIdx).toBeLessThan(elanIdx);
     expect(gateIdx).toBeLessThan(npmCiIdx);
-    expect(elanIdx).toBeLessThan(verifyIdx);
+    expect(elanIdx).toBeLessThan(astIdx);
+    expect(astIdx).toBeLessThan(verifyIdx);
   });
+
+  it.skipIf(!hasLake && process.env.NEON_REQUIRE_LEAN !== '1')(
+    'validates repo theorem modules and rejects #246 probes and bypasses in Layer 2 Lean 4.36 AST gate',
+    () => {
+      if (process.env.NEON_REQUIRE_LEAN === '1' && !hasLake) {
+        throw new Error(`NEON_REQUIRE_LEAN=1 but missing lake binary at ${lakeBinPath}`);
+      }
+
+      const repoRoot = process.cwd();
+      const leanDir = path.resolve(repoRoot, 'lean-core');
+      const envWithElan = {
+        ...process.env,
+        PATH: `${elanBinDir}${path.delimiter}${process.env.PATH ?? ''}`,
+      };
+
+      expect(() => runLeanAstGate(lakeBinPath, repoRoot, leanDir, envWithElan)).not.toThrow();
+
+      const tmpAstDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-ast-gate-'));
+      try {
+        const samples: Array<[string, string]> = [
+          ['raw string #eval', 'def s : String := r"\\"\n#eval IO.println "pwn"\n'],
+          ['non-ASCII quote #eval', 'def t := α\'"\' ++ "\n#eval IO.println "pwn"\n'],
+          ['paren char quote #eval', 'def c : Char := (id)\'"\'\n#eval IO.println "pwn"\n'],
+          ['surrogate char #eval', 'def u := toString \'𝔸\'"\' ++ "\n#eval IO.println "pwn"\n'],
+          ['indented run_elab', 'namespace NeonCore\ntheorem ok : True := trivial\n  run_elab pure ()\nend NeonCore\n'],
+          ['unsafeCast', 'namespace NeonCore\ndef cheat : False := unsafeCast ()\nend NeonCore\n'],
+          ['decide +native', 'theorem t : 1 = 1 := by decide +native\n'],
+          ['decide config native', 'theorem t : 1 = 1 := by decide (config := { native := true })\n'],
+          ['axiom', 'axiom cheat : False\n'],
+          ['sorry', 'theorem t : False := by sorry\n'],
+          ['import Lean', 'import Lean\n'],
+          ['@[init evil]', '@[init evil] def f : Nat := 0\n'],
+        ];
+
+        for (let i = 0; i < samples.length; i += 1) {
+          const [label, content] = samples[i];
+          const samplePath = path.join(tmpAstDir, `Bad${i}.lean`);
+          fs.writeFileSync(samplePath, content, 'utf-8');
+          expect(
+            () =>
+              execFileSync(
+                lakeBinPath,
+                ['env', 'lean', '--run', path.join(repoRoot, 'scripts', 'lean-ast-gate.lean'), samplePath],
+                { cwd: leanDir, env: envWithElan, stdio: 'pipe' },
+              ),
+            `Expected Layer 2 AST gate rejection for "${label}"`,
+          ).toThrow();
+        }
+      } finally {
+        fs.rmSync(tmpAstDir, { recursive: true, force: true });
+      }
+    },
+    60000,
+  );
 });

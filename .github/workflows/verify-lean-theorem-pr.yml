@@ -77,6 +77,9 @@ jobs:
           curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
+      - name: Run trusted pre-build Lean 4.36 syntax-only AST gate
+        run: node scripts/verify-lean.ts --check-ast
+
       - name: Build Lean 4 formal core, check zero-sorry & axioms, verify formalSpecHash
         run: node scripts/verify-lean.ts --check-spec
 

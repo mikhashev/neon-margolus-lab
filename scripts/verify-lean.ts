@@ -191,10 +191,57 @@ function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
+export function collectTheoremModuleRelPaths(leanDir: string): string[] {
+  const files: string[] = [];
+  const rootFile = path.join(leanDir, 'NeonCore.lean');
+  if (fs.existsSync(rootFile)) {
+    files.push('NeonCore.lean');
+  }
+  const coreDir = path.join(leanDir, 'NeonCore');
+  if (fs.existsSync(coreDir)) {
+    for (const name of fs.readdirSync(coreDir).sort((a, b) => a.localeCompare(b))) {
+      const full = path.join(coreDir, name);
+      const stat = fs.lstatSync(full);
+      if (stat.isFile() && name.endsWith('.lean') && name !== 'Main.lean' && name !== 'VerifyAxioms.lean') {
+        files.push(`NeonCore/${name}`);
+      }
+    }
+  }
+  return files;
+}
+
+/**
+ * Runs the trusted Lean 4.36 syntax-only AST gate (`scripts/lean-ast-gate.lean`)
+ * on theorem modules BEFORE `lake build`, enforcing command/modifier/attribute
+ * allowlists and zero parse errors using `Lean.Parser` without elaboration.
+ */
+export function runLeanAstGate(
+  lakeCmd: string,
+  repoRoot: string,
+  leanDir: string,
+  envWithElan: NodeJS.ProcessEnv,
+  targetFiles?: readonly string[],
+): void {
+  const astScript = path.join(repoRoot, 'scripts', 'lean-ast-gate.lean');
+  if (!fs.existsSync(astScript)) {
+    throw new Error(`Missing trusted AST gate script at ${astScript}`);
+  }
+  const files = targetFiles ? [...targetFiles] : collectTheoremModuleRelPaths(leanDir);
+  if (files.length === 0) {
+    throw new Error(`No Lean theorem modules found under ${leanDir}`);
+  }
+  execFileSync(lakeCmd, ['env', 'lean', '--run', astScript, ...files], {
+    cwd: leanDir,
+    env: envWithElan,
+    stdio: 'inherit',
+  });
+}
+
 function main(): void {
   const args = new Set(process.argv.slice(2));
+  const checkAstOnly = args.has('--check-ast');
   const writeSpec = args.has('--write-spec');
-  const checkSpec = args.has('--check-spec') || !writeSpec;
+  const checkSpec = args.has('--check-spec') || (!writeSpec && !checkAstOnly);
 
   const repoRoot = process.cwd();
   const leanDir = path.join(repoRoot, 'lean-core');
@@ -225,6 +272,11 @@ function main(): void {
     ...process.env,
     PATH: `${path.join(os.homedir(), '.elan', 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
   };
+
+  runLeanAstGate(lakeCmd, repoRoot, leanDir, envWithElan);
+  if (checkAstOnly) {
+    return;
+  }
 
   execFileSync(lakeCmd, ['build', 'NeonCore', 'margolus-oracle'], {
     cwd: leanDir,
