@@ -81,6 +81,7 @@ export const FORBIDDEN_THEOREM_TOKENS = [
   'prefix',
   'postfix',
   'run_cmd',
+  'run_elab',
   'run_tac',
   'run_meta',
   'by_elab',
@@ -92,6 +93,14 @@ export const FORBIDDEN_THEOREM_TOKENS = [
   'register_option',
   'register_simp_attr',
   'register_linter_set',
+  'register_tactic_tag',
+  'tactic_extension',
+  'add_decl_doc',
+  'recommended_spelling',
+  'binder_predicate',
+  'command_elab',
+  'term_elab',
+  'tactic',
   'deriving',
   'open',
   'export',
@@ -102,6 +111,14 @@ export const FORBIDDEN_THEOREM_TOKENS = [
   'meta',
   'prelude',
   'module',
+  'constant',
+  'instance',
+  'class',
+  'coinductive',
+  'unif_hint',
+  'seal',
+  'unseal',
+  'unsafeCast',
   'simproc',
   'dsimproc',
   'builtin_simproc',
@@ -276,17 +293,9 @@ export function inspectPrGitDiff(repoDir: string, range: string): PrGitDiffCheck
   };
 }
 
-function isPrevCharIdentOrIndexEnd(ch: string | undefined): boolean {
+function isAsciiPrimePrefix(ch: string | undefined): boolean {
   if (!ch) return false;
-  return /[A-Za-z0-9_?!\])⟩»']/.test(ch);
-}
-
-function tryMatchCharLiteral(src: string, idx: number): number {
-  const rest = src.slice(idx);
-  const m = rest.match(
-    /^'(?:[^'\\\r\n]|\\(?:[\\'"ntr0]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}))'/,
-  );
-  return m ? m[0].length : 0;
+  return /[A-Za-z0-9_]/.test(ch);
 }
 
 function isIdentStart(ch: string): boolean {
@@ -298,10 +307,13 @@ function isIdentPart(ch: string): boolean {
 }
 
 /**
- * Lexes a Lean 4 source file while stripping comments and strings cleanly.
- * Tracks line/column numbers and detects unsafe lexical/pre-build constructs
- * (bidi control chars, guillemets, raw/interpolated strings, `#` commands other
- * than `#[`, disallowed `@[...]` attributes, and `%` metaprogramming elaborators).
+ * Lexes a Lean 4 theorem module cleanly:
+ * - Strips `-- ...` line comments and nested `/- ... -/` block comments.
+ * - Rejects ALL `"` string delimiters and ALL `'` outside ASCII primed identifiers
+ *   (`[A-Za-z0-9_]'`) and index proof terms (`]'[A-Za-z_]`), eliminating lexer
+ *   desync / raw-string / Char-literal bypasses completely at pre-build time.
+ * - Rejects NUL/bidi chars, guillemets, `#` directives other than `#[`,
+ *   disallowed `@[...]` attributes, and `%` metaprogramming elaborators.
  */
 export function lexLeanTheoremSource(src: string): LexResult {
   const errors: string[] = [];
@@ -412,75 +424,28 @@ export function lexLeanTheoremSource(src: string): LexResult {
       continue;
     }
 
-    // Raw strings: r#"..."#, r##"..."##, etc.
-    if (ch === 'r' && next === '#') {
-      let j = i + 1;
-      while (j < src.length && src[j] === '#') j += 1;
-      if (j < src.length && src[j] === '"') {
-        pushError('raw_string_literal');
-      }
-    }
-
-    // String literals (including interpolated strings like s!"...")
+    // Theorem modules must contain zero string delimiters outside comments.
     if (ch === '"') {
-      const tokLine = line;
-      const tokCol = col;
+      pushError('string_literal_forbidden');
+      tokens.push({ kind: 'symbol', value: ch, line, col });
+      stripped += ch;
       i += 1;
       col += 1;
-      let closed = false;
-      while (i < src.length) {
-        const sCh = src[i];
-        if (sCh === '\\' && i + 1 < src.length) {
-          const escNext = src[i + 1];
-          if (escNext === '\n') {
-            line += 1;
-            col = 0;
-          } else {
-            col += 2;
-          }
-          i += 2;
-          continue;
-        }
-        if (sCh === '"') {
-          closed = true;
-          i += 1;
-          col += 1;
-          break;
-        }
-        if (sCh === '\n') {
-          line += 1;
-          col = 0;
-        } else {
-          col += 1;
-        }
-        i += 1;
-      }
-      if (!closed) {
-        pushError('unclosed_string_literal');
-      }
-      stripped += ' "" ';
-      tokens.push({ kind: 'string', value: '""', line: tokLine, col: tokCol });
       continue;
     }
 
-    // Char literals (avoiding `arr[idx]'h` or primed identifiers `a'`)
+    // Reject all `'` except index proof syntax `]'[A-Za-z_]` (primed idents already lex below).
     if (ch === "'") {
       const prev = i > 0 ? src[i - 1] : undefined;
-      if (!isPrevCharIdentOrIndexEnd(prev)) {
-        const charLen = tryMatchCharLiteral(src, i);
-        if (charLen > 0) {
-          tokens.push({
-            kind: 'char',
-            value: src.slice(i, i + charLen),
-            line,
-            col,
-          });
-          stripped += ' \'\' ';
-          i += charLen;
-          col += charLen;
-          continue;
-        }
+      const allowedIndexProof = prev === ']' && isIdentStart(next);
+      if (!allowedIndexProof && !isAsciiPrimePrefix(prev)) {
+        pushError('char_or_quote_forbidden');
       }
+      tokens.push({ kind: 'symbol', value: ch, line, col });
+      stripped += ch;
+      i += 1;
+      col += 1;
+      continue;
     }
 
     // Hash constructs: allow `#[` array literals, reject all `#command` directives
@@ -552,10 +517,6 @@ export function lexLeanTheoremSource(src: string): LexResult {
         j += 1;
       }
       const ident = src.slice(i, j);
-      // Reject interpolated strings like s!"..." or m!"..." or f!"..."
-      if (j + 1 < src.length && src[j] === '!' && src[j + 1] === '"') {
-        pushError('interpolated_string_literal');
-      }
       // Reject Lean metaprogramming quotation/elaborator syntax (`ident%`)
       if (j < src.length && src[j] === '%') {
         pushError(`metaprogram_elaborator:${ident}%`);
@@ -583,10 +544,79 @@ export function lexLeanTheoremSource(src: string): LexResult {
 
 /**
  * Removes Lean line comments (`-- ...`), arbitrarily nested block comments
- * (`/- ... -/`), Char literals, and string literals cleanly.
+ * (`/- ... -/`), and string literals (`"..."`) cleanly for general files
+ * (including `Main.lean`, which legitimately contains strings).
  */
 export function stripLeanCommentsAndStrings(src: string): string {
-  return lexLeanTheoremSource(src).stripped;
+  let out = '';
+  let i = 0;
+  let blockDepth = 0;
+  let inLineComment = false;
+  let inString = false;
+
+  while (i < src.length) {
+    const ch = src[i];
+    const next = i + 1 < src.length ? src[i + 1] : '';
+
+    if (inLineComment) {
+      if (ch === '\n') {
+        inLineComment = false;
+        out += '\n';
+      }
+      i += 1;
+      continue;
+    }
+
+    if (blockDepth > 0) {
+      if (ch === '/' && next === '-') {
+        blockDepth += 1;
+        i += 2;
+        continue;
+      }
+      if (ch === '-' && next === '/') {
+        blockDepth -= 1;
+        i += 2;
+        continue;
+      }
+      if (ch === '\n') out += '\n';
+      i += 1;
+      continue;
+    }
+
+    if (inString) {
+      if (ch === '\\' && i + 1 < src.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '-' && next === '-') {
+      inLineComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '/' && next === '-') {
+      blockDepth = 1;
+      i += 2;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ' "" ';
+      i += 1;
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
 }
 
 function addHit(hits: ForbiddenTokenHit[], seen: Set<string>, fileLabel: string, token: string): void {

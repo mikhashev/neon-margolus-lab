@@ -34,67 +34,91 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
     expect(blockRaw).toContain('sorry');
   });
 
-  it('prevents Char-literal quote desync and rejects raw/interpolated/unclosed strings, guillemets, and bidi chars', () => {
-    const quoteDesync = [
-      'namespace NeonCore',
-      'def q : Char := \'"\'',
-      'axiom bad : False',
-      'end NeonCore',
-    ].join('\n');
-    const desyncHits = scanLeanSourceForForbiddenTokens(quoteDesync, 'NeonCore/Bad.lean');
-    expect(desyncHits.some((h) => h.token === 'axiom')).toBe(true);
+  it('forbids string and Char literals outside comments and rejects #246 lexer-desync probes, guillemets, and bidi chars', () => {
+    const probes: Array<[string, string, string]> = [
+      [
+        'raw string r"\\"',
+        'namespace NeonCore\ndef s : String := r"\\"\n#eval IO.println "pwn"\nend NeonCore',
+        'string_literal_forbidden',
+      ],
+      [
+        'non-ASCII prefix before quote',
+        'namespace NeonCore\ndef t := α\'"\' ++ "\n#eval IO.println "pwn"\nend NeonCore',
+        'char_or_quote_forbidden',
+      ],
+      [
+        'char literal after closing paren',
+        'namespace NeonCore\ndef c : Char := (id)\'"\'\n#eval IO.println "pwn"\nend NeonCore',
+        'char_or_quote_forbidden',
+      ],
+      [
+        'UTF-16 surrogate pair in Char literal',
+        'namespace NeonCore\ndef u := toString \'𝔸\'"\' ++ "\n#eval IO.println "pwn"\nend NeonCore',
+        'char_or_quote_forbidden',
+      ],
+      [
+        'raw hashed string r#"..."#',
+        'def raw : String := r#"sorry"#',
+        'string_literal_forbidden',
+      ],
+      [
+        'interpolated string s!"..."',
+        'def interp : String := s!"{1 + 1}"',
+        'string_literal_forbidden',
+      ],
+      [
+        'char literal quote desync before axiom',
+        'namespace NeonCore\ndef q : Char := \'"\'\naxiom bad : False\nend NeonCore',
+        'axiom',
+      ],
+      [
+        'guillemet identifier',
+        'def «axiom» : Nat := 1',
+        'guillemet_identifier',
+      ],
+      [
+        'unclosed block comment',
+        '/- unclosed',
+        'unclosed_block_comment',
+      ],
+      [
+        'bidi control char',
+        'def x : Nat := 1 -- \u202E',
+        'bidi_control_char',
+      ],
+    ];
 
-    const validEscapedChars = [
-      'import NeonCore.Block',
-      'namespace NeonCore',
-      'def ch1 : Char := \'\\"\'',
-      'def ch2 : Char := \'\\\\\'',
-      'def ch3 : Char := \'\\\'\'',
-      'def ch4 : Char := \'"\'',
-      'theorem char_ok : 1 + 1 = 2 := by decide',
-      'end NeonCore',
-    ].join('\n');
-    expect(scanLeanSourceForForbiddenTokens(validEscapedChars, 'NeonCore/Ok.lean')).toEqual([]);
+    for (const [label, src, expectedToken] of probes) {
+      const hits = scanLeanSourceForForbiddenTokens(src, 'NeonCore/Bad.lean');
+      expect(
+        hits.some((h) => h.token === expectedToken),
+        `Expected "${expectedToken}" for ${label}, got ${JSON.stringify(hits)}`,
+      ).toBe(true);
+    }
 
-    expect(
-      scanLeanSourceForForbiddenTokens('def raw : String := r#"sorry"#', 'NeonCore/Raw.lean').some(
-        (h) => h.token === 'raw_string_literal',
-      ),
-    ).toBe(true);
-    expect(
-      scanLeanSourceForForbiddenTokens('def interp : String := s!"{1 + 1}"', 'NeonCore/Interp.lean').some(
-        (h) => h.token === 'interpolated_string_literal',
-      ),
-    ).toBe(true);
-    expect(
-      scanLeanSourceForForbiddenTokens('def «axiom» : Nat := 1', 'NeonCore/Guil.lean').some(
-        (h) => h.token === 'guillemet_identifier',
-      ),
-    ).toBe(true);
-    expect(
-      scanLeanSourceForForbiddenTokens('/- unclosed', 'NeonCore/UnclosedComment.lean').some(
-        (h) => h.token === 'unclosed_block_comment',
-      ),
-    ).toBe(true);
-    expect(
-      scanLeanSourceForForbiddenTokens('def s : String := "unclosed', 'NeonCore/UnclosedStr.lean').some(
-        (h) => h.token === 'unclosed_string_literal',
-      ),
-    ).toBe(true);
-    expect(
-      scanLeanSourceForForbiddenTokens('def x : Nat := 1 -- \u202E', 'NeonCore/Bidi.lean').some(
-        (h) => h.token === 'bidi_control_char',
-      ),
-    ).toBe(true);
+    const validWithComments = [
+      '-- sorry axiom native_decide "quoted"',
+      '/- nested /- "block" sorry \'\' -/ -/',
+      'def safeFn (arr : Array Bool) (h : 0 < arr.size) : Bool :=',
+      '  let a\' := arr[0]\'h',
+      '  a\'',
+    ].join('\n');
+    expect(scanLeanSourceForForbiddenTokens(validWithComments, 'NeonCore/Ok.lean')).toEqual([]);
+
+    const strippedGeneral = stripLeanCommentsAndStrings(
+      '-- sorry\ndef msg : String := "escaped \\"quote\\" with native_decide"\ntheorem ok : True := trivial',
+    );
+    expect(strippedGeneral).not.toContain('native_decide');
   });
 
-  it('rejects all meta-programming, evaluation, native-decide, import, attribute, and command bypasses', () => {
+  it('rejects all meta-programming, evaluation, native-decide, import, attribute, unsafeCast, and indented command bypasses', () => {
     const bypassSamples: Array<[string, string]> = [
       ['sorry', 'theorem t : False := by sorry'],
       ['admit', 'theorem t : False := by admit'],
       ['axiom', 'axiom cheat : False'],
       ['opaque', 'opaque cheatVal : Nat'],
       ['unsafe', 'unsafe def sneak : Nat := 0'],
+      ['unsafeCast', 'namespace NeonCore\ndef cheat : False := unsafeCast ()\nend NeonCore'],
       ['partial', 'partial def loop : Nat := loop'],
       ['native_decide', 'theorem t : 1 = 1 := by native_decide'],
       ['elab', 'elab "sneak" : tactic => pure ()'],
@@ -103,6 +127,7 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
       ['elab_rules', 'elab_rules | `(1) => pure ()'],
       ['#eval', '#eval IO.println "pwn"'],
       ['run_cmd', 'run_cmd IO.println "pwn"'],
+      ['indented run_elab', 'namespace NeonCore\ntheorem ok : True := trivial\n  run_elab pure ()\nend NeonCore'],
       ['run_tac', 'theorem t : True := by run_tac pure ()'],
       ['initialize', 'initialize pure ()'],
       ['builtin_initialize', 'builtin_initialize pure ()'],
@@ -132,12 +157,12 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
     }
   });
 
-  it('allows valid theorem modules with imports, namespaces, safe attributes, array literals, and nested comments', () => {
+  it('allows valid theorem modules with imports, namespaces, safe attributes, array literals, primes, and nested comments', () => {
     const clean = [
       '/-',
-      '  outer /- nested sorry axiom #eval @[init evil] decide +native -/',
+      '  outer /- nested sorry axiom #eval @[init evil] decide +native "quote" \'a\' -/',
       '-/',
-      '-- macro_rules run_cmd initialize',
+      '-- macro_rules run_cmd initialize "comment quote"',
       'import NeonCore.Block',
       'import NeonCore.Rules',
       '',
@@ -151,9 +176,8 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
       'abbrev MyNat := Nat',
       '',
       'protected theorem idx_proof (arr : Array Bool) (h : 0 < arr.size) :',
-      '    (arr[0]\'h) = (arr[0]\'h) := rfl',
-      '',
-      'def safeNote : String := "escaped \\"quote\\" with sorry and #eval"',
+      '    let g\' := arr[0]\'h',
+      '    g\' = (arr[0]\'h) := rfl',
       '',
       'theorem ok : 1 + 1 = 2 := by',
       '  decide',
