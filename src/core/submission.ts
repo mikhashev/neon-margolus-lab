@@ -8,10 +8,15 @@ import {
 } from './commandReplay.ts';
 import {
   type BenchmarkTaskConditionSpec,
-  type CheckableHypothesisReplay,
+  type CheckableHypothesis,
   type ClauseEvaluationResult,
   type ConditionErrorCode,
+  type ConditionScalar,
+  type EnsembleMemberResult,
+  type EnsemblePlanRef,
+  type ResolvedEnsemblePlan,
   estimateCheckableHypothesisCellSteps,
+  estimateEnsemblePlanCellSteps,
   evaluateConditionClauses,
   validateCheckableHypothesis,
 } from './conditions.ts';
@@ -46,6 +51,39 @@ export const MAX_GITHUB_URL_LENGTH = 6500;
 export const MAX_SPARSE_COORDS = 2048;
 export const MAX_EDGE_CELL_STEPS = 25_000_000;
 export const MAX_CI_CELL_STEPS = 50_000_000;
+/**
+ * ADR-002 D4: the ensemble class is CI-only and starts at Anti's proposal. Re-set it from the first
+ * run measured on a CI runner (`elapsedMs` and `estimatedCellSteps` are written by `--verify-issue`).
+ */
+export const MAX_ENSEMBLE_CELL_STEPS = 250_000_000;
+
+/**
+ * ADR-002 D4, three compute classes chosen explicitly: the anonymous relay, one submission in CI,
+ * and an ensemble plan in its own CI job.
+ */
+export type ComputeClass = 'relay' | 'submission' | 'ensemble';
+
+export const COMPUTE_CLASS_CELL_STEPS: Readonly<Record<ComputeClass, number>> = {
+  relay: MAX_EDGE_CELL_STEPS,
+  submission: MAX_CI_CELL_STEPS,
+  ensemble: MAX_ENSEMBLE_CELL_STEPS,
+};
+
+/**
+ * The class a verification runs under: the caller's, or else `ensemble` for an ensemble-form
+ * submission, so that an ensemble is never held to the single-submission limit (ADR-002 D4).
+ */
+export function resolveComputeClass(candidate: unknown, options?: VerifySubmissionOptions): ComputeClass {
+  if (options?.computeClass !== undefined) return options.computeClass;
+  return isEnsembleFormSubmission(candidate) ? 'ensemble' : 'submission';
+}
+
+/** True when `candidate` carries a checkable hypothesis of the `ensemble` form. */
+export function isEnsembleFormSubmission(candidate: unknown): boolean {
+  if (!isPlainObject(candidate)) return false;
+  const hyp = candidate.checkableHypothesis;
+  return isPlainObject(hyp) && hyp.form === 'ensemble';
+}
 
 const VALID_FIELD_SIZES = new Set<number>([64, 128, 256, 512]);
 const VALID_PRESETS = new Set<PresetId>(['single', 'colliding', 'cluster', 'random', 'empty']);
@@ -209,10 +247,18 @@ export interface BenchmarkUsageMetrics {
 
 export type {
   BenchmarkTaskConditionSpec,
+  CheckableHypothesis,
+  CheckableHypothesisEnsemble,
   CheckableHypothesisReplay,
   ClauseEvaluationResult,
+  ConditionClause,
   ConditionErrorCode,
-};
+  EnsembleMemberResult,
+  EnsemblePlanMember,
+  EnsemblePlanRef,
+  EnsemblePlanSpec,
+  ResolvedEnsemblePlan,
+} from './conditions.ts';
 
 export interface SubmissionBenchmarkRun {
   taskId: string;
@@ -316,7 +362,17 @@ export interface VerifySubmissionOptions {
    */
   allowCorrections?: boolean;
   requirePhysics?: boolean;
+  /** Compute class of this verification (ADR-002 D4). Absent: `ensemble` for an ensemble-form submission, else `submission`. */
+  computeClass?: ComputeClass;
+  /**
+   * Cell-step limit. Absent: the limit of the compute class. Given: it overrides the class.
+   */
   maxCellSteps?: number;
+  /**
+   * `false` validates an ensemble-form plan without running its members, for a caller that only
+   * needs the record's own state (importing a submission into the lab).
+   */
+  evaluateEnsemble?: boolean;
   formalSpec?: FormalSpecReference;
   benchmarkTasks?: readonly BenchmarkTaskConditionSpec[];
 }
@@ -329,7 +385,7 @@ export interface ExperimentSubmissionV1 {
   author: string;
   authorType: SubmissionAuthorType;
   hypothesis: string;
-  checkableHypothesis?: CheckableHypothesisReplay;
+  checkableHypothesis?: CheckableHypothesis;
   submittedAt: string;
   labVersion: string;
   reproduction: SubmissionReproduction;
@@ -377,7 +433,9 @@ export interface BuildSubmissionInput {
   author?: string;
   authorType?: SubmissionAuthorType;
   hypothesis: string;
-  checkableHypothesis?: CheckableHypothesisReplay;
+  checkableHypothesis?: CheckableHypothesis;
+  /** Resolves a plan that names a benchmark task. */
+  benchmarkTasks?: readonly BenchmarkTaskConditionSpec[];
   reversibilityCheckSteps?: number;
   labVersion: string;
   submittedAt?: string;
@@ -400,6 +458,21 @@ export interface BuiltSubmissionBundle {
   issueMarkdown: string;
 }
 
+/** What the verifier computed about an ensemble plan as a whole (ADR-002 D1, D6). */
+export interface EnsembleSummary {
+  membersTotal: number;
+  /** Members on which every compared `memberClauses` clause holds. */
+  membersHold: number;
+  /**
+   * `true` only when the plan is the `ensemblePlan` of a benchmark task the verifier was given:
+   * CI loads that list from `main`, so such a plan was there before the submission (ADR-002 D1).
+   */
+  preregistered: boolean;
+  planSource: { kind: 'inline' } | { kind: 'task'; taskId: string; taskVersion: string };
+  /** Cell-steps the plan was estimated at before any member ran. */
+  estimatedCellSteps: number;
+}
+
 export interface SubmissionVerificationResult {
   valid: boolean;
   errors: string[];
@@ -413,6 +486,14 @@ export interface SubmissionVerificationResult {
   benchmarkClauseResults?: ClauseEvaluationResult[];
   hypothesisVerdict?: 'holds' | 'fails' | 'not-assessed';
   hypothesisClauseResults?: ClauseEvaluationResult[];
+  /** The class the budget gate applied. */
+  computeClass?: ComputeClass;
+  /** Present when the gate refused the submission. */
+  estimatedCellSteps?: number;
+  hypothesisForm?: CheckableHypothesis['form'];
+  /** Ensemble form: every member's values and whether its clauses hold. */
+  memberResults?: EnsembleMemberResult[];
+  ensemble?: EnsembleSummary;
 }
 
 export interface CommunityIndexEntry {
@@ -422,6 +503,12 @@ export interface CommunityIndexEntry {
   authorType: SubmissionAuthorType;
   hypothesis: string;
   hypothesisVerdict?: 'holds' | 'fails' | 'not-assessed';
+  hypothesisForm?: CheckableHypothesis['form'];
+  /** Ensemble form only: the plan is the `ensemblePlan` of a benchmark task on `main` (ADR-002 D1). */
+  preregistered?: boolean;
+  /** Ensemble form only: every member's values and whether its clauses hold (ADR-002 D6). */
+  memberResults?: EnsembleMemberResult[];
+  ensemble?: { membersTotal: number; membersHold: number };
   submittedAt: string;
   labVersion: string;
   path: string;
@@ -1148,9 +1235,14 @@ export function sanitizeIssueTitle(raw: string): string {
 
 /**
  * Estimates worst-case total cell-steps needed to verify a candidate submission bundle
- * across initial reconstruction, reversibility check, physics measurements, and benchmark replay.
+ * across initial reconstruction, reversibility check, physics measurements, benchmark replay,
+ * and the members of an ensemble plan (ADR-002 D4: before any member runs).
+ * `includeEnsemble: false` leaves the members out, for a caller that will not run them.
  */
-export function estimateSubmissionCellSteps(candidate: unknown): number | null {
+export function estimateSubmissionCellSteps(
+  candidate: unknown,
+  options?: { benchmarkTasks?: readonly BenchmarkTaskConditionSpec[]; includeEnsemble?: boolean },
+): number | null {
   if (!isPlainObject(candidate)) return null;
   const repro = candidate.reproduction;
   if (!isPlainObject(repro)) return null;
@@ -1245,7 +1337,32 @@ export function estimateSubmissionCellSteps(candidate: unknown): number | null {
 
   const hypCellSteps = estimateCheckableHypothesisCellSteps(width, height, candidate.checkableHypothesis);
 
-  return width * height * (presetSteps + 2 * revSteps + dynamicalSteps) + benchCellSteps + hypCellSteps;
+  let ensembleCellSteps = 0;
+  if (options?.includeEnsemble !== false) {
+    const hypCheck = validateCheckableHypothesis(candidate.checkableHypothesis, {
+      benchmarkTasks: options?.benchmarkTasks,
+    });
+    if (hypCheck.ok && hypCheck.ensemblePlan) {
+      const planCellSteps = estimateEnsemblePlanCellSteps(hypCheck.ensemblePlan);
+      if (planCellSteps === null) return null;
+      ensembleCellSteps = planCellSteps;
+    }
+  }
+
+  return (
+    width * height * (presetSteps + 2 * revSteps + dynamicalSteps) +
+    benchCellSteps +
+    hypCellSteps +
+    ensembleCellSteps
+  );
+}
+
+/** Says where the members of an ensemble plan come from, for the submitter's issue body. */
+function describeEnsemblePlanRef(plan: EnsemblePlanRef): string {
+  if ('members' in plan) {
+    return `${plan.members.length} members; the plan is written in this submission, so it is not preregistered`;
+  }
+  return `plan of task \`${sanitizeCodeSpan(plan.task.taskId)}\` @ \`${sanitizeCodeSpan(plan.task.taskVersion)}\``;
 }
 
 /**
@@ -1279,6 +1396,13 @@ export function formatSubmissionIssueMarkdown(
     `- **Submission ID:** \`${sanitizeCodeSpan(submission.id)}\``,
     `- **Author:** \`${sanitizeCodeSpan(submission.author)}\` (${submission.authorType})`,
     `- **Hypothesis:** ${sanitizeMarkdownInline(submission.hypothesis)}`,
+    ...(submission.checkableHypothesis
+      ? [
+          submission.checkableHypothesis.form === 'ensemble'
+            ? `- **Checkable Hypothesis:** \`ensemble\` (${describeEnsemblePlanRef(submission.checkableHypothesis.plan)})`
+            : `- **Checkable Hypothesis:** \`replay\` (${submission.checkableHypothesis.clauses.length} clauses)`,
+        ]
+      : []),
     `- **Lattice / Step:** \`${width}x${height}\`, step \`${c.stepCount}\`, live cells \`${c.liveCells}\``,
     `- **Rule order:** \`${c.ruleOrder ?? 'N/A'}\` | Reversible: \`${c.isReversible}\` | Particle-conserving: \`${c.isParticleConserving}\``,
     `- **Observables:** \`H_2x2 = ${c.blockEntropyBits.toFixed(6)} bits\`, perimeter \`${c.activePerimeterEdges}\`, reversibility(${submission.reversibilityCheckSteps}): \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\``,
@@ -1381,9 +1505,11 @@ export function buildSubmissionFromEngine(
     }
   }
 
-  let checkableHypothesis: CheckableHypothesisReplay | undefined;
+  let checkableHypothesis: CheckableHypothesis | undefined;
   if (input.checkableHypothesis !== undefined) {
-    const hypCheck = validateCheckableHypothesis(input.checkableHypothesis);
+    const hypCheck = validateCheckableHypothesis(input.checkableHypothesis, {
+      benchmarkTasks: input.benchmarkTasks,
+    });
     if (!hypCheck.ok || !hypCheck.hypothesis) {
       throw new Error(hypCheck.errors.join(' '));
     }
@@ -2125,6 +2251,62 @@ function reconstructEngineFromReproduction(
 }
 
 /**
+ * Runs every member of an ensemble plan (ADR-002 D1): rebuilds the member's initial state, replays
+ * its command log on a private clone, and evaluates `memberClauses` on the result. A member whose
+ * state cannot be built or whose script does not replay pushes into `errors` and yields no result.
+ * Does not mutate any engine passed in.
+ */
+function runEnsemblePlan(
+  plan: ResolvedEnsemblePlan,
+  recomputed: SubmissionClaimedMetrics,
+  errors: string[],
+): EnsembleMemberResult[] {
+  const results: EnsembleMemberResult[] = [];
+  for (let i = 0; i < plan.members.length; i += 1) {
+    const member = plan.members[i];
+    const label = `checkableHypothesis.plan.members[${i}] ("${member.memberId}")`;
+    const memberErrors: string[] = [];
+    const rec = reconstructEngineFromReproduction(member.initialState, memberErrors, label);
+    if (memberErrors.length > 0 || !rec.engine || !rec.params) {
+      errors.push(...memberErrors);
+      continue;
+    }
+    const initialEngine = cloneReplayEngine(rec.engine);
+    // The plan says what to run: every command is expected to succeed, and no response is compared.
+    const replay = replayCommandLog(
+      rec.engine,
+      rec.params,
+      member.commandLog.map((entry) => ({ command: entry.command, ok: true })),
+    );
+    if (!replay.ok) {
+      errors.push(...replay.errors.map((e) => `${label}: ${e}`));
+      continue;
+    }
+    const memberEval = evaluateConditionClauses(
+      plan.memberClauses,
+      { recomputed, stepResults: replay.stepResults, finalEngine: replay.engine, initialEngine },
+      { allowMembers: false, forbidVerdictKeys: true },
+    );
+    if (!memberEval.ok) {
+      errors.push(...memberEval.errors.map((e) => `${label}: ${e}`));
+      continue;
+    }
+    const values: Record<string, ConditionScalar> = {};
+    plan.memberClauses.forEach((clause, k) => {
+      const observed = memberEval.clauseResults[k]?.observed;
+      if (clause.id !== undefined && observed !== undefined) values[clause.id] = observed;
+    });
+    results.push({
+      memberId: member.memberId,
+      ...(member.group !== undefined ? { group: member.group } : {}),
+      values,
+      holds: memberEval.holds,
+    });
+  }
+  return results;
+}
+
+/**
  * Independently replays and verifies a candidate submission against the Margolus core engine.
  */
 export function verifySubmission(
@@ -2170,15 +2352,20 @@ export function verifySubmission(
       `Field "hypothesis" must be a non-placeholder statement (>= ${MIN_HYPOTHESIS_LENGTH} characters). Its shape is checked, not its truth.`,
     );
   }
-  let validatedCheckableHypothesis: CheckableHypothesisReplay | undefined;
+  let validatedCheckableHypothesis: CheckableHypothesis | undefined;
+  let resolvedEnsemblePlan: ResolvedEnsemblePlan | undefined;
   let conditionErrorCode: ConditionErrorCode | undefined;
   if (raw.checkableHypothesis !== undefined) {
-    const hypCheck = validateCheckableHypothesis(raw.checkableHypothesis);
+    const hypCheck = validateCheckableHypothesis(raw.checkableHypothesis, {
+      benchmarkTasks: options?.benchmarkTasks,
+      resolveTask: options?.evaluateEnsemble !== false,
+    });
     if (!hypCheck.ok) {
       conditionErrorCode = hypCheck.code;
       errors.push(...hypCheck.errors);
     } else {
       validatedCheckableHypothesis = hypCheck.hypothesis;
+      resolvedEnsemblePlan = hypCheck.ensemblePlan;
     }
   }
   if (raw.references !== undefined) {
@@ -2232,14 +2419,36 @@ export function verifySubmission(
     };
   }
 
-  const budgetLimit = options?.maxCellSteps ?? MAX_CI_CELL_STEPS;
+  // ADR-002 D4: the relay never runs an ensemble; CI runs it under its own class.
+  const computeClass = resolveComputeClass(raw, options);
+  if (computeClass === 'relay' && validatedCheckableHypothesis?.form === 'ensemble') {
+    return {
+      valid: false,
+      errors: [
+        'An ensemble-form checkableHypothesis is verified in CI only, never on the anonymous relay; submit it through a GitHub Issue (ADR-002 D4).',
+      ],
+      errorCode: 'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY',
+      computeClass,
+    };
+  }
+
+  const budgetLimit = options?.maxCellSteps ?? COMPUTE_CLASS_CELL_STEPS[computeClass];
   if (Number.isFinite(budgetLimit)) {
-    const estimatedWork = estimateSubmissionCellSteps(raw);
+    const estimatedWork = estimateSubmissionCellSteps(raw, {
+      benchmarkTasks: options?.benchmarkTasks,
+      includeEnsemble: options?.evaluateEnsemble !== false,
+    });
     if (estimatedWork !== null && estimatedWork > budgetLimit) {
       errors.push(
-        `Estimated verification work (${estimatedWork} cell-steps) exceeds compute budget (${budgetLimit} cell-steps).`,
+        `Estimated verification work (${estimatedWork} cell-steps) exceeds compute budget (${budgetLimit} cell-steps, class "${computeClass}").`,
       );
-      return { valid: false, errors };
+      return {
+        valid: false,
+        errors,
+        errorCode: 'E_COMPUTE_LIMIT',
+        computeClass,
+        estimatedCellSteps: estimatedWork,
+      };
     }
   }
 
@@ -2474,9 +2683,45 @@ export function verifySubmission(
 
   let hypothesisVerdict: 'holds' | 'fails' | 'not-assessed' | undefined;
   let hypothesisClauseResults: ClauseEvaluationResult[] | undefined;
+  let memberResults: EnsembleMemberResult[] | undefined;
+  let ensemble: EnsembleSummary | undefined;
 
   if (errors.length === 0) {
-    if (validatedCheckableHypothesis) {
+    if (!validatedCheckableHypothesis) {
+      hypothesisVerdict = 'not-assessed';
+    } else if (validatedCheckableHypothesis.form === 'ensemble' && resolvedEnsemblePlan) {
+      // ADR-002 D1: the judge of the ensemble form runs every member, then evaluates the plan once over them.
+      if (options?.evaluateEnsemble !== false) {
+        memberResults = runEnsemblePlan(resolvedEnsemblePlan, recomputed, errors);
+        if (errors.length === 0 && memberResults.length > 0) {
+          const hypEval = evaluateConditionClauses(
+            resolvedEnsemblePlan.clauses,
+            {
+              recomputed,
+              stepResults: benchStepResults,
+              finalEngine: engine,
+              initialEngine: benchInitialEngine,
+              members: memberResults,
+            },
+            { allowMembers: true, forbidVerdictKeys: true },
+          );
+          if (!hypEval.ok) {
+            conditionErrorCode ??= hypEval.code;
+            errors.push(...hypEval.errors);
+          } else {
+            hypothesisVerdict = hypEval.holds ? 'holds' : 'fails';
+            hypothesisClauseResults = hypEval.clauseResults;
+            ensemble = {
+              membersTotal: memberResults.length,
+              membersHold: memberResults.filter((m) => m.holds).length,
+              preregistered: resolvedEnsemblePlan.source.kind === 'task',
+              planSource: resolvedEnsemblePlan.source,
+              estimatedCellSteps: estimateEnsemblePlanCellSteps(resolvedEnsemblePlan) ?? 0,
+            };
+          }
+        }
+      }
+    } else if (validatedCheckableHypothesis.form === 'replay') {
       const hypEval = evaluateConditionClauses(
         validatedCheckableHypothesis.clauses,
         {
@@ -2494,8 +2739,6 @@ export function verifySubmission(
         hypothesisVerdict = hypEval.holds ? 'holds' : 'fails';
         hypothesisClauseResults = hypEval.clauseResults;
       }
-    } else {
-      hypothesisVerdict = 'not-assessed';
     }
   }
 
@@ -2507,6 +2750,7 @@ export function verifySubmission(
     valid: errors.length === 0,
     errors,
     ...(conditionErrorCode ? { errorCode: conditionErrorCode } : {}),
+    computeClass,
     recomputed,
     engine,
     ...(formalProofStatus ? { formalProofStatus } : {}),
@@ -2515,6 +2759,9 @@ export function verifySubmission(
     ...(benchmarkClauseResults !== undefined ? { benchmarkClauseResults } : {}),
     ...(errors.length === 0 && hypothesisVerdict !== undefined ? { hypothesisVerdict } : {}),
     ...(hypothesisClauseResults !== undefined ? { hypothesisClauseResults } : {}),
+    ...(validatedCheckableHypothesis ? { hypothesisForm: validatedCheckableHypothesis.form } : {}),
+    ...(errors.length === 0 && memberResults !== undefined ? { memberResults } : {}),
+    ...(ensemble !== undefined ? { ensemble } : {}),
     ...(errors.length === 0 ? { submission: raw as unknown as ExperimentSubmissionV1 } : {}),
   };
 }
@@ -2626,6 +2873,10 @@ export function toCommunityIndexEntry(
     formalSpec?: FormalSpecReference;
     computedBenchmarkOutcome?: BenchmarkOutcome;
     hypothesisVerdict?: 'holds' | 'fails' | 'not-assessed';
+    /** Ensemble form: what the verifier computed about the plan (ADR-002 D6). */
+    preregistered?: boolean;
+    memberResults?: readonly EnsembleMemberResult[];
+    ensemble?: { membersTotal: number; membersHold: number };
   },
 ): CommunityIndexEntry {
   const repro = submission.reproduction;
@@ -2671,6 +2922,12 @@ export function toCommunityIndexEntry(
     ...(options?.hypothesisVerdict === 'holds' || options?.hypothesisVerdict === 'fails'
       ? { hypothesisVerdict: options.hypothesisVerdict }
       : {}),
+    ...(submission.checkableHypothesis ? { hypothesisForm: submission.checkableHypothesis.form } : {}),
+    ...(options?.preregistered !== undefined ? { preregistered: options.preregistered } : {}),
+    ...(options?.memberResults && options.memberResults.length > 0
+      ? { memberResults: options.memberResults.map((m) => ({ ...m })) }
+      : {}),
+    ...(options?.ensemble ? { ensemble: { ...options.ensemble } } : {}),
     submittedAt: submission.submittedAt,
     labVersion: submission.labVersion,
     path: relativePath.replace(/^\.?\//, ''),

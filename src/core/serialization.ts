@@ -137,7 +137,13 @@ export function parseAndValidateImport(
 
   if (obj.kind === 'neon-margolus-submission') {
     // Loading a published record into the simulator: maintainers' corrections are part of it.
-    const verification = verifySubmission(obj, { allowCorrections: true });
+    // An ensemble is judged in CI. Importing needs only the record's own state, so its members are
+    // neither resolved nor run here (ADR-002 D4).
+    const verification = verifySubmission(obj, {
+      allowCorrections: true,
+      computeClass: 'submission',
+      evaluateEnsemble: false,
+    });
     if (!verification.valid || !verification.engine || !verification.submission) {
       throw new ImportValidationError(
         'E_INVALID_SUBMISSION',

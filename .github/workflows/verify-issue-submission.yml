@@ -12,11 +12,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify-on-issue:
+  # ADR-002 D4: the form of the checkable hypothesis decides which job judges the submission.
+  detect-form:
     if: >-
       (github.event.action == 'opened' || github.event.action == 'edited') &&
       (contains(github.event.issue.labels.*.name, 'community-submission') ||
        contains(github.event.issue.body, 'neon-margolus-submission'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      form: ${{ steps.detect.outputs.form }}
+    steps:
+      # The detector is the verifier's own reader of an issue body; it needs no npm dependencies.
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Detect the form of the checkable hypothesis
+        id: detect
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: echo "form=$(node scripts/verify-submissions.ts --detect-form)" >> "$GITHUB_OUTPUT"
+
+  verify-on-issue:
+    needs: detect-form
+    if: >-
+      (github.event.action == 'opened' || github.event.action == 'edited') &&
+      (contains(github.event.issue.labels.*.name, 'community-submission') ||
+       contains(github.event.issue.body, 'neon-margolus-submission')) &&
+      needs.detect-form.outputs.form != 'ensemble'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -43,7 +73,65 @@ jobs:
           ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
         run: |
           set +e
-          node scripts/verify-submissions.ts --verify-issue --report-file /tmp/report.md --result-file /tmp/result.json
+          node scripts/verify-submissions.ts --verify-issue --compute-class submission --report-file /tmp/report.md --result-file /tmp/result.json
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -eq 0 ]; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "verified=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Label issue and post verification comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          VERIFIED: ${{ steps.verify.outputs.verified }}
+        run: |
+          gh label create "verified" --color "10b981" --description "Submission verified against src/core" --force || true
+          gh label create "verification-failed" --color "f43f5e" --description "Submission failed automated CI verification" --force || true
+          if [ "$VERIFIED" = "true" ]; then
+            gh issue edit "$ISSUE_NUMBER" --add-label "verified"
+            gh issue edit "$ISSUE_NUMBER" --remove-label "verification-failed" || true
+          else
+            gh issue edit "$ISSUE_NUMBER" --add-label "verification-failed"
+            gh issue edit "$ISSUE_NUMBER" --remove-label "verified" || true
+          fi
+          gh issue comment "$ISSUE_NUMBER" --body-file /tmp/report.md
+
+  # ADR-002 D4: an ensemble is judged in CI only, under its own budget and wall-clock limit.
+  verify-ensemble-on-issue:
+    needs: detect-form
+    if: >-
+      (github.event.action == 'opened' || github.event.action == 'edited') &&
+      needs.detect-form.outputs.form == 'ensemble'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run every member of the ensemble and evaluate the plan
+        id: verify
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+        run: |
+          set +e
+          node scripts/verify-submissions.ts --verify-issue --compute-class ensemble --report-file /tmp/report.md --result-file /tmp/result.json
           STATUS=$?
           set -e
           if [ "$STATUS" -eq 0 ]; then
@@ -72,7 +160,8 @@ jobs:
   publish-pr-on-approved:
     if: github.event.action == 'labeled' && github.event.label.name == 'approved'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # An ensemble record is run twice here: once for the issue, once more in the catalogue pass.
+    timeout-minutes: 25
     permissions:
       contents: write
       issues: write
