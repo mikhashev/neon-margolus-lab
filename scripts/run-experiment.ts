@@ -115,7 +115,8 @@ export interface HeadlessRunReport {
   };
   ruleAnalysis: RuleAlgebraAnalysis;
   observables: FieldObservables;
-  reversibility?: ReversibilityTestResult;
+  /** With `--no-timing`, `elapsedMs` is absent and `message` carries no time. */
+  reversibility?: Omit<ReversibilityTestResult, 'elapsedMs'> & { elapsedMs?: number };
   trajectory?: TrajectoryResult;
   physics?: PhysicsSnapshotResult;
   componentTracking?: ComponentTrackingResult;
@@ -129,6 +130,17 @@ export interface HeadlessRunReport {
     outputPath: string | null;
   };
   relayResult?: unknown;
+}
+
+/**
+ * The reversibility result without its wall-clock time: `--no-timing` promises a byte-stable
+ * report, and the nested `elapsedMs` and the time in the English PASS message broke it.
+ */
+export function withoutTiming(
+  result: ReversibilityTestResult,
+): Omit<ReversibilityTestResult, 'elapsedMs'> {
+  const { elapsedMs: _elapsedMs, ...rest } = result;
+  return { ...rest, message: rest.message.replace(/ in \d+(?:\.\d+)? ms\.$/, '.') };
 }
 
 export function formatCliHelp(): string {
@@ -710,9 +722,10 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
     );
   }
 
-  let reversibility: ReversibilityTestResult | undefined;
+  let reversibility: HeadlessRunReport['reversibility'];
   if (opts.revSteps !== null) {
-    reversibility = runReversibilitySelfTest(engine, opts.revSteps, 'en');
+    const measured = runReversibilitySelfTest(engine, opts.revSteps, 'en');
+    reversibility = opts.noTiming ? withoutTiming(measured) : measured;
   }
 
   let physics: PhysicsSnapshotResult | undefined;

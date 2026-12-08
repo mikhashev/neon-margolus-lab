@@ -368,4 +368,18 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
     expect(first).toBe(run());
     expect(JSON.parse(first)).not.toHaveProperty('elapsedMs');
   });
+
+  it('omits the nested reversibility time too, so --no-timing --rev-steps is byte-stable', () => {
+    // Reported by an outside reviewer via Mike (team chat #309): the nested elapsedMs and the
+    // time in the PASS message survived --no-timing.
+    const script = path.resolve(process.cwd(), 'scripts/run-experiment.ts');
+    const args = [script, '--size', '64', '--steps', '5', '--rev-steps', '100', '--quiet', '--no-timing'];
+    const run = () => execFileSync(process.execPath, args, { encoding: 'utf8' });
+    const first = run();
+    expect(first).toBe(run());
+    const report = JSON.parse(first) as { reversibility: { passed: boolean; message: string } };
+    expect(report.reversibility.passed).toBe(true);
+    expect(report.reversibility).not.toHaveProperty('elapsedMs');
+    expect(report.reversibility.message).not.toMatch(/ms/);
+  });
 });
