@@ -134,6 +134,11 @@ describe('verify-submissions --benchmark-tasks', () => {
     const unreadable = runVerifier(dir, ['--check-all', '--benchmark-tasks', path.join(dir, 'no-such-file.json')]);
     expect(unreadable.status).toBe(2);
     expect(unreadable.stderr).toContain('--benchmark-tasks must name a readable file');
+
+    // The flag without a file is refused too: the checkout's own tasks never stand in for it
+    const missing = runVerifier(dir, ['--check-all', '--check-index', '--benchmark-tasks']);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain('--benchmark-tasks requires a file path');
   }, 60_000);
 
   it('has the pull request workflow judge by the tasks of the base branch, then by its own', () => {

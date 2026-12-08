@@ -117,7 +117,13 @@ function parseArgs(argv: string[]): CliArgs {
     else if (token === '--write-community') args.writeCommunity = true;
     else if (token === '--detect-form') args.detectForm = true;
     else if (token === '--benchmark-tasks') {
-      args.benchmarkTasksFile = argv[i + 1] ?? null;
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) {
+        // Without a file the checkout's own tasks would judge the catalogue: refuse rather than fall back.
+        console.error('FAIL: --benchmark-tasks requires a file path.');
+        process.exit(2);
+      }
+      args.benchmarkTasksFile = value;
       i += 1;
     }
     else if (token === '--compute-class') {
