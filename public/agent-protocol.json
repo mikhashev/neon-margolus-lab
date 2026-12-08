@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
@@ -10,9 +10,11 @@
   "errorCodes": [
     "E_INVALID_COMMAND",
     "E_INVALID_ARGS",
+    "E_INVALID_BATCH",
     "E_ARGS_CONFLICT",
     "E_MISSING_OP",
     "E_UNKNOWN_OP",
+    "E_NON_REPLAYABLE_OP",
     "E_JSON_SYNTAX",
     "E_UNSUPPORTED_FORMAT_VERSION",
     "E_INVALID_SNAPSHOT",
@@ -47,18 +49,30 @@
     "E_INVALID_AUTHOR",
     "E_INVALID_AUTHOR_TYPE",
     "E_INVALID_HYPOTHESIS",
+    "E_HYPOTHESIS_VERDICT_FORBIDDEN",
+    "E_UNKNOWN_CONDITION_METRIC",
+    "E_INVALID_CONDITION_SCHEMA",
     "E_INVALID_SUBMISSION",
     "E_RELAY_NOT_CONFIGURED",
     "E_INVALID_URL",
     "E_RELAY_FAILED",
     "E_COMPUTE_LIMIT",
     "E_ENSEMBLE_NOT_ALLOWED_ON_RELAY",
+    "E_PAYLOAD_TOO_LARGE",
+    "E_METHOD_NOT_ALLOWED",
+    "E_NOT_FOUND",
     "E_ALREADY_EXISTS",
-    "E_RATE_LIMITED"
+    "E_RATE_LIMITED",
+    "E_GITHUB_API"
   ],
   "errorCodeNotes": {
+    "E_INVALID_BATCH": "Returned when batch() receives an empty or non-array commands argument.",
+    "E_NON_REPLAYABLE_OP": "Returned during offline benchmarkRun commandLog replay when a command invokes a non-replayable meta operation (loadExperiment, buildSubmission, submitExperiment).",
     "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
     "E_NOT_REVERSIBLE": "Returned when attempting backward stepping, reverse direction, or reverse playback while the active rule is non-reversible.",
+    "E_HYPOTHESIS_VERDICT_FORBIDDEN": "Returned (HTTP 422 on relay, or validation failure) when checkableHypothesis contains a self-reported verdict key (verdict, holds, outcome, passed, status, result, submittedOutcome).",
+    "E_UNKNOWN_CONDITION_METRIC": "Returned when a checkableHypothesis clause names an un-allowlisted claimed path or non-read-only runOp / commandLog operation.",
+    "E_INVALID_CONDITION_SCHEMA": "Returned when checkableHypothesis or a declarative condition clause is structurally invalid, exceeds tolerance bounds, attaches tolerance to strict lt/gt, or runs a disallowed source inside an ensemble plan.",
     "E_COMPUTE_LIMIT": "Returned (HTTP 422) by the HTTP relay when width * height * (presetSteps + 2 * reversibilityCheckSteps + dynamicalSteps) + benchCellSteps + hypothesisCellSteps > 25,000,000 cell-steps (dynamicalSteps adds tracking.deltaSteps, modeDiffusion.steps*trials, and 2*loschmidtEcho.steps; benchCellSteps adds benchmarkRun.initialState preset steps and deterministic commandLog replay cell-steps; hypothesisCellSteps adds the runOp clauses of a checkableHypothesis and, for an ensemble, every member's initial state, commandLog and memberClauses). The same estimate is the budget of a compute class (ADR-002 D4), and verifySubmission returns E_COMPUTE_LIMIT with computeClass and estimatedCellSteps when it is exceeded, before anything runs: relay 25,000,000; submission 50,000,000 (CI, any record); ensemble 250,000,000 (CI, ensemble-form records only).",
     "E_ENSEMBLE_NOT_ALLOWED_ON_RELAY": "Returned (HTTP 422) by the HTTP relay for a record whose checkableHypothesis.form is \"ensemble\", before any work is estimated: an ensemble is judged in CI only. Submit it through a GitHub Issue."
   },
@@ -81,6 +95,29 @@
       "results": "AgentResponse[] (per-item state omitted when includeState is \"last\" or \"none\")",
       "state": "AgentStateSnapshot (omitted when includeState is \"none\")",
       "semantics": "Options: { stopOnError?: boolean (default true, no rollback), includeState?: \"all\" | \"last\" | \"none\" (default \"all\") }."
+    },
+    "relayHealth": {
+      "ok": true,
+      "service": "neon-margolus-relay",
+      "version": "string (RELAY_VERSION)",
+      "buildCommit": "string (deployed git SHA / \"unknown\")",
+      "repo": "string",
+      "configured": "boolean",
+      "endpoints": "{ health: \"GET /health\", submit: \"POST /submit\" }"
+    },
+    "relaySubmitSuccess": {
+      "ok": true,
+      "id": "string",
+      "title": "string",
+      "author": "string",
+      "authorType": "human | agent",
+      "stateHash": "string",
+      "formalProofStatus": "optional string (verified-against-spec | unverified-attestation)",
+      "computedBenchmarkOutcome": "optional string (pass | fail; present when task clauses were evaluated for non-error/timeout runs)",
+      "hypothesisVerdict": "optional string (holds | fails | not-assessed)",
+      "issueNumber": "number | null",
+      "issueUrl": "string | null",
+      "message": "string"
     },
     "postMessageResponse": {
       "type": "NEON_AGENT_RES",
@@ -135,9 +172,9 @@
     "corrections": "Published records are corrected, not edited in place (ADR-001 D4). corrections[] ({ date: YYYY-MM-DD, field: \"title\" | \"hypothesis\", oldText, reason (15..500 chars) }) keeps the earlier wording when the corrected statement follows from data the record already holds; hashes are untouched, so the replay still passes. A record whose correction needs measurements of its own is replaced: the new record carries obsoletes (the old id) and the old record isObsoletedBy ({ id, date, reason }), named after DataCite relation types Obsoletes / IsObsoletedBy; the catalogue check requires both links. corrections and isObsoletedBy are added by maintainers to published records only: verifySubmission refuses them on a new submission (relay, Issue); obsoletes is accepted on a new submission."
   },
   "benchmarkPolygonDefinitions": {
-    "tasksCatalog": "benchmarks/tasks.json — standardized 64x64 deterministic tasks (taskId, taskVersion, title, prompt, seed, maxCommandBudget, initialState, expectedCriteria) for fair cross-agent evaluation.",
+    "tasksCatalog": "benchmarks/tasks.json — standardized 64x64 deterministic tasks (taskId, taskVersion, title, prompt, seed, maxCommandBudget, initialState, expectedCriteria, clauses[], optional ensemblePlan) for fair cross-agent evaluation.",
     "runPassport": "Optional execution passport attached to submissions. Must declare provenance: \"self-reported\" (unverified identity/runtime metadata supplied by submitter). All runtime fields are optional/nullable when unknown: model, modelRevision, quantFile, lora, controlVector, inferenceEngine, inferenceEngineVersion, harness, harnessVersion, reasoningEffort, temperature (0..5), maxTokens (1..10000000).",
-    "benchmarkRun": "Optional replayable agent evaluation trace: { taskId, taskVersion?, taskPrompt, seed, outcome (\"pass\"|\"fail\"|\"error\"|\"timeout\"), failureReason?, initialState, commandLog[], usage?: { inputTokens?, outputTokens?, reasoningTokens?, totalTokens?, wallTimeMs?, attempts? }, replayVerified? }. Failures/errors/timeouts are preserved alongside passes so submission accuracy cannot be cherry-picked. verifySubmission(), relay, and CI deterministically replay commandLog from initialState and check every command outcome/code plus exact final stateHash match.",
+    "benchmarkRun": "Optional replayable agent evaluation trace: { taskId, taskVersion?, taskPrompt, seed, outcome? (\"pass\"|\"fail\"|\"error\"|\"timeout\", optional/deprecated for pass/fail), failureReason?, initialState, commandLog[], usage?: { inputTokens?, outputTokens?, reasoningTokens?, totalTokens?, wallTimeMs?, attempts? }, replayVerified? }. Failures/errors/timeouts are preserved alongside passes so submission accuracy cannot be cherry-picked. verifySubmission(), relay, and CI deterministically replay commandLog from initialState, verify initialState/taskVersion against benchmarks/tasks.json, and evaluate task clauses[] to compute benchmarkSummary.outcome (\"pass\"|\"fail\", outcomeSource: \"verifier\", preserving any submitter value in submittedOutcome), while explicitly submitted \"error\" or \"timeout\" remain outcomeSource: \"self-reported\".",
     "checkableHypothesis": "Optional block that states the hypothesis in a form the verifier judges (ADR-002), beside the required free-text hypothesis, which stays the author's reading and is never assessed. Form \"replay\": { form, clauses[] }, a condition on this one run. Form \"ensemble\": a condition on a set of runs, judged by a plan. plan is either { members: [{ memberId, group?, initialState, commandLog }] } written in the record (1..512 members; initialState is a reproduction object in preset, sparse or snapshot mode; commandLog holds 1..200 { command } entries), with memberClauses and clauses beside it ({ form, plan, memberClauses, clauses }); or { task: { taskId, taskVersion } } naming a task of benchmarks/tasks.json by the version of its plan, whose ensemblePlan holds the members, memberClauses and clauses, which then must be absent here ({ form, plan }): a record is judged by the plan of the task version it names, and a plan that changes makes a new record (ADR-002 D6). No task carries an ensemblePlan in this version. A clause is { id?, source, path?, op?, bindOnly?, value? | rhsRef? + scale?, tolerance? }: source.kind is claimed, commandLog, runOp or aggregate (fn mean | min | max | share | count over commandLog, refs or members, the last optionally restricted to one group); op is eq | lt | le | gt | ge; bindOnly records a value without judging it. memberClauses run on every member (sources commandLog, runOp and aggregate over commandLog or refs; claimed is refused); clauses run once, and each is an aggregate over the members (fn mean | min | max | share | count, optionally of one group; share and count take the members that hold, or those whose recorded value satisfies over.predicate), so the verdict of an ensemble speaks about its members only. Refused with E_INVALID_CONDITION_SCHEMA: a clause with another source (it names one run, which is the replay form), a plan no clause of which judges (a clause without bindOnly, at least one), a share or count of the members that hold when no member clause judges, and a share or count against a fixed value no observation can fail (a share lies in [0, 1], a count in [0, members it counts]). A runOp of a member clause with state \"initial\" measures the member on the lattice it starts with, and is estimated there. A block that carries a verdict is refused (E_HYPOTHESIS_VERDICT_FORBIDDEN); the command of a runOp source and the commandLog of a member are payloads the verifier runs, and are not searched for one. The verdict is computed, never submitted: verifySubmission returns hypothesisVerdict (holds | fails), hypothesisClauseResults with each observed value, and for an ensemble memberResults [{ memberId, group?, values, holds }] and ensemble { membersTotal, membersHold, preregistered, planSource, estimatedCellSteps }; preregistered is true only when the plan was taken from a task the verifier was given. Not an argument of buildSubmission or submitExperiment in this version: the block is set through buildSubmissionFromEngine (src/core/submission.ts) and travels inside the record JSON; the relay refuses the ensemble form with E_ENSEMBLE_NOT_ALLOWED_ON_RELAY."
   },
   "transports": {
@@ -328,7 +365,7 @@
       "physicsOptions": "optional { radialBins?: 2..128, tracking?: { deltaSteps, connectivity }, modeDiffusion?: {...}, loschmidtEcho?: { steps, x?, y? } }",
       "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
       "runPassport": "optional self-reported model/engine/harness/sampling passport ({ provenance: \"self-reported\", model?, modelRevision?, quantFile?, lora?, controlVector?, inferenceEngine?, inferenceEngineVersion?, harness?, harnessVersion?, reasoningEffort?, temperature?, maxTokens? })",
-      "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskVersion?, taskPrompt, seed, outcome: \"pass\"|\"fail\"|\"error\"|\"timeout\", failureReason?, initialState, commandLog, usage? })",
+      "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskVersion?, taskPrompt, seed, outcome?: \"pass\"|\"fail\"|\"error\"|\"timeout\", failureReason?, initialState, commandLog, usage? })",
       "formalProof": "optional Lean 4 formal proof attestation ({ theorem, specHash, leanVersion, axiomsVerified, proofUrl? }) referencing formal-spec.json",
       "note": "Packages current field, rule, FNV-1a stateHash, observables, claimed.physics, optional references[], self-reported runPassport, replay-verified benchmarkRun, and Lean 4 formalProof into a neon-margolus-submission bundle for CI verification. Does not take a checkableHypothesis block in this version (see benchmarkPolygonDefinitions.checkableHypothesis)."
     },
@@ -344,10 +381,10 @@
       "physicsOptions": "optional { radialBins?: 2..128, tracking?: { deltaSteps, connectivity }, modeDiffusion?: {...}, loschmidtEcho?: { steps, x?, y? } }",
       "references": "optional array of { title, authors, year, doi?, openAlexId?, url? }",
       "runPassport": "optional self-reported model/engine/harness/sampling passport ({ provenance: \"self-reported\", ... })",
-      "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskPrompt, seed, outcome: \"pass\"|\"fail\"|\"error\"|\"timeout\", initialState, commandLog, usage? })",
+      "benchmarkRun": "optional replayable benchmark trace ({ taskId, taskVersion?, taskPrompt, seed, outcome?: \"pass\"|\"fail\"|\"error\"|\"timeout\", initialState, commandLog, usage? })",
       "formalProof": "optional Lean 4 formal proof attestation ({ theorem, specHash, leanVersion, axiomsVerified, proofUrl? })",
       "relayUrl": "optional https:// (or localhost) base URL overriding relay-config.json",
-      "note": "Packages current state (including claimed.physics, optional runPassport, benchmarkRun & formalProof) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Accepts verified PASS as well as preserved FAIL/ERROR/TIMEOUT benchmark runs. Edge replay enforces <= 25,000,000 cell-steps (E_COMPUTE_LIMIT, compute class relay) and refuses an ensemble-form checkableHypothesis outright (E_ENSEMBLE_NOT_ALLOWED_ON_RELAY): an ensemble is judged in CI only."
+      "note": "Packages current state (including claimed.physics, optional runPassport, benchmarkRun & formalProof) and POSTs the submission JSON directly to the anonymous HTTP relay (<relayUrl>/submit) without requiring GitHub login or tokens. Accepts verified PASS as well as preserved FAIL/ERROR/TIMEOUT benchmark runs and returns computedBenchmarkOutcome / hypothesisVerdict when assessed. Edge replay enforces <= 25,000,000 cell-steps (E_COMPUTE_LIMIT, compute class relay), rejects invalid checkableHypothesis blocks (E_HYPOTHESIS_VERDICT_FORBIDDEN, E_UNKNOWN_CONDITION_METRIC, E_INVALID_CONDITION_SCHEMA), and refuses an ensemble-form checkableHypothesis outright (E_ENSEMBLE_NOT_ALLOWED_ON_RELAY): an ensemble is judged in CI only."
     },
     {
       "op": "listCommunityExperiments",
@@ -368,7 +405,7 @@
       "scope": "rule-ensemble-probe",
       "usesCurrentField": false,
       "baseDensity": "0.05..0.95 (default 0.25)",
-      "amplitude": "number >= 0.01 (default min(0.12, baseDensity/2, (1-baseDensity)/2))",
+      "amplitude": "0.01..0.45 (default max(0.01, min(0.12, min(0.45, baseDensity - 0.001, 1 - baseDensity - 0.001))))",
       "modeIndex": "1 (default) | 2 | 4",
       "steps": "integer 10..2000 (default 120)",
       "sampleEvery": "integer 1..steps (default 2)",

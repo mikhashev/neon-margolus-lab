@@ -15,7 +15,7 @@ import {
 } from '../../src/core/submission.ts';
 
 export { MAX_EDGE_CELL_STEPS };
-export const RELAY_VERSION = '2.3.0';
+export const RELAY_VERSION = '2.4.0';
 export const MAX_BODY_BYTES = 512 * 1024;
 const FORMAL_SPEC_REF: FormalSpecReference = formalSpecJson;
 const BENCHMARK_TASKS: BenchmarkTaskConditionSpec[] = Array.isArray(benchmarkTasksJson.tasks)

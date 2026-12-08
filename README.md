@@ -8,7 +8,7 @@
 
 **Live Demo (GitHub Pages):** [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 
-Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v2.3.0`)**, statistical-mechanics physics observables, a reproducible **Agent Evaluation Polygon** (`benchmarks/tasks.json`, self-reported `runPassport`, command-replayed `benchmarkRun` traces preserving both passes and failures, and Mathlib-free **Lean 4.36.0** formal core in `lean-core/` + `public/formal-spec.json` cross-checked against `src/core/engine.ts`), and a headless Node CLI (`Node >= 22.18`) so external AI agents and researchers can run, measure, verify, and publish reproducible studies.
+Interactive browser laboratory for **2D reversible Margolus block cellular automata** on a torus, built with **TypeScript + Three.js + Vite + Vitest**. The simulation UI supports **English (default)**, **Russian (`RU`)**, and **Simplified Chinese (`中文`)**, and exposes a structured **Agent Control Protocol (`v2.4.0`)**, statistical-mechanics physics observables, a reproducible **Agent Evaluation Polygon** (`benchmarks/tasks.json`, self-reported `runPassport`, command-replayed `benchmarkRun` traces preserving both passes and failures, and Mathlib-free **Lean 4.36.0** formal core in `lean-core/` + `public/formal-spec.json` cross-checked against `src/core/engine.ts`), and a headless Node CLI (`Node >= 22.18`) so external AI agents and researchers can run, measure, verify, and publish reproducible studies.
 
 > Inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing models. `BASE_RULE` (`1↔8, 2↔4, 6↔9`) is the exact lookup table of Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). This remains a discrete research workbench: it does not claim real elementary particles, gravity, or cosmology. Visual colors and fading trails are purely cosmetic and never affect binary state, statistics, or reversibility.
 
@@ -42,12 +42,12 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
 
 ## Statistical-Mechanics Physics Layer (`src/core/physics.ts`)
 
-Alongside lattice statistics (`H_1`, `H_{2x2}`, perimeter, neighbor correlation), `src/core/physics.ts` computes exact statistical-mechanics observables (offloaded in the browser via `src/workers/simWorker.ts` and exposed directly in the left-sidebar **Statistical Physics** card, Open Agent Protocol `v2.3.0`, and Node CLI):
+Alongside lattice statistics (`H_1`, `H_{2x2}`, perimeter, neighbor correlation), `src/core/physics.ts` computes exact statistical-mechanics observables (offloaded in the browser via `src/workers/simWorker.ts` and exposed directly in the left-sidebar **Statistical Physics** card, Open Agent Protocol `v2.4.0`, and Node CLI):
 
 - **`computeStructureFactor` (`measurePhysics`):** Separable radix-2 2D toroidal FFT of density fluctuations $\delta\rho(x, y) = \rho(x, y) - \bar{\rho}$ yielding $S(\mathbf{k}) = |\widehat{\delta\rho}(\mathbf{k})|^2 / N_{\text{live}}$, exact Parseval sum-rule check (`parsevalMeanS = 1 - \bar{\rho}`), fundamental modes $(k_{x1}, k_{y1})$, and radial bins up to $\sqrt{2}\pi$.
 - **`measureBlockMomentum` & `trackConnectedComponents` (`trackComponents`):** Active-phase single-particle momentum $(p_x, p_y)$ (`codes 1, 2, 4, 8`), general 1-step rule displacement current $(j_x, j_y)$, 4/8-connected toroidal BFS cluster counts, and an equal-mass toroidal particle/glider tracker (`dx, dy, vx, vy, px, py` via shortest periodic centroid displacement).
 - **`measureModeDiffusion` (`measureDiffusion`, `scope: "rule-ensemble-probe"`):** Synthetic rule-ensemble relaxation probe (`usesCurrentField: false`) initializing cosine density waves $\bar{\rho} + A\cos(kx)$ across independent trials and fitting $\ln(\bar{M}(t)/\bar{M}(0)) = -D k^2 t$ to extract $D(\rho)$ and $R^2$.
-- **`measureLoschmidtEcho` (`measureLoschmidtEcho`):** Exact time-reversal damage-spreading test (`forward T steps -> flip 1 bit -> backward T steps`) measuring Hamming divergence across integrable (`rotation_cw`), slow diffusive (`single_rotation`), and mixing (`bbm`, `critters`, `hpp_gas`) dynamics.
+- **`measureLoschmidtEcho` (`measureLoschmidtEcho`):** Exact time-reversal damage-spreading test (`forward T steps -> flip 1 bit -> backward T steps`) measuring Hamming divergence across integrable (`rotation_cw`), slow diffusive (`single_rotation`), and rapid damage-spreading (`bbm`, `critters`, `hpp_gas`) dynamics.
 
 ---
 
@@ -63,7 +63,7 @@ npm run sim -- --size 64 --preset cluster --steps 33 --emit-submission out.json 
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.3.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.4.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 

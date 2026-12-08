@@ -295,13 +295,24 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     const manifest = JSON.parse(raw) as {
       protocol: string;
       version: string;
-      operations: Array<{ op: string; scope: string; usesCurrentField: boolean }>;
+      errorCodes: string[];
+      operations: Array<{ op: string; scope: string; usesCurrentField: boolean; amplitude?: string }>;
       responseSchemas: { postMessageResponse: Record<string, unknown> };
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
     expect(manifest.operations.length).toBe(34);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
+    for (const code of [
+      'E_INVALID_BATCH',
+      'E_NON_REPLAYABLE_OP',
+      'E_HYPOTHESIS_VERDICT_FORBIDDEN',
+      'E_UNKNOWN_CONDITION_METRIC',
+      'E_INVALID_CONDITION_SCHEMA',
+      'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY',
+    ]) {
+      expect(manifest.errorCodes).toContain(code);
+    }
 
     // Every manifest operation explicitly defines scope & usesCurrentField matching AGENT_PROTOCOL_SCHEMA
     for (const opObj of manifest.operations) {
@@ -313,6 +324,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     const diffOp = manifest.operations.find((o) => o.op === 'measureDiffusion');
     expect(diffOp?.scope).toBe('rule-ensemble-probe');
     expect(diffOp?.usesCurrentField).toBe(false);
+    expect(diffOp?.amplitude).toContain('0.45');
 
     const llms = fs.readFileSync(path.resolve(process.cwd(), 'public/llms.txt'), 'utf-8');
     expect(llms).toContain(`Version: \`${AGENT_PROTOCOL_VERSION}\``);
@@ -321,6 +333,11 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     expect(llms).toContain('runPassport');
     expect(llms).toContain('benchmarkRun');
     expect(llms).toContain('formalProof');
+    expect(llms).toContain('formalProof?');
+    expect(llms).toContain('0.01..0.45');
+    expect(llms).toContain('E_HYPOTHESIS_VERDICT_FORBIDDEN');
+    expect(llms).toContain('E_UNKNOWN_CONDITION_METRIC');
+    expect(llms).toContain('E_INVALID_CONDITION_SCHEMA');
 
     const readme = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf-8');
     expect(readme).toContain(`v${AGENT_PROTOCOL_VERSION}`);

@@ -50,7 +50,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     };
     expect(healthJson.ok).toBe(true);
     expect(healthJson.configured).toBe(true);
-    expect(healthJson.version).toBe('2.3.0');
+    expect(healthJson.version).toBe('2.4.0');
     expect(healthJson.buildCommit).toBe('unknown');
     expect(healthRes.headers.get('Access-Control-Allow-Origin')).toBe('*');
 
