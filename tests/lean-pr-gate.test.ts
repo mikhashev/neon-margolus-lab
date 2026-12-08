@@ -176,6 +176,10 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
       ['try?', 'theorem t (a b : Nat) : a + b = b + a + 1 := by\n  try?'],
       ['exact?', 'theorem t : False := by exact?'],
       ['simp?', 'theorem t : 1 + 1 = 2 := by simp?'],
+      ['simpa?', 'theorem t : 1 + 1 = 2 := by simpa?'],
+      ['by?', 'theorem t : True := by?'],
+      ['cases?', 'theorem t (n : Nat) : True := by cases? n'],
+      ['termination_by?', 'def f (n : Nat) : Nat := n termination_by?'],
     ];
 
     for (const [label, src] of bypassSamples) {

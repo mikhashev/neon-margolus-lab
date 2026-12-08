@@ -159,6 +159,16 @@ export const SORRY_SEARCH_TACTIC_STEMS = new Set<string>([
   'decide',
   'omega',
   'grind',
+  // The rest of the search tactics, attributes and commands ending in ? in Lean 4.36 Init
+  // (Anti's review of b21495f, team chat #267).
+  'simpa',
+  'bv_decide',
+  'by',
+  'cases',
+  'finish',
+  'lia',
+  'recall',
+  'termination_by',
 ]);
 const ALLOWED_DECLARATION_SET = new Set<string>(ALLOWED_DECLARATION_COMMANDS);
 const MODIFIER_DECLARATION_SET = new Set<string>(['abbrev', 'def', 'theorem', 'lemma', 'structure', 'inductive']);
