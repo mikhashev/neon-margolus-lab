@@ -303,19 +303,25 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     const catalog = JSON.parse(fs.readFileSync(indexPath, 'utf-8')) as CommunityCatalogIndex;
     expect(catalog.schemaVersion).toBe(1);
     expect(catalog.count).toBe(catalog.entries.length);
-    expect(catalog.entries.length).toBe(9);
-    expect(catalog.tierCounts).toEqual({
-      'legacy-1.5': 3,
-      'physics-snapshot': 1,
-      'physics-dynamical': 3,
-      'benchmark-replayed': 2,
-    });
-    expect(catalog.outcomeCounts).toEqual({
-      pass: 2,
-      fail: 0,
-      error: 0,
-      timeout: 0,
-    });
+    // Every record file is in the index, and the counts are tallies of the entries. No fixed
+    // number: a hardcoded count failed the bot PR that added the tenth record (run 47954580786).
+    const recordFiles = fs
+      .readdirSync(commDir)
+      .filter((name) => name.endsWith('.json') && name !== 'index.json');
+    expect(catalog.entries.map((entry) => entry.path.split('/').pop()).sort()).toEqual(recordFiles.sort());
+    const tierTally: Record<string, number> = {
+      'legacy-1.5': 0,
+      'physics-snapshot': 0,
+      'physics-dynamical': 0,
+      'benchmark-replayed': 0,
+    };
+    const outcomeTally: Record<string, number> = { pass: 0, fail: 0, error: 0, timeout: 0 };
+    for (const entry of catalog.entries) {
+      tierTally[entry.verificationTier] += 1;
+      if (entry.benchmarkSummary) outcomeTally[entry.benchmarkSummary.outcome] += 1;
+    }
+    expect(catalog.tierCounts).toEqual(tierTally);
+    expect(catalog.outcomeCounts).toEqual(outcomeTally);
 
     for (const entry of catalog.entries) {
       const fullPath = path.resolve(process.cwd(), 'public', entry.path);
