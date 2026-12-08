@@ -153,36 +153,133 @@ function getNormalizedCmdView(rawCmd: unknown): Record<string, unknown> | null {
   }
 }
 
-function getImportDimensions(rawJsonArg: unknown): { width: number; height: number } | null {
+/**
+ * A size the replay accepts for a snapshot or a configuration document (`assertEvenDimension`).
+ */
+function evenDimensions(width: unknown, height: unknown): { width: number; height: number } | null {
+  if (
+    typeof width === 'number' &&
+    Number.isInteger(width) &&
+    width >= 2 &&
+    width <= 2048 &&
+    width % 2 === 0 &&
+    typeof height === 'number' &&
+    Number.isInteger(height) &&
+    height >= 2 &&
+    height <= 2048 &&
+    height % 2 === 0
+  ) {
+    return { width, height };
+  }
+  return null;
+}
+
+/**
+ * The lattice an `importJson` document loads, read the way the replay reads it: a submission carries
+ * it under `reproduction`, any other document at the top level. `null` when the document has no size
+ * the replay would accept.
+ */
+function getImportDimensions(document: Record<string, unknown>): { width: number; height: number } | null {
+  if (document.kind === 'neon-margolus-submission') {
+    const repro = document.reproduction;
+    if (!isPlainRecord(repro)) return null;
+    if (repro.mode === 'preset') {
+      // A preset reconstruction requires a square size in VALID_FIELD_SIZES.
+      const size = repro.width;
+      return typeof size === 'number' && VALID_SIZES.has(size) && repro.height === size
+        ? { width: size, height: size }
+        : null;
+    }
+    if (repro.mode === 'sparse') return evenDimensions(repro.width, repro.height);
+    if (repro.mode === 'snapshot') {
+      return isPlainRecord(repro.snapshot)
+        ? evenDimensions(repro.snapshot.width, repro.snapshot.height)
+        : null;
+    }
+    return null;
+  }
+
+  return evenDimensions(document.width, document.height);
+}
+
+/**
+ * Checks the arguments of a `setField` command and throws the replay's error for the first bad one,
+ * before anything is read or changed.
+ */
+function checkSetFieldArguments(cmd: Record<string, unknown>): void {
+  if (cmd.size !== undefined && (typeof cmd.size !== 'number' || !VALID_SIZES.has(cmd.size))) {
+    throw new ReplayProtocolError(
+      'E_INVALID_SIZE',
+      `Unsupported size "${String(cmd.size)}". Allowed: 64, 128, 256, 512.`,
+    );
+  }
+  if (
+    cmd.preset !== undefined &&
+    (typeof cmd.preset !== 'string' || !VALID_PRESETS.has(cmd.preset as PresetId))
+  ) {
+    throw new ReplayProtocolError(
+      'E_INVALID_PRESET',
+      `Unsupported preset "${String(cmd.preset)}". Allowed: single, colliding, cluster, random, empty.`,
+    );
+  }
+  if (
+    cmd.density !== undefined &&
+    (typeof cmd.density !== 'number' || !Number.isFinite(cmd.density) || cmd.density < 0 || cmd.density > 1)
+  ) {
+    throw new ReplayProtocolError('E_INVALID_DENSITY', 'Field "density" must be a finite number between 0 and 1.');
+  }
+  if (cmd.seed !== undefined) normalizeSeed(cmd.seed);
+}
+
+/**
+ * The document an `importJson` command carries, as the replay reads it; `null` for a payload the
+ * replay refuses before it parses anything.
+ */
+function readImportDocument(json: unknown): Record<string, unknown> | null {
   try {
-    const parsed: unknown =
-      typeof rawJsonArg === 'string' ? JSON.parse(rawJsonArg) : rawJsonArg;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return null;
-    }
-    const obj = parsed as Record<string, unknown>;
-    const cfg =
-      typeof obj.config === 'object' && obj.config !== null && !Array.isArray(obj.config)
-        ? (obj.config as Record<string, unknown>)
-        : obj;
-    const width = cfg.width;
-    const height = cfg.height;
-    if (
-      typeof width === 'number' &&
-      Number.isInteger(width) &&
-      width >= 8 &&
-      width <= 2048 &&
-      typeof height === 'number' &&
-      Number.isInteger(height) &&
-      height >= 8 &&
-      height <= 2048
-    ) {
-      return { width, height };
-    }
+    const document: unknown = typeof json === 'string' ? JSON.parse(json) : json;
+    return isPlainRecord(document) ? document : null;
   } catch {
     return null;
   }
-  return null;
+}
+
+/**
+ * Applies a `setField` command to the estimate's lattice size. Returns `false` for any other command.
+ *
+ * The replay resizes only after it has checked every argument, so a `setField` is taken as the
+ * lattice it names when its arguments pass and leaves the estimate untouched otherwise.
+ */
+function applySetFieldSize(
+  cmd: Record<string, unknown>,
+  dims: { width: number; height: number },
+): boolean {
+  if (cmd.op !== 'setField') return false;
+  try {
+    checkSetFieldArguments(cmd);
+    const size = typeof cmd.size === 'number' ? cmd.size : dims.width;
+    dims.width = size;
+    dims.height = size;
+  } catch {
+    // The command fails at replay and the lattice stays as it is.
+  }
+  return true;
+}
+
+/**
+ * Grows the estimate's lattice size to the one an `importJson` document names, when it names one
+ * the replay accepts. An import is never taken as a shrink: a size is given up only where the replay
+ * cannot fail, and a failed import leaves every later command on the lattice that was there.
+ */
+function growToImported(
+  document: Record<string, unknown> | null,
+  dims: { width: number; height: number },
+): void {
+  const imported = document ? getImportDimensions(document) : null;
+  if (imported) {
+    dims.width = Math.max(dims.width, imported.width);
+    dims.height = Math.max(dims.height, imported.height);
+  }
 }
 
 /**
@@ -247,13 +344,44 @@ export function estimateSingleCommandCellSteps(
   }
 }
 
+/** What a cost estimate of a `commandLog` needs from its caller. */
+export interface CommandLogCellStepOptions {
+  /**
+   * Cell-steps of the verification an `importJson` of a `neon-margolus-submission` runs before the
+   * record is loaded (`parseAndValidateImport`). The replayer knows a record only as a document, so
+   * the caller names its cost; `0` says the verification refuses the record before any work.
+   */
+  estimateImportedSubmission: (document: Record<string, unknown>) => number;
+}
+
 /**
- * Estimates worst-case cell-steps required to replay `commandLog` cleanly on edge workers and CI.
+ * Cell-steps of the record an `importJson` command carries, when it carries a record, and the
+ * lattice its document names (`growToImported`). A record that its verification refuses is an import
+ * the replay is sure to fail, so it costs nothing and leaves the lattice as it was.
+ */
+function costImportedDocument(
+  cmd: Record<string, unknown>,
+  dims: { width: number; height: number },
+  options: CommandLogCellStepOptions,
+): number {
+  const document = readImportDocument(cmd.json);
+  if (!document) return 0;
+  const isRecord = document.kind === 'neon-margolus-submission';
+  const cellSteps = isRecord ? options.estimateImportedSubmission(document) : 0;
+  if (!isRecord || cellSteps > 0) growToImported(document, dims);
+  return cellSteps;
+}
+
+/**
+ * Estimates worst-case cell-steps required to replay `commandLog` on edge workers and CI, including
+ * the verification of every record a command imports. The replay goes on after a command fails, so
+ * the estimate holds for a log that does not replay cleanly as well.
  */
 export function estimateCommandLogCellSteps(
   initialWidth: number,
   initialHeight: number,
   commandLog: unknown,
+  options: CommandLogCellStepOptions,
 ): number {
   if (!Array.isArray(commandLog)) return 0;
   const dims = { width: initialWidth, height: initialHeight };
@@ -265,41 +393,19 @@ export function estimateCommandLogCellSteps(
     const cmd = getNormalizedCmdView(rawCmd);
     if (!cmd || typeof cmd.op !== 'string') continue;
 
-    if (applyCommandDimensionChange(cmd, dims)) continue;
-    total += estimateSingleCommandCellSteps(dims.width, dims.height, cmd);
+    if (cmd.op === 'importJson') {
+      total += costImportedDocument(cmd, dims, options);
+    } else if (!applySetFieldSize(cmd, dims)) {
+      total += estimateSingleCommandCellSteps(dims.width, dims.height, cmd);
+    }
   }
 
   return total;
 }
 
 /**
- * `setField` and `importJson` are the only commands that change the lattice size. Returns whether
- * the command was one of them.
- */
-function applyCommandDimensionChange(
-  cmd: Record<string, unknown>,
-  dims: { width: number; height: number },
-): boolean {
-  if (cmd.op === 'setField') {
-    if (typeof cmd.size === 'number' && VALID_SIZES.has(cmd.size)) {
-      dims.width = cmd.size;
-      dims.height = cmd.size;
-    }
-    return true;
-  }
-  if (cmd.op === 'importJson') {
-    const imported = getImportDimensions(cmd.json);
-    if (imported) {
-      dims.width = imported.width;
-      dims.height = imported.height;
-    }
-    return true;
-  }
-  return false;
-}
-
-/**
- * Returns the lattice size a clean replay of `commandLog` ends on.
+ * Returns an upper bound on the lattice size at the end of `commandLog`: the size of a `setField`
+ * whose arguments pass, and the largest lattice an `importJson` names.
  */
 export function trackCommandLogDimensions(
   initialWidth: number,
@@ -311,7 +417,9 @@ export function trackCommandLogDimensions(
   for (const entry of commandLog) {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
     const cmd = getNormalizedCmdView((entry as { command?: unknown }).command);
-    if (cmd && typeof cmd.op === 'string') applyCommandDimensionChange(cmd, dims);
+    if (!cmd || typeof cmd.op !== 'string') continue;
+    if (cmd.op === 'importJson') growToImported(readImportDocument(cmd.json), dims);
+    else applySetFieldSize(cmd, dims);
   }
   return dims;
 }
@@ -939,27 +1047,7 @@ export function replayCommandLog(
           break;
         }
         case 'setField': {
-          if (cmd.size !== undefined && (typeof cmd.size !== 'number' || !VALID_SIZES.has(cmd.size))) {
-            throw new ReplayProtocolError(
-              'E_INVALID_SIZE',
-              `Unsupported size "${String(cmd.size)}". Allowed: 64, 128, 256, 512.`,
-            );
-          }
-          if (
-            cmd.preset !== undefined &&
-            (typeof cmd.preset !== 'string' || !VALID_PRESETS.has(cmd.preset as PresetId))
-          ) {
-            throw new ReplayProtocolError(
-              'E_INVALID_PRESET',
-              `Unsupported preset "${String(cmd.preset)}". Allowed: single, colliding, cluster, random, empty.`,
-            );
-          }
-          if (
-            cmd.density !== undefined &&
-            (typeof cmd.density !== 'number' || !Number.isFinite(cmd.density) || cmd.density < 0 || cmd.density > 1)
-          ) {
-            throw new ReplayProtocolError('E_INVALID_DENSITY', 'Field "density" must be a finite number between 0 and 1.');
-          }
+          checkSetFieldArguments(cmd);
           const size = (cmd.size as FieldSize | undefined) ?? (engine.width as FieldSize);
           const preset = (cmd.preset as PresetId | undefined) ?? params.preset;
           const seed = cmd.seed !== undefined ? normalizeSeed(cmd.seed) : params.seed;

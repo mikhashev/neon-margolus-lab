@@ -624,6 +624,53 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     ).toBe(true);
   });
 
+  it('costs a member for the record it imports: its verification, and the steps on its lattice', () => {
+    const imported = new MargolusEngine({ width: 512, height: 512, rule: [...BASE_RULE] });
+    const importedParams: SnapshotParams = { seed: 'imported', density: 0, preset: 'single', edited: false };
+    applyPreset(imported, 'single', importedParams.seed, 0);
+    const inner = buildSubmissionFromEngine(imported, importedParams, {
+      title: 'Record a member imports',
+      author: 'test-agent',
+      authorType: 'agent',
+      hypothesis: 'Fixture of the cost estimate of a member; never submitted.',
+      labVersion: '2.3.0',
+      submittedAt: '2026-12-08T00:00:00.000Z',
+      reversibilityCheckSteps: 2,
+    }).submission;
+    const importing: EnsemblePlanMember = {
+      ...echoMember('imports', 'single', 'seed-a'),
+      commandLog: [
+        { command: { op: 'importJson', json: JSON.stringify(inner) } },
+        { command: { op: 'step', count: 10000 } },
+      ],
+    };
+    const sub = buildEnsemble({ members: [importing] }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(1)));
+    // The record's reversibility check (2 steps, forward and back), the 10000 steps on the 512x512 it
+    // loads, and the member clause, which measures the lattice the script left
+    const planCost = estimateSubmissionCellSteps(sub)! - estimateSubmissionCellSteps({ ...sub, checkableHypothesis: undefined })!;
+    expect(planCost).toBe(512 * 512 * (2 * 2 + 10000 + 1));
+
+    const refused = verifySubmission(sub);
+    expect(refused.valid).toBe(false);
+    expect(refused.errorCode).toBe('E_COMPUTE_LIMIT');
+    expect(refused.computeClass).toBe('ensemble');
+    expect(refused.memberResults).toBeUndefined();
+  });
+
+  it('gives plans that differ only in their block different ids (ADR-002 D6, Identity)', () => {
+    const one = (member: EnsemblePlanMember, share: number): string =>
+      buildEnsemble({ members: [member] }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(share))).id;
+    const ids = [
+      one(echoMember('a', 'single', 'seed-a'), 1),
+      // Two members instead of one
+      buildEnsemble({ members: [echoMember('a', 'single', 'seed-a'), echoMember('b', 'single', 'seed-b')] }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(1))).id,
+      // Another seed, another threshold
+      one(echoMember('a', 'single', 'seed-z'), 1),
+      one(echoMember('a', 'single', 'seed-a'), 0.5),
+    ];
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('importing a submission into the lab neither counts nor runs the members', () => {
     const sub = buildEnsemble(
       { members: [steppingMember('m0', 128, 2000), steppingMember('m1', 128, 2000)] },
@@ -831,6 +878,74 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(detect('```json neon-margolus-submission\n{"kind":"neon-margolus-submission","checkableHypothesis":\n```')).toBe('none');
 
     expect(() => runVerifierCli(['--compute-class', 'relay'])).toThrow(/--compute-class must be one of submission, ensemble/);
+  }, 60_000);
+
+  it('publishes no share, and no verdict of a member, for a plan no member clause of which judges', () => {
+    const members = [echoMember('single-a', 'single', 'seed-a'), echoMember('single-b', 'single', 'seed-b')];
+    const sub = buildEnsemble(
+      { members },
+      [{ id: 'one', bindOnly: true, source: { kind: 'runOp', command: { op: 'measureObservables' } }, path: 'liveCells' }],
+      // Judged by the mean of what the members measured, not by a share of them
+      [
+        {
+          id: 'mean_one',
+          source: { kind: 'aggregate', fn: 'mean', over: { kind: 'members', metric: 'one' } },
+          op: 'eq',
+          value: 1,
+        },
+      ],
+    );
+    const res = verifySubmission(sub);
+    expect(res.valid).toBe(true);
+    expect(res.hypothesisVerdict).toBe('holds');
+    expect(res.memberResults!.map((m) => m.values.one)).toEqual([1, 1]);
+    // Every member holds by construction there: a count would say more than was measured
+    expect(res.memberResults!.every((m) => !('holds' in m))).toBe(true);
+    expect(res.ensemble).not.toHaveProperty('membersHold');
+    expect(res.ensemble!.membersTotal).toBe(2);
+
+    const line = formatHypothesisVerdictLine(
+      {
+        hypothesisVerdict: res.hypothesisVerdict!,
+        hypothesisForm: 'ensemble',
+        ensemble: { membersTotal: 2 },
+        preregistered: false,
+        memberResults: res.memberResults!,
+      },
+      (key, vars) => i18n.t(key, vars),
+    )!;
+    expect(line.text).toBe('ensemble: holds');
+    expect(line.title).toBe(
+      [
+        TRANSLATIONS.en['snap.hypothesisVerdictTitle'],
+        'Result of every member, computed by the verifier:',
+        'single-a · one=1',
+        'single-b · one=1',
+      ].join('\n'),
+    );
+
+    // The report on the issue says the same
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-ensemble-unjudged-'));
+    try {
+      const reportFile = path.join(dir, 'report.md');
+      runVerifierCli(
+        ['--verify-issue', '--compute-class', 'ensemble', '--report-file', reportFile],
+        formatSubmissionIssueMarkdown(sub),
+      );
+      const report = fs.readFileSync(reportFile, 'utf8');
+      expect(report).toContain('`ensemble: holds`, 2 members, none judged by a clause, not preregistered');
+      expect(report).toContain('| `single-a` | `single` | one=1 | no clause judges |');
+      expect(report).toContain('| `single-b` | `single` | one=1 | no clause judges |');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+
+    // A plan a member clause of which judges keeps the share and the verdict of every member
+    const judged = verifySubmission(
+      buildEnsemble({ members }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(1))),
+    );
+    expect(judged.ensemble!.membersHold).toBe(2);
+    expect(judged.memberResults!.every((m) => m.holds === true)).toBe(true);
   }, 60_000);
 
   it('the CI report of an ensemble carries the verdict line with the observed share, the compute line and every member', () => {

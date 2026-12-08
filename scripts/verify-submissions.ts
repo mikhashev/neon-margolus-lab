@@ -36,16 +36,18 @@ const BENCHMARK_TASKS_PATH = path.join(ROOT_DIR, 'public', 'benchmarks', 'tasks.
 /** Members listed in a verification report before it points to the catalogue record. */
 const MAX_REPORT_MEMBERS = 50;
 
-function loadBenchmarkTasks(): BenchmarkTaskConditionSpec[] {
-  if (!fs.existsSync(BENCHMARK_TASKS_PATH)) return [];
+/** The benchmark tasks of a file, or `null` when it is not a file with a `tasks` array. */
+function readBenchmarkTasksFile(filePath: string): BenchmarkTaskConditionSpec[] | null {
   try {
-    const parsed = JSON.parse(fs.readFileSync(BENCHMARK_TASKS_PATH, 'utf8')) as {
-      tasks?: unknown;
-    };
-    return Array.isArray(parsed.tasks) ? (parsed.tasks as BenchmarkTaskConditionSpec[]) : [];
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as { tasks?: unknown };
+    return Array.isArray(parsed.tasks) ? (parsed.tasks as BenchmarkTaskConditionSpec[]) : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+function loadBenchmarkTasks(): BenchmarkTaskConditionSpec[] {
+  return readBenchmarkTasksFile(BENCHMARK_TASKS_PATH) ?? [];
 }
 
 function loadFormalSpecReference(): FormalSpecReference | undefined {
@@ -79,6 +81,12 @@ interface CliArgs {
   detectForm: boolean;
   /** `ensemble` only ever applies to an ensemble-form submission; any other form stays `submission`. */
   computeClass: ComputeClass | null;
+  /**
+   * A file whose `tasks` the catalogue pass judges by instead of the checkout's: on a pull request,
+   * the benchmark tasks of its base branch, so that a plan is preregistered only when it was on
+   * `main` before the record arrived (ADR-002 D1).
+   */
+  benchmarkTasksFile: string | null;
   reportFile: string | null;
   resultFile: string | null;
 }
@@ -95,6 +103,7 @@ function parseArgs(argv: string[]): CliArgs {
     writeCommunity: false,
     detectForm: false,
     computeClass: null,
+    benchmarkTasksFile: null,
     reportFile: null,
     resultFile: null,
   };
@@ -107,6 +116,10 @@ function parseArgs(argv: string[]): CliArgs {
     else if (token === '--verify-issue') args.verifyIssue = true;
     else if (token === '--write-community') args.writeCommunity = true;
     else if (token === '--detect-form') args.detectForm = true;
+    else if (token === '--benchmark-tasks') {
+      args.benchmarkTasksFile = argv[i + 1] ?? null;
+      i += 1;
+    }
     else if (token === '--compute-class') {
       const value = argv[i + 1] ?? '';
       if (!CLI_COMPUTE_CLASSES.includes(value as ComputeClass)) {
@@ -148,7 +161,7 @@ function runDetectForm(): number {
   return 0;
 }
 
-function collectAndVerifyCommunityFiles(): {
+function collectAndVerifyCommunityFiles(benchmarkTasks: readonly BenchmarkTaskConditionSpec[]): {
   ok: boolean;
   entries: CommunityIndexEntry[];
   errors: string[];
@@ -166,7 +179,6 @@ function collectAndVerifyCommunityFiles(): {
   const entries: CommunityIndexEntry[] = [];
   const seenIds = new Set<string>();
   const formalSpec = loadFormalSpecReference();
-  const benchmarkTasks = loadBenchmarkTasks();
 
   for (const file of files) {
     const fullPath = path.join(COMMUNITY_DIR, file);
@@ -210,7 +222,12 @@ function collectAndVerifyCommunityFiles(): {
         preregistered: res.ensemble?.preregistered,
         memberResults: res.memberResults,
         ...(res.ensemble
-          ? { ensemble: { membersTotal: res.ensemble.membersTotal, membersHold: res.ensemble.membersHold } }
+          ? {
+              ensemble: {
+                membersTotal: res.ensemble.membersTotal,
+                ...(res.ensemble.membersHold !== undefined ? { membersHold: res.ensemble.membersHold } : {}),
+              },
+            }
           : {}),
       }),
     );
@@ -275,7 +292,9 @@ function formatMemberRow(member: EnsembleMemberResult): string {
   const values = Object.entries(member.values)
     .map(([key, value]) => `${sanitizeCodeSpan(key)}=${formatScalar(value)}`)
     .join(', ');
-  return `| \`${sanitizeCodeSpan(member.memberId)}\` | ${member.group ? `\`${sanitizeCodeSpan(member.group)}\`` : ''} | ${values} | ${member.holds} |`;
+  // A member no clause of which judges carries no verdict
+  const holds = member.holds === undefined ? 'no clause judges' : String(member.holds);
+  return `| \`${sanitizeCodeSpan(member.memberId)}\` | ${member.group ? `\`${sanitizeCodeSpan(member.group)}\`` : ''} | ${values} | ${holds} |`;
 }
 
 /**
@@ -301,7 +320,12 @@ function formatHypothesisVerdictRow(
   const observedText = observed.some((entry) => entry !== null) ? `; observed ${observed.filter((entry) => entry !== null).join(', ')}` : '';
   if (hypothesisForm === 'ensemble') {
     const registration = ensemble?.preregistered ? 'preregistered' : 'not preregistered';
-    return `| Hypothesis Verdict | \`ensemble: ${hypothesisVerdict}\`, ${ensemble?.membersHold ?? 0} of ${ensemble?.membersTotal ?? 0} members, ${registration}${observedText} (computed by the verifier: every member was run and the plan's clauses evaluated over them, ADR-002) |`;
+    // The share is published only where a member clause judges the members (ADR-002 D1)
+    const members =
+      ensemble?.membersHold !== undefined
+        ? `${ensemble.membersHold} of ${ensemble.membersTotal} members`
+        : `${ensemble?.membersTotal ?? 0} members, none judged by a clause`;
+    return `| Hypothesis Verdict | \`ensemble: ${hypothesisVerdict}\`, ${members}, ${registration}${observedText} (computed by the verifier: every member was run and the plan's clauses evaluated over them, ADR-002) |`;
   }
   return `| Hypothesis Verdict | \`replay: ${hypothesisVerdict}\` (evaluated from \`checkableHypothesis\` replay clauses)${observedText} |`;
 }
@@ -449,7 +473,7 @@ function runVerifyIssue(args: CliArgs): number {
       if (!published) {
         fs.writeFileSync(path.join(COMMUNITY_DIR, `${submission.id}.json`), canonicalJson, 'utf8');
       }
-      const catalogRes = collectAndVerifyCommunityFiles();
+      const catalogRes = collectAndVerifyCommunityFiles(benchmarkTasks);
       if (!catalogRes.ok) {
         console.error('Catalog check failed after writing community submission:', catalogRes.errors);
         return 1;
@@ -599,7 +623,18 @@ function main(): number {
     return runVerifyIssue(args);
   }
 
-  const check = collectAndVerifyCommunityFiles();
+  let benchmarkTasks = loadBenchmarkTasks();
+  if (args.benchmarkTasksFile !== null) {
+    // Refused rather than skipped: falling back to the checkout's tasks is what the flag exists to prevent.
+    const given = readBenchmarkTasksFile(args.benchmarkTasksFile);
+    if (given === null) {
+      console.error(`FAIL: --benchmark-tasks must name a readable file with a "tasks" array (got "${args.benchmarkTasksFile}").`);
+      return 2;
+    }
+    benchmarkTasks = given;
+  }
+
+  const check = collectAndVerifyCommunityFiles(benchmarkTasks);
   if (!check.ok) {
     for (const err of check.errors) {
       console.error(`FAIL: ${err}`);
