@@ -51,6 +51,15 @@ jobs:
       - name: Build Lean 4 formal core, check zero-sorry & axioms, verify formalSpecHash
         run: node scripts/verify-lean.ts --check-spec
 
+      # Phase 7, step 1: leanchecker and nanoda_bin re-check the built library, only after the
+      # build with --wfail and the axiom audit above passed. Non-blocking until the first Linux runs
+      # show the binaries ship in this toolchain and how long the export takes (Anti, team chat
+      # #276); then this continue-on-error goes.
+      - name: Re-check the built library with leanchecker and nanoda (Phase 7, non-blocking)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node scripts/verify-lean.ts --kernel-recheck-only
+
       - name: Run TS-vs-Lean differential oracle conformance tests
         env:
           NEON_REQUIRE_LEAN: '1'

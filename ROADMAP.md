@@ -109,12 +109,13 @@ Machine-checked mathematical proofs over **all** even torus dimensions $(W, H \g
 
 ---
 
-## Phase 7: Independent Multi-Kernel & Cross-Prover Checking (`leanchecker` / `nanoda` / Rocq) *(Planned — Research)*
+## Phase 7: Independent Multi-Kernel & Cross-Prover Checking (`leanchecker` / `nanoda` / Rocq) *(In progress: item 1 wired in CI as a non-blocking step, not yet observed on Linux)*
 
 Add independent kernel checking so proof soundness does not rest on a single C++ kernel implementation (`VISION.md`, axis `proof`):
 
 1. **Independent Lean 4 Kernel Re-checking (First Priority):**
    - Export compiled environments via `lean4export` and re-check proofs in CI with an independent checker (`leanchecker`, Rust-based `nanoda`, or verified `Lean4Lean`, Mario Carneiro, TYPES 2025, [doi:10.4230/lipics.types.2025.2](https://doi.org/10.4230/lipics.types.2025.2)) before introducing cross-prover translation.
+   - *Step 1 (2026-12-08):* `node scripts/verify-lean.ts --kernel-recheck-only` runs `leanchecker NeonCore`, then `leanexport NeonCore` into `nanoda_bin` with only `propext`, `Classical.choice` and `Quot.sound` permitted, all shipped with the pinned toolchain `v4.36.0`. In `verify-lean.yml` it runs after the build with `--wfail` and the axiom audit, non-blocking until the first Linux runs confirm the binaries and the time; then it blocks. Locally (Windows): about 45 s, 60,160 declarations (`NeonCore` with `Init`) checked; a theorem closed by `sorry` makes `nanoda_bin` fail.
 2. **Rocq (formerly Coq) Cross-Checking (Post-Phase 6):**
    - Either maintain a compact standalone Rocq formalization (`rocq/MargolusCore.v`) independently proving the core theorems, or evaluate [`coq-community/rocq-lean-import`](https://github.com/coq-community/rocq-lean-import) on the Mathlib-free Lean core.
 

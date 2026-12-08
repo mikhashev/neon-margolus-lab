@@ -9,6 +9,7 @@
  * Usage:
  *   node scripts/verify-lean.ts --write-spec
  *   node scripts/verify-lean.ts --check-spec
+ *   node scripts/verify-lean.ts --kernel-recheck-only   (after a successful --check-spec build)
  */
 
 import crypto from 'node:crypto';
@@ -260,6 +261,70 @@ export function runLeanAxiomAudit(
   });
 }
 
+/** The `nanoda_bin` configuration: our three axioms; any other axiom stays out of the environment. */
+export function buildNanodaConfig(exportFilePath: string): Record<string, unknown> {
+  return {
+    export_file_path: exportFilePath,
+    use_stdin: false,
+    permitted_axioms: [...ALLOWED_AXIOMS],
+    // `false`: an axiom such as the prelude's `sorryAx` is skipped, and a declaration that uses one
+    // fails the check, so the external checker repeats the axiom audit on its own terms.
+    unpermitted_axiom_hard_error: false,
+    nat_extension: true,
+    string_extension: true,
+    print_success_message: true,
+  };
+}
+
+/** The number of declarations `nanoda_bin` reports as checked without a type-checker error, or `null`. */
+export function parseNanodaCheckedCount(stdout: string): number | null {
+  const m = /Checked (\d+) declarations with no typechecker errors/.exec(stdout);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Phase 7, step 1 (ROADMAP): re-checks the built library outside the Lean elaborator, with the
+ * checkers the pinned toolchain ships. `leanchecker` replays the `NeonCore` environment through
+ * the kernel again; `leanexport` writes it out (with `Init`), and `nanoda_bin`, an independent
+ * type checker written in Rust, checks every exported declaration. Run only after `lake build
+ * --wfail` and the axiom audit have passed (Anti, team chat #276).
+ */
+export function runKernelRecheck(lakeCmd: string, leanDir: string, envWithElan: NodeJS.ProcessEnv): void {
+  execFileSync(lakeCmd, ['env', 'leanchecker', 'NeonCore'], { cwd: leanDir, env: envWithElan, stdio: 'inherit' });
+  console.log('leanchecker: NeonCore replayed through the kernel without error.');
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-kernel-recheck-'));
+  try {
+    const exportPath = path.join(workDir, 'NeonCore.export');
+    const configPath = path.join(workDir, 'nanoda.json');
+    const fd = fs.openSync(exportPath, 'w');
+    try {
+      execFileSync(lakeCmd, ['env', 'leanexport', 'NeonCore'], {
+        cwd: leanDir,
+        env: envWithElan,
+        stdio: ['ignore', fd, 'inherit'],
+        maxBuffer: 1024 * 1024,
+      });
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.writeFileSync(configPath, JSON.stringify(buildNanodaConfig(exportPath), null, 2));
+    const stdout = execFileSync(lakeCmd, ['env', 'nanoda_bin', configPath], {
+      cwd: leanDir,
+      env: envWithElan,
+      encoding: 'utf-8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    const checked = parseNanodaCheckedCount(stdout);
+    if (checked === null || checked === 0) {
+      throw new Error(`nanoda_bin did not report a successful check:\n${stdout.slice(0, 2000)}`);
+    }
+    console.log(`nanoda_bin: checked ${checked} exported declarations (NeonCore with Init) with no type-checker errors.`);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
 function main(): void {
   const args = new Set(process.argv.slice(2));
   const checkAstOnly = args.has('--check-ast');
@@ -295,6 +360,12 @@ function main(): void {
     ...process.env,
     PATH: `${path.join(os.homedir(), '.elan', 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
   };
+
+  if (args.has('--kernel-recheck-only')) {
+    // Expects the build of a preceding --check-spec run in the same checkout.
+    runKernelRecheck(lakeCmd, leanDir, envWithElan);
+    return;
+  }
 
   runLeanAstGate(lakeCmd, repoRoot, leanDir, envWithElan);
   if (checkAstOnly) {
