@@ -274,6 +274,8 @@ export const TRANSLATIONS = {
     'toast.relayNotConfigured':
       'Relay endpoint is not configured yet; copied submission JSON to clipboard.',
     'err.loadExp': 'Failed to load experiment ({path}): {msg}',
+    'toast.urlWarnings': '{count} URL parameter warning(s), all in the console. First: {first}',
+    'snap.relayOverride': 'Relay override active → {host}',
   },
 
   ru: {
@@ -421,7 +423,7 @@ export const TRANSLATIONS = {
     'rule.hppBtn': 'HPP Газ',
     'rule.singleRotBtn': 'Одиночный поворот',
     'rule.tableHeading': 'Таблица rule[вход] → выход',
-    'rule.swapNote': 'Swap на паузе',
+    'rule.swapNote': 'Обмен только на паузе',
     'rule.codeOption': 'код {code} (p={pop})',
     'rule.selectAria': 'Выход для кода {input}',
 
@@ -551,6 +553,8 @@ export const TRANSLATIONS = {
     'toast.relayNotConfigured':
       'Релей пока не подключён; Submission JSON скопирован в буфер обмена.',
     'err.loadExp': 'Не удалось загрузить опыт ({path}): {msg}',
+    'toast.urlWarnings': 'Предупреждений по параметрам URL: {count}, все в консоли. Первое: {first}',
+    'snap.relayOverride': 'Используется другой релей → {host}',
   },
 
   zh: {
@@ -828,6 +832,8 @@ export const TRANSLATIONS = {
     'toast.relayNotConfigured':
       '尚未配置中继节点；已将提交 JSON 复制到剪贴板。',
     'err.loadExp': '加载预设实验失败 ({path}): {msg}',
+    'toast.urlWarnings': 'URL 参数警告 {count} 条，完整内容见控制台。第一条：{first}',
+    'snap.relayOverride': '已改用其他中继 → {host}',
   },
 } as const;
 

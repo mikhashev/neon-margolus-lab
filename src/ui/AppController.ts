@@ -306,10 +306,22 @@ export class AppController {
     if (bootCfg.relayUrl) {
       this.configuredRelayUrl = bootCfg.relayUrl;
     }
-    void this.loadRelayConfig(Boolean(bootCfg.relayUrl));
+    const relayLoaded = this.loadRelayConfig(Boolean(bootCfg.relayUrl));
 
     void this.refreshCommunityCatalog();
-    void this.applyBootstrapFromUrl(bootCfg);
+    const bootstrapApplied = this.applyBootstrapFromUrl(bootCfg);
+    // URL warnings were only readable through getState(); show them once the URL is applied.
+    void Promise.allSettled([relayLoaded, bootstrapApplied]).then(() => this.reportUrlWarnings());
+  }
+
+  private reportUrlWarnings(): void {
+    if (this.urlWarnings.length === 0) return;
+    for (const warning of this.urlWarnings) {
+      console.warn(`[neon] URL warning: ${warning}`);
+    }
+    this.showToast(
+      i18n.t('toast.urlWarnings', { count: this.urlWarnings.length, first: this.urlWarnings[0] }),
+    );
   }
 
   private createAgentHost(): AgentLabHost {
@@ -1746,7 +1758,7 @@ export class AppController {
             `Custom ?relay= host "${host}" overrides default relay; Direct Submit will POST submissions there.`,
           );
           if (this.submitStatusEl.classList.contains('hidden')) {
-            this.submitStatusEl.textContent = `Relay override active → ${host}`;
+            this.submitStatusEl.textContent = i18n.t('snap.relayOverride', { host });
             this.submitStatusEl.classList.remove('hidden');
           }
         }
