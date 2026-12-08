@@ -1,0 +1,58 @@
+name: Verify Reviewed Lean 4 Theorem PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number reviewed by a maintainer before building untrusted Lean code
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-theorem-pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate and checkout reviewed PR head
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid PR number: $PR_NUMBER"
+            exit 1
+          fi
+          git fetch origin "pull/${PR_NUMBER}/head:pr-head"
+          git checkout pr-head
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run pre-build path allowlist and theorem token gate
+        run: node scripts/lean-pr-gate.ts --check-pr-paths origin/main...HEAD --check-tokens
+
+      - name: Install elan (Lean version manager)
+        run: |
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build Lean 4 formal core, check zero-sorry & axioms, verify formalSpecHash
+        run: node scripts/verify-lean.ts --check-spec
+
+      - name: Run TS-vs-Lean differential oracle conformance tests
+        env:
+          NEON_REQUIRE_LEAN: '1'
+        run: npx vitest run tests/lean-differential.test.ts

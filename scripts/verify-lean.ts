@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { scanTheoremModulesDir, stripLeanCommentsAndStrings } from './lean-pr-gate.ts';
 
 export const ALLOWED_AXIOMS = ['propext', 'Classical.choice', 'Quot.sound'] as const;
 const ALLOWED_AXIOM_SET = new Set<string>(ALLOWED_AXIOMS);
@@ -45,78 +46,6 @@ function resolveElanTool(name: string): string {
     return elanPath;
   }
   return exe;
-}
-
-function stripLeanCommentsAndStrings(src: string): string {
-  let out = '';
-  let i = 0;
-  let blockDepth = 0;
-  let inLineComment = false;
-  let inString = false;
-
-  while (i < src.length) {
-    const ch = src[i];
-    const next = i + 1 < src.length ? src[i + 1] : '';
-
-    if (inLineComment) {
-      if (ch === '\n') {
-        inLineComment = false;
-        out += '\n';
-      }
-      i += 1;
-      continue;
-    }
-
-    if (blockDepth > 0) {
-      if (ch === '/' && next === '-') {
-        blockDepth += 1;
-        i += 2;
-        continue;
-      }
-      if (ch === '-' && next === '/') {
-        blockDepth -= 1;
-        i += 2;
-        continue;
-      }
-      if (ch === '\n') out += '\n';
-      i += 1;
-      continue;
-    }
-
-    if (inString) {
-      if (ch === '\\' && i + 1 < src.length) {
-        i += 2;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-      }
-      i += 1;
-      continue;
-    }
-
-    if (ch === '-' && next === '-') {
-      inLineComment = true;
-      i += 2;
-      continue;
-    }
-    if (ch === '/' && next === '-') {
-      blockDepth = 1;
-      i += 2;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out += ' "" ';
-      i += 1;
-      continue;
-    }
-
-    out += ch;
-    i += 1;
-  }
-
-  return out;
 }
 
 export function scanLeanFilesForSorry(leanDir: string): Array<{ file: string; token: string }> {
@@ -219,6 +148,12 @@ function main(): void {
   if (sorryHits.length > 0) {
     throw new Error(
       `Found forbidden placeholder(s) in lean-core: ${sorryHits.map((h) => `${h.file}:${h.token}`).join(', ')}`,
+    );
+  }
+  const tokenHits = scanTheoremModulesDir(leanDir);
+  if (tokenHits.length > 0) {
+    throw new Error(
+      `Found forbidden theorem token(s) before build: ${tokenHits.map((h) => `${h.file}:${h.token}`).join(', ')}`,
     );
   }
 

@@ -4,14 +4,6 @@ on:
   push:
     branches:
       - main
-  pull_request:
-    paths:
-      - 'lean-core/**'
-      - 'src/core/**'
-      - 'scripts/verify-lean.ts'
-      - 'public/formal-spec.json'
-      - 'tests/lean-differential.test.ts'
-      - '.github/workflows/verify-lean.yml'
   workflow_dispatch:
 
 permissions:
@@ -33,6 +25,9 @@ jobs:
 
       - name: Install npm dependencies
         run: npm ci
+
+      - name: Run pre-build Lean theorem token gate
+        run: node scripts/lean-pr-gate.ts --check-tokens
 
       - name: Install elan (Lean version manager)
         run: |
