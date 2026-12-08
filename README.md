@@ -61,6 +61,8 @@ npm run sim -- --in public/experiments/bbm-mirror-cavity.json --steps 52 --rev-s
 npm run sim -- --size 64 --preset cluster --steps 33 --emit-submission out.json --title "My Study" --hypothesis "Predicts entropy minimum and Parseval S(k)."
 ```
 
+The CLI exits `0` when the run and its checks pass, `1` on an error, and `2` when the run completed but its `--rev-steps` reversibility check failed. `--no-timing` drops `elapsedMs` so two runs print the same bytes; `--rule` cannot be combined with `--in`, whose document carries its own rule.
+
 ---
 
 ## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.4.0`)

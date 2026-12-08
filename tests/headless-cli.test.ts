@@ -339,4 +339,33 @@ describe('Phase 1: Headless CLI runner and Web Worker client', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('exits 2 when the reversibility check fails, and refuses --rule beside --in and out-of-range steps', () => {
+    const script = path.resolve(process.cwd(), 'scripts/run-experiment.ts');
+    let status: number | null = null;
+    try {
+      execFileSync(
+        process.execPath,
+        [script, '--rule', '0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,14', '--allow-non-reversible', '--rev-steps', '10', '--quiet'],
+        { encoding: 'utf8', stdio: 'pipe' },
+      );
+      status = 0;
+    } catch (err) {
+      status = (err as { status: number }).status;
+    }
+    expect(status).toBe(2);
+
+    expect(() => parseCliArgs(['--in', 'x.json', '--rule', 'bbm'])).toThrow(/cannot be combined with --in/);
+    expect(() => parseCliArgs(['--steps', '1000001'])).toThrow(/0\.\.1000000/);
+    expect(() => parseCliArgs(['--rev-steps', '20001'])).toThrow(/1\.\.20000/);
+  });
+
+  it('omits elapsedMs with --no-timing so two runs give the same bytes', () => {
+    const script = path.resolve(process.cwd(), 'scripts/run-experiment.ts');
+    const run = () =>
+      execFileSync(process.execPath, [script, '--steps', '5', '--quiet', '--no-timing'], { encoding: 'utf8' });
+    const first = run();
+    expect(first).toBe(run());
+    expect(JSON.parse(first)).not.toHaveProperty('elapsedMs');
+  });
 });

@@ -87,6 +87,8 @@ export interface HeadlessRunOptions {
   submit: boolean;
   relayUrl: string | null;
   quiet: boolean;
+  /** Omit `elapsedMs` so the JSON report is byte-stable across runs. */
+  noTiming: boolean;
 }
 
 export interface HeadlessRunReport {
@@ -100,7 +102,7 @@ export interface HeadlessRunReport {
     steps: number;
     inputPath: string | null;
   };
-  elapsedMs: number;
+  elapsedMs?: number;
   state: {
     width: number;
     height: number;
@@ -138,18 +140,18 @@ export function formatCliHelp(): string {
     '',
     'Options:',
     '  -h, --help                     Show this help text',
-    '  --in <path>                    Load initial snapshot, config, or submission JSON',
+    '  --in <path>                    Load initial snapshot, config, or submission JSON (not with --rule)',
     '  --size <64|128|256|512>        Torus size (default: 64)',
     '  --preset <name>                single|colliding|cluster|random|empty (default: cluster)',
     '  --seed <string>                Deterministic PRNG seed (default: neon-2026)',
     '  --density <0..1>               Fill density for random/cluster (default: 0.35)',
     '  --rule <name|16ints>           bbm|base|rotation_cw|critters|hpp_gas|single_rotation or 16 ints (default: base)',
     '  --allow-non-reversible         Permit non-bijective rules',
-    '  --steps <int >= 0>             Forward simulation steps before measuring (default: 0)',
+    '  --steps <0..1000000>           Forward simulation steps before measuring (default: 0)',
     '  --trajectory-steps <int >= 1>  Measure multi-step trajectory observables',
     '  --sample-every <int >= 1>      Trajectory sampling interval (default: 1)',
     '  --no-restore                   Keep final stepped state after trajectory measurement',
-    '  --rev-steps <int >= 1>         Run N-step forward+backward reversibility check',
+    '  --rev-steps <1..20000>         Run N-step forward+backward reversibility check (exit 2 if it fails)',
     '  --physics                      Compute S(k) structure factor, momentum, components',
     '  --connectivity <4|8>           Component connectivity (default: 4)',
     '  --track-steps <1..64>          Track equal-mass toroidal components across delta steps',
@@ -187,6 +189,7 @@ export function formatCliHelp(): string {
     '  --submit                       POST built submission directly to relay',
     '  --relay <url>                  Override relay base URL (defaults to public/relay-config.json)',
     '  --quiet                        Suppress stderr timing log',
+    '  --no-timing                    Omit elapsedMs so the JSON report is byte-stable',
     '',
   ].join('\n');
 }
@@ -236,6 +239,10 @@ function readJsonArgOrFile(raw: string, flagName: string): unknown {
   }
 }
 
+/** Upper bounds of the step options: the protocol's `testReversibility` limit, and a sane ceiling. */
+export const MAX_CLI_STEPS = 1_000_000;
+export const MAX_CLI_REV_STEPS = 20_000;
+
 export function parseCliArgs(argv: string[]): HeadlessRunOptions {
   const opts: HeadlessRunOptions = {
     help: false,
@@ -276,7 +283,9 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     submit: false,
     relayUrl: null,
     quiet: false,
+    noTiming: false,
   };
+  let ruleGiven = false;
   const passportShorthand: Partial<SubmissionRunPassportInput> = {};
   let hasPassportShorthand = false;
   const ensurePassportShorthand = (): Partial<SubmissionRunPassportInput> => {
@@ -305,6 +314,10 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
     }
     if (token === '--quiet') {
       opts.quiet = true;
+      continue;
+    }
+    if (token === '--no-timing') {
+      opts.noTiming = true;
       continue;
     }
     if (token === '--physics') {
@@ -351,11 +364,12 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
       }
       case '--rule':
         opts.rule = parseRuleArg(val);
+        ruleGiven = true;
         break;
       case '--steps': {
         const n = Number(val);
-        if (!Number.isInteger(n) || n < 0) {
-          throw new Error(`Invalid --steps "${val}" (expected integer >= 0).`);
+        if (!Number.isInteger(n) || n < 0 || n > MAX_CLI_STEPS) {
+          throw new Error(`Invalid --steps "${val}" (expected integer 0..${MAX_CLI_STEPS}).`);
         }
         opts.steps = n;
         break;
@@ -378,8 +392,8 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
       }
       case '--rev-steps': {
         const n = Number(val);
-        if (!Number.isInteger(n) || n < 1) {
-          throw new Error(`Invalid --rev-steps "${val}" (expected integer >= 1).`);
+        if (!Number.isInteger(n) || n < 1 || n > MAX_CLI_REV_STEPS) {
+          throw new Error(`Invalid --rev-steps "${val}" (expected integer 1..${MAX_CLI_REV_STEPS}).`);
         }
         opts.revSteps = n;
         break;
@@ -592,6 +606,11 @@ export function parseCliArgs(argv: string[]): HeadlessRunOptions {
 
   if (opts.trajectorySteps !== null && opts.sampleEvery > opts.trajectorySteps) {
     throw new Error(`--sample-every (${opts.sampleEvery}) cannot exceed --trajectory-steps (${opts.trajectorySteps}).`);
+  }
+
+  if (ruleGiven && opts.inputPath) {
+    // The input document carries its own rule; a --rule beside it used to be dropped without a word.
+    throw new Error('--rule cannot be combined with --in: the input document carries its own rule.');
   }
 
   if (hasPassportShorthand) {
@@ -830,7 +849,7 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
       steps: opts.steps,
       inputPath: opts.inputPath,
     },
-    elapsedMs,
+    ...(opts.noTiming ? {} : { elapsedMs }),
     state: {
       width: engine.width,
       height: engine.height,
@@ -859,6 +878,9 @@ function isDirectExecution(): boolean {
   return path.resolve(fileURLToPath(import.meta.url)) === path.resolve(entry);
 }
 
+/** Exit code when the run completed but a check it ran failed (1 is kept for errors). */
+export const CLI_EXIT_CHECK_FAILED = 2;
+
 async function main(): Promise<number> {
   try {
     const opts = parseCliArgs(process.argv.slice(2));
@@ -879,9 +901,15 @@ async function main(): Promise<number> {
     }
 
     if (!opts.quiet) {
+      const timing = report.elapsedMs === undefined ? '' : ` (${report.elapsedMs} ms)`;
       process.stderr.write(
-        `[sim] ${report.state.width}x${report.state.height} step=${report.state.stepCount} live=${report.state.liveCells} hash=${report.state.stateHash} (${report.elapsedMs} ms)\n`,
+        `[sim] ${report.state.width}x${report.state.height} step=${report.state.stepCount} live=${report.state.liveCells} hash=${report.state.stateHash}${timing}\n`,
       );
+    }
+    if (report.reversibility && !report.reversibility.passed) {
+      // The JSON says the check failed; the shell must hear it too.
+      process.stderr.write('[sim] reversibility check FAILED: the backward replay did not return to the start state.\n');
+      return CLI_EXIT_CHECK_FAILED;
     }
     return 0;
   } catch (err) {
