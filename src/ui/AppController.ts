@@ -79,22 +79,28 @@ export function formatHypothesisVerdictLine(
       : null;
   if (!verdict) return null;
   const verdictText = t(verdict === 'holds' ? 'snap.verdictHolds' : 'snap.verdictFails');
+  // The share is published only where a member clause judges the members (ADR-002 D1)
+  const share =
+    entry.ensemble && entry.ensemble.membersHold !== undefined
+      ? t('snap.hypothesisEnsembleCount', {
+          hold: entry.ensemble.membersHold,
+          total: entry.ensemble.membersTotal,
+        })
+      : '';
   const text =
     entry.hypothesisForm === 'ensemble'
       ? t('snap.hypothesisEnsemble', { verdict: verdictText }) +
-        (entry.ensemble
-          ? t('snap.hypothesisEnsembleCount', {
-              hold: entry.ensemble.membersHold,
-              total: entry.ensemble.membersTotal,
-            })
-          : '') +
+        share +
         (entry.preregistered ? t('snap.hypothesisPreregistered') : '')
       : t('snap.hypothesisReplay', { verdict: verdictText });
   const memberLines = (entry.memberResults ?? []).slice(0, VERDICT_MEMBER_LINES).map((member) =>
     [
       member.memberId,
       ...Object.entries(member.values).map(([key, value]) => `${key}=${String(value)}`),
-      t(member.holds ? 'snap.verdictHolds' : 'snap.verdictFails'),
+      // A member no clause of which judges carries no verdict
+      ...(member.holds === undefined
+        ? []
+        : [t(member.holds ? 'snap.verdictHolds' : 'snap.verdictFails')]),
     ].join(' · '),
   );
   const unlisted = (entry.memberResults?.length ?? 0) - memberLines.length;

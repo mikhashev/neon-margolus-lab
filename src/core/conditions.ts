@@ -152,13 +152,16 @@ export interface ConditionEvaluationMember {
   memberId: string;
   group?: string;
   values: Record<string, ConditionScalar>;
+  /**
+   * Whether every compared clause of the member holds. Absent when no member clause compares
+   * anything: a `bindOnly` clause holds by construction, and a member no clause of which judges has
+   * no verdict to publish.
+   */
   holds?: boolean;
 }
 
 /** The verifier's result for one member of an ensemble: published as `memberResults` (ADR-002 D6). */
-export interface EnsembleMemberResult extends ConditionEvaluationMember {
-  holds: boolean;
-}
+export type EnsembleMemberResult = ConditionEvaluationMember;
 
 export interface BenchmarkTaskConditionSpec {
   taskId: string;

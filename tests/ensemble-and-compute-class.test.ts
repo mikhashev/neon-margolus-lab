@@ -880,6 +880,74 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(() => runVerifierCli(['--compute-class', 'relay'])).toThrow(/--compute-class must be one of submission, ensemble/);
   }, 60_000);
 
+  it('publishes no share, and no verdict of a member, for a plan no member clause of which judges', () => {
+    const members = [echoMember('single-a', 'single', 'seed-a'), echoMember('single-b', 'single', 'seed-b')];
+    const sub = buildEnsemble(
+      { members },
+      [{ id: 'one', bindOnly: true, source: { kind: 'runOp', command: { op: 'measureObservables' } }, path: 'liveCells' }],
+      // Judged by the mean of what the members measured, not by a share of them
+      [
+        {
+          id: 'mean_one',
+          source: { kind: 'aggregate', fn: 'mean', over: { kind: 'members', metric: 'one' } },
+          op: 'eq',
+          value: 1,
+        },
+      ],
+    );
+    const res = verifySubmission(sub);
+    expect(res.valid).toBe(true);
+    expect(res.hypothesisVerdict).toBe('holds');
+    expect(res.memberResults!.map((m) => m.values.one)).toEqual([1, 1]);
+    // Every member holds by construction there: a count would say more than was measured
+    expect(res.memberResults!.every((m) => !('holds' in m))).toBe(true);
+    expect(res.ensemble).not.toHaveProperty('membersHold');
+    expect(res.ensemble!.membersTotal).toBe(2);
+
+    const line = formatHypothesisVerdictLine(
+      {
+        hypothesisVerdict: res.hypothesisVerdict!,
+        hypothesisForm: 'ensemble',
+        ensemble: { membersTotal: 2 },
+        preregistered: false,
+        memberResults: res.memberResults!,
+      },
+      (key, vars) => i18n.t(key, vars),
+    )!;
+    expect(line.text).toBe('ensemble: holds');
+    expect(line.title).toBe(
+      [
+        TRANSLATIONS.en['snap.hypothesisVerdictTitle'],
+        'Result of every member, computed by the verifier:',
+        'single-a · one=1',
+        'single-b · one=1',
+      ].join('\n'),
+    );
+
+    // The report on the issue says the same
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-ensemble-unjudged-'));
+    try {
+      const reportFile = path.join(dir, 'report.md');
+      runVerifierCli(
+        ['--verify-issue', '--compute-class', 'ensemble', '--report-file', reportFile],
+        formatSubmissionIssueMarkdown(sub),
+      );
+      const report = fs.readFileSync(reportFile, 'utf8');
+      expect(report).toContain('`ensemble: holds`, 2 members, none judged by a clause, not preregistered');
+      expect(report).toContain('| `single-a` | `single` | one=1 | no clause judges |');
+      expect(report).toContain('| `single-b` | `single` | one=1 | no clause judges |');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+
+    // A plan a member clause of which judges keeps the share and the verdict of every member
+    const judged = verifySubmission(
+      buildEnsemble({ members }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(1))),
+    );
+    expect(judged.ensemble!.membersHold).toBe(2);
+    expect(judged.memberResults!.every((m) => m.holds === true)).toBe(true);
+  }, 60_000);
+
   it('the CI report of an ensemble carries the verdict line with the observed share, the compute line and every member', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-ensemble-report-'));
     try {

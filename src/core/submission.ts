@@ -480,8 +480,12 @@ export interface BuiltSubmissionBundle {
 /** What the verifier computed about an ensemble plan as a whole (ADR-002 D1, D6). */
 export interface EnsembleSummary {
   membersTotal: number;
-  /** Members on which every compared `memberClauses` clause holds. */
-  membersHold: number;
+  /**
+   * Members on which every compared `memberClauses` clause holds. Absent when no member clause
+   * compares anything (all are `bindOnly`): every member would hold by construction, and the plan
+   * is then judged by its aggregates over the members alone.
+   */
+  membersHold?: number;
   /**
    * `true` only when the plan is the `ensemblePlan` of a benchmark task the verifier was given:
    * CI loads that list from `main`, so such a plan was there before the submission (ADR-002 D1).
@@ -528,7 +532,7 @@ export interface CommunityIndexEntry {
   preregistered?: boolean;
   /** Ensemble form only: every member's values and whether its clauses hold (ADR-002 D6). */
   memberResults?: EnsembleMemberResult[];
-  ensemble?: { membersTotal: number; membersHold: number };
+  ensemble?: { membersTotal: number; membersHold?: number };
   submittedAt: string;
   labVersion: string;
   path: string;
@@ -2361,6 +2365,9 @@ function runEnsemblePlan(
   errors: string[],
 ): EnsembleMemberResult[] {
   const results: EnsembleMemberResult[] = [];
+  // A member no clause of which compares anything holds by construction (ADR-002 D1: the share is
+  // of members a condition judged), so its verdict and the share are not published.
+  const membersJudged = plan.memberClauses.some((clause) => !clause.bindOnly);
   for (let i = 0; i < plan.members.length; i += 1) {
     const member = plan.members[i];
     const label = `checkableHypothesis.plan.members[${i}] ("${member.memberId}")`;
@@ -2399,7 +2406,7 @@ function runEnsemblePlan(
       memberId: member.memberId,
       ...(member.group !== undefined ? { group: member.group } : {}),
       values,
-      holds: memberEval.holds,
+      ...(membersJudged ? { holds: memberEval.holds } : {}),
     });
   }
   return results;
@@ -2823,9 +2830,14 @@ export function verifySubmission(
           } else {
             hypothesisVerdict = hypEval.holds ? 'holds' : 'fails';
             hypothesisClauseResults = hypEval.clauseResults;
+            // A member no clause of which judges carries no verdict (see `runEnsemblePlan`), and the
+            // plan then has no share to publish.
+            const membersJudged = memberResults.some((m) => m.holds !== undefined);
             ensemble = {
               membersTotal: memberResults.length,
-              membersHold: memberResults.filter((m) => m.holds).length,
+              ...(membersJudged
+                ? { membersHold: memberResults.filter((m) => m.holds === true).length }
+                : {}),
               preregistered: resolvedEnsemblePlan.source.kind === 'task',
               planSource: resolvedEnsemblePlan.source,
               estimatedCellSteps:
@@ -2990,7 +3002,7 @@ export function toCommunityIndexEntry(
     /** Ensemble form: what the verifier computed about the plan (ADR-002 D6). */
     preregistered?: boolean;
     memberResults?: readonly EnsembleMemberResult[];
-    ensemble?: { membersTotal: number; membersHold: number };
+    ensemble?: { membersTotal: number; membersHold?: number };
   },
 ): CommunityIndexEntry {
   const repro = submission.reproduction;

@@ -222,7 +222,12 @@ function collectAndVerifyCommunityFiles(benchmarkTasks: readonly BenchmarkTaskCo
         preregistered: res.ensemble?.preregistered,
         memberResults: res.memberResults,
         ...(res.ensemble
-          ? { ensemble: { membersTotal: res.ensemble.membersTotal, membersHold: res.ensemble.membersHold } }
+          ? {
+              ensemble: {
+                membersTotal: res.ensemble.membersTotal,
+                ...(res.ensemble.membersHold !== undefined ? { membersHold: res.ensemble.membersHold } : {}),
+              },
+            }
           : {}),
       }),
     );
@@ -287,7 +292,9 @@ function formatMemberRow(member: EnsembleMemberResult): string {
   const values = Object.entries(member.values)
     .map(([key, value]) => `${sanitizeCodeSpan(key)}=${formatScalar(value)}`)
     .join(', ');
-  return `| \`${sanitizeCodeSpan(member.memberId)}\` | ${member.group ? `\`${sanitizeCodeSpan(member.group)}\`` : ''} | ${values} | ${member.holds} |`;
+  // A member no clause of which judges carries no verdict
+  const holds = member.holds === undefined ? 'no clause judges' : String(member.holds);
+  return `| \`${sanitizeCodeSpan(member.memberId)}\` | ${member.group ? `\`${sanitizeCodeSpan(member.group)}\`` : ''} | ${values} | ${holds} |`;
 }
 
 /**
@@ -313,7 +320,12 @@ function formatHypothesisVerdictRow(
   const observedText = observed.some((entry) => entry !== null) ? `; observed ${observed.filter((entry) => entry !== null).join(', ')}` : '';
   if (hypothesisForm === 'ensemble') {
     const registration = ensemble?.preregistered ? 'preregistered' : 'not preregistered';
-    return `| Hypothesis Verdict | \`ensemble: ${hypothesisVerdict}\`, ${ensemble?.membersHold ?? 0} of ${ensemble?.membersTotal ?? 0} members, ${registration}${observedText} (computed by the verifier: every member was run and the plan's clauses evaluated over them, ADR-002) |`;
+    // The share is published only where a member clause judges the members (ADR-002 D1)
+    const members =
+      ensemble?.membersHold !== undefined
+        ? `${ensemble.membersHold} of ${ensemble.membersTotal} members`
+        : `${ensemble?.membersTotal ?? 0} members, none judged by a clause`;
+    return `| Hypothesis Verdict | \`ensemble: ${hypothesisVerdict}\`, ${members}, ${registration}${observedText} (computed by the verifier: every member was run and the plan's clauses evaluated over them, ADR-002) |`;
   }
   return `| Hypothesis Verdict | \`replay: ${hypothesisVerdict}\` (evaluated from \`checkableHypothesis\` replay clauses)${observedText} |`;
 }
