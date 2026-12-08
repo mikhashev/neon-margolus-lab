@@ -483,6 +483,7 @@ export interface SubmissionVerificationResult {
   formalProofStatus?: FormalProofVerificationStatus;
   computedBenchmarkOutcome?: BenchmarkOutcome;
   submittedBenchmarkOutcome?: BenchmarkOutcome;
+  benchmarkOutcomeSource?: 'verifier' | 'self-reported';
   benchmarkClauseResults?: ClauseEvaluationResult[];
   hypothesisVerdict?: 'holds' | 'fails' | 'not-assessed';
   hypothesisClauseResults?: ClauseEvaluationResult[];
@@ -1314,6 +1315,7 @@ export function estimateSubmissionCellSteps(
   }
 
   let benchCellSteps = 0;
+  let benchInitialDims: { width: number; height: number } | undefined;
   const bench = candidate.benchmarkRun;
   if (isPlainObject(bench)) {
     const init = bench.initialState;
@@ -1331,11 +1333,17 @@ export function estimateSubmissionCellSteps(
           benchCellSteps += initW * initH * init.steps;
         }
       }
+      benchInitialDims = { width: initW, height: initH };
     }
     benchCellSteps += estimateCommandLogCellSteps(initW, initH, bench.commandLog);
   }
 
-  const hypCellSteps = estimateCheckableHypothesisCellSteps(width, height, candidate.checkableHypothesis);
+  const hypCellSteps = estimateCheckableHypothesisCellSteps(
+    width,
+    height,
+    candidate.checkableHypothesis,
+    benchInitialDims,
+  );
 
   let ensembleCellSteps = 0;
   if (options?.includeEnsemble !== false) {
@@ -2556,6 +2564,9 @@ export function verifySubmission(
   let benchStepResults: readonly CommandReplayStepResult[] | undefined;
   let computedBenchmarkOutcome: BenchmarkOutcome | undefined;
   let submittedBenchmarkOutcome: BenchmarkOutcome | undefined;
+  let benchmarkOutcomeSource: 'verifier' | 'self-reported' | undefined = validatedBench
+    ? 'self-reported'
+    : undefined;
   let benchmarkClauseResults: ClauseEvaluationResult[] | undefined;
 
   if (validatedBench) {
@@ -2670,12 +2681,13 @@ export function verifySubmission(
             errors.push(...taskEval.errors);
           } else {
             benchmarkClauseResults = taskEval.clauseResults;
-            computedBenchmarkOutcome =
-              submittedBenchmarkOutcome === 'error' || submittedBenchmarkOutcome === 'timeout'
-                ? submittedBenchmarkOutcome
-                : taskEval.holds
-                  ? 'pass'
-                  : 'fail';
+            if (submittedBenchmarkOutcome === 'error' || submittedBenchmarkOutcome === 'timeout') {
+              computedBenchmarkOutcome = undefined;
+              benchmarkOutcomeSource = 'self-reported';
+            } else {
+              computedBenchmarkOutcome = taskEval.holds ? 'pass' : 'fail';
+              benchmarkOutcomeSource = 'verifier';
+            }
           }
         }
       }
@@ -2757,6 +2769,7 @@ export function verifySubmission(
     ...(formalProofStatus ? { formalProofStatus } : {}),
     ...(computedBenchmarkOutcome !== undefined ? { computedBenchmarkOutcome } : {}),
     ...(submittedBenchmarkOutcome !== undefined ? { submittedBenchmarkOutcome } : {}),
+    ...(benchmarkOutcomeSource !== undefined ? { benchmarkOutcomeSource } : {}),
     ...(benchmarkClauseResults !== undefined ? { benchmarkClauseResults } : {}),
     ...(errors.length === 0 && hypothesisVerdict !== undefined ? { hypothesisVerdict } : {}),
     ...(hypothesisClauseResults !== undefined ? { hypothesisClauseResults } : {}),

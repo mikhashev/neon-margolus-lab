@@ -54,15 +54,19 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     const headSha = resolveCommitSha(undefined, { isDirty: false });
     const dryRunOut = execFileSync(
       process.execPath,
-      ['scripts/deploy-worker.ts', '--dry-run', '--commit', headSha],
+      ['scripts/deploy-worker.ts', '--dry-run', '--allow-dirty', '--commit', headSha],
       {
         cwd: process.cwd(),
         encoding: 'utf8',
       },
     );
-    expect(dryRunOut).toContain(`--var BUILD_COMMIT:${headSha}`);
+    expect(dryRunOut).toMatch(new RegExp(`--var BUILD_COMMIT:${headSha}(-dirty)?`));
     expect(() => resolveCommitSha(undefined, { isDirty: true })).toThrow(/uncommitted changes/);
     expect(resolveCommitSha(undefined, { isDirty: true, allowDirty: true })).toBe(`${headSha}-dirty`);
+    expect(resolveCommitSha(headSha, { isDirty: false })).toBe(headSha);
+    expect(() => resolveCommitSha(headSha, { isDirty: true })).toThrow(/uncommitted changes/);
+    expect(resolveCommitSha(headSha, { isDirty: true, allowDirty: true })).toBe(`${headSha}-dirty`);
+    expect(resolveCommitSha(`${headSha}-dirty`, { isDirty: true, allowDirty: true })).toBe(`${headSha}-dirty`);
     expect(parseDeployArgs(['--commit', '2630eda', '--dry-run', '--allow-dirty'])).toEqual({
       commit: '2630eda',
       dryRun: true,

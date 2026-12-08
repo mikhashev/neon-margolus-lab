@@ -291,9 +291,13 @@ function formatHypothesisVerdictRow(
   if (hypothesisVerdict !== 'holds' && hypothesisVerdict !== 'fails') {
     return '| Hypothesis | not assessed: the numbers reproduce; whether the hypothesis holds is not checked (ADR-001) |';
   }
-  const observed = (clauseResults ?? []).map((clause, index) =>
-    clause.observed === undefined ? null : `${sanitizeCodeSpan(clause.id ?? `clause[${index}]`)}=${formatScalar(clause.observed)}`,
-  );
+  const observed = (clauseResults ?? []).map((clause, index) => {
+    if (clause.observed === undefined) return null;
+    const base = `${sanitizeCodeSpan(clause.id ?? `clause[${index}]`)}=${formatScalar(clause.observed)}`;
+    return clause.tolerance !== undefined && clause.tolerance > 0
+      ? `${base} (±${formatScalar(clause.tolerance)})`
+      : base;
+  });
   const observedText = observed.some((entry) => entry !== null) ? `; observed ${observed.filter((entry) => entry !== null).join(', ')}` : '';
   if (hypothesisForm === 'ensemble') {
     const registration = ensemble?.preregistered ? 'preregistered' : 'not preregistered';

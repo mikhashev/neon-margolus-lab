@@ -14,7 +14,9 @@ import type { SubmissionClaimedMetrics } from './submission.ts';
 
 export const MIN_REPLAY_CONDITION_TOLERANCE = 1e-5;
 export const MIN_ENTROPY_CONDITION_TOLERANCE = 1e-4;
-export const MAX_CONDITION_TOLERANCE = 10;
+export const RELATIVE_CONDITION_TOLERANCE_CAP = 0.01;
+export const MAX_INTEGER_CONDITION_TOLERANCE = 0.5;
+export const MAX_MATCH_TOLERANCE = 1;
 export const MAX_CONDITION_CLAUSES = 64;
 /** ADR-002 D6: an ensemble is one record, so its plan is bounded in members. */
 export const MAX_ENSEMBLE_MEMBERS = 512;
@@ -166,6 +168,7 @@ export interface ClauseEvaluationResult {
   id?: string;
   observed: ConditionScalar | undefined;
   expected?: ConditionScalar;
+  tolerance?: number;
   holds: boolean;
   error?: string;
 }
@@ -212,7 +215,6 @@ const ALLOWED_CLAIMED_PATHS = new Set<string>([
   'stepCount',
   'nextPhase',
   'liveCells',
-  'stateHash',
   'ruleOrder',
   'isReversible',
   'isParticleConserving',
@@ -254,6 +256,57 @@ const ALLOWED_CLAIMED_PATHS = new Set<string>([
   'physics.loschmidtEcho.maxHammingDistance',
   'physics.loschmidtEcho.finalDamageFraction',
   'physics.loschmidtEcho.meanDamageFraction',
+]);
+
+const INTEGER_CLAIMED_PATHS = new Set<string>([
+  'stepCount',
+  'nextPhase',
+  'liveCells',
+  'ruleOrder',
+  'activePerimeterEdges',
+  'physics.canonicalPx',
+  'physics.canonicalPy',
+  'physics.displacementJx',
+  'physics.displacementJy',
+  'physics.componentCount4',
+  'physics.maxComponentSize4',
+  'physics.radialBinCount',
+  'physics.tracking.deltaSteps',
+  'physics.tracking.matchedCount',
+  'physics.tracking.unmatchedBefore',
+  'physics.tracking.unmatchedAfter',
+  'physics.tracking.unwrapStride',
+  'physics.tracking.connectivity',
+  'physics.modeDiffusion.modeIndex',
+  'physics.modeDiffusion.steps',
+  'physics.modeDiffusion.sampleEvery',
+  'physics.modeDiffusion.trials',
+  'physics.loschmidtEcho.steps',
+  'physics.loschmidtEcho.perturbCoord.x',
+  'physics.loschmidtEcho.perturbCoord.y',
+  'physics.loschmidtEcho.finalHammingDistance',
+  'physics.loschmidtEcho.maxHammingDistance',
+]);
+
+const INTEGER_LEAF_FIELDS = new Set<string>([
+  'firstRecurrenceStep',
+  'minLiveCells',
+  'maxLiveCells',
+  'stepCount',
+  'liveCells',
+  'order',
+  'steps',
+  'matchedCount',
+  'unmatchedBefore',
+  'unmatchedAfter',
+  'windingX',
+  'windingY',
+  'finalHammingDistance',
+  'maxHammingDistance',
+  'trials',
+  'modeIndex',
+  'mismatchedCells',
+  'activePerimeterEdges',
 ]);
 
 const ALLOWED_COMMAND_LOG_OPS = new Set<string>([
@@ -349,17 +402,36 @@ export function getMinConditionTolerance(source: ConditionSource, pathStr?: stri
   return MIN_REPLAY_CONDITION_TOLERANCE;
 }
 
+export function getMaxConditionTolerance(
+  source: ConditionSource,
+  pathStr: string | undefined,
+  expectedValue: number,
+): number {
+  const relCap = RELATIVE_CONDITION_TOLERANCE_CAP * Math.max(Math.abs(expectedValue), 1);
+  const leaf = pathStr ? pathStr.split('.').pop()!.replace(/\[\d+\]$/, '') : undefined;
+  const isIntegerMetric =
+    (source.kind === 'claimed' && pathStr !== undefined && INTEGER_CLAIMED_PATHS.has(pathStr)) ||
+    (source.kind === 'aggregate' && source.fn === 'count') ||
+    (leaf !== undefined && INTEGER_LEAF_FIELDS.has(leaf));
+  return isIntegerMetric ? Math.min(MAX_INTEGER_CONDITION_TOLERANCE, relCap) : relCap;
+}
+
 function validateToleranceValue(
   tol: unknown,
   minTol: number,
+  maxTol: number | undefined,
   label: string,
   errors: string[],
 ): void {
   if (tol === undefined) return;
-  if (typeof tol !== 'number' || !Number.isFinite(tol) || tol < minTol || tol > MAX_CONDITION_TOLERANCE) {
-    errors.push(
-      `${label} must be a finite number within [${minTol}, ${MAX_CONDITION_TOLERANCE}].`,
-    );
+  if (
+    typeof tol !== 'number' ||
+    !Number.isFinite(tol) ||
+    tol < minTol ||
+    (maxTol !== undefined && tol > maxTol)
+  ) {
+    const upperBound = maxTol !== undefined ? String(maxTol) : 'unbounded (checked against expected value)';
+    errors.push(`${label} must be a finite number within [${minTol}, ${upperBound}].`);
   }
 }
 
@@ -378,6 +450,8 @@ function canonicalizeRuleFilter(rawRule: string): string | null {
 
 function validateAggregatePredicate(
   rawPred: unknown,
+  source: ConditionSource,
+  pathStr: string | undefined,
   label: string,
   errors: string[],
 ): boolean {
@@ -397,7 +471,16 @@ function validateAggregatePredicate(
     errors.push(`${label}.value must be a finite number when op is "${rawPred.op}".`);
     return false;
   }
-  validateToleranceValue(rawPred.tolerance, MIN_REPLAY_CONDITION_TOLERANCE, `${label}.tolerance`, errors);
+  if (rawPred.tolerance !== undefined) {
+    if (rawPred.op === 'lt' || rawPred.op === 'gt') {
+      errors.push(`${label}.tolerance is not allowed with strict comparator "${rawPred.op}"; use "le"/"ge" or omit tolerance.`);
+    } else if (typeof rawPred.value !== 'number') {
+      errors.push(`${label}.tolerance is allowed only for numeric comparisons.`);
+    } else {
+      const maxTol = getMaxConditionTolerance(source, pathStr, rawPred.value);
+      validateToleranceValue(rawPred.tolerance, MIN_REPLAY_CONDITION_TOLERANCE, maxTol, `${label}.tolerance`, errors);
+    }
+  }
   return true;
 }
 
@@ -422,7 +505,7 @@ function validateCommandLogSelectorFields(
       typeof obj.matchTolerance !== 'number' ||
       !Number.isFinite(obj.matchTolerance) ||
       obj.matchTolerance < 0 ||
-      obj.matchTolerance > MAX_CONDITION_TOLERANCE
+      obj.matchTolerance > MAX_MATCH_TOLERANCE
     ) {
       return 'E_INVALID_CONDITION_SCHEMA';
     }
@@ -496,7 +579,6 @@ export function validateConditionClauses(
 
     const src = raw.source;
     const minTol = getMinConditionTolerance(src as ConditionSource, typeof raw.path === 'string' ? raw.path : undefined);
-    validateToleranceValue(raw.tolerance, minTol, `${label}.tolerance`, errors);
 
     if (src.kind === 'claimed') {
       if (options?.forbidClaimed) {
@@ -541,19 +623,31 @@ export function validateConditionClauses(
           firstCode = selErr;
           errors.push(`${label}.source.over specifies an unsupported commandLog selector (${String(src.over.op)}).`);
         }
-        if (src.fn !== 'count') {
+        if (src.fn !== 'count' || src.over.predicate !== undefined) {
           if (typeof raw.path !== 'string' || !parsePathSegments(raw.path)) {
-            errors.push(`${label}.path is required when aggregate.fn is "${String(src.fn)}".`);
+            errors.push(`${label}.path is required when aggregate.fn is "${String(src.fn)}"${src.over.predicate !== undefined ? ' with predicate' : ''}.`);
           }
         }
         if (src.fn === 'share') {
           if (src.over.predicate === undefined) {
             errors.push(`${label}.source.over.predicate is required for aggregate.fn="share".`);
           } else {
-            validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+            validateAggregatePredicate(
+              src.over.predicate,
+              src as ConditionSource,
+              typeof raw.path === 'string' ? raw.path : undefined,
+              `${label}.source.over.predicate`,
+              errors,
+            );
           }
         } else if (src.over.predicate !== undefined) {
-          validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+          validateAggregatePredicate(
+            src.over.predicate,
+            src as ConditionSource,
+            typeof raw.path === 'string' ? raw.path : undefined,
+            `${label}.source.over.predicate`,
+            errors,
+          );
         }
       } else if (src.over.kind === 'refs') {
         if (!Array.isArray(src.over.refs) || src.over.refs.length < 1) {
@@ -566,7 +660,13 @@ export function validateConditionClauses(
           }
         }
         if (src.over.predicate !== undefined) {
-          validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+          validateAggregatePredicate(
+            src.over.predicate,
+            src as ConditionSource,
+            undefined,
+            `${label}.source.over.predicate`,
+            errors,
+          );
         }
       } else if (src.over.kind === 'members') {
         if (!options?.allowMembers) {
@@ -582,7 +682,22 @@ export function validateConditionClauses(
           errors.push(`${label}.source.over.metric must be a valid metric path.`);
         }
         if (src.over.predicate !== undefined) {
-          validateAggregatePredicate(src.over.predicate, `${label}.source.over.predicate`, errors);
+          const predMetric =
+            typeof src.over.metric === 'string'
+              ? src.over.metric
+              : typeof raw.path === 'string'
+                ? raw.path
+                : undefined;
+          if (!predMetric || !parsePathSegments(predMetric)) {
+            errors.push(`${label}.source.over.metric (or clause path) must be a valid metric path when predicate is specified.`);
+          }
+          validateAggregatePredicate(
+            src.over.predicate,
+            src as ConditionSource,
+            predMetric,
+            `${label}.source.over.predicate`,
+            errors,
+          );
         }
       } else {
         errors.push(`${label}.source.over.kind "${String(src.over.kind)}" is not supported.`);
@@ -603,6 +718,9 @@ export function validateConditionClauses(
       }
       if (raw.op !== undefined || raw.value !== undefined || raw.rhsRef !== undefined || raw.scale !== undefined) {
         errors.push(`${label} with bindOnly=true cannot specify op, value, rhsRef, or scale.`);
+      }
+      if (raw.tolerance !== undefined) {
+        errors.push(`${label} with bindOnly=true cannot specify "tolerance".`);
       }
     } else {
       if (typeof raw.op !== 'string' || !VALID_OPS.has(raw.op as ConditionOp)) {
@@ -626,6 +744,28 @@ export function validateConditionClauses(
           errors.push(`${label}.scale is allowed only with "rhsRef".`);
         } else if (typeof raw.scale !== 'number' || !Number.isFinite(raw.scale)) {
           errors.push(`${label}.scale must be a finite number.`);
+        }
+      }
+      if (raw.tolerance !== undefined) {
+        if (raw.op === 'lt' || raw.op === 'gt') {
+          errors.push(`${label}.tolerance is not allowed with strict comparator "${raw.op}"; use "le"/"ge" or omit tolerance.`);
+        } else if (hasValue && typeof raw.value !== 'number') {
+          errors.push(`${label}.tolerance is allowed only for numeric comparisons.`);
+        } else {
+          const pathForTol =
+            src.kind === 'aggregate' &&
+            isPlainRecord(src.over) &&
+            src.over.kind === 'members' &&
+            typeof src.over.metric === 'string'
+              ? src.over.metric
+              : typeof raw.path === 'string'
+                ? raw.path
+                : undefined;
+          const maxTol =
+            typeof raw.value === 'number'
+              ? getMaxConditionTolerance(src as ConditionSource, pathForTol, raw.value)
+              : undefined;
+          validateToleranceValue(raw.tolerance, minTol, maxTol, `${label}.tolerance`, errors);
         }
       }
     }
@@ -940,13 +1080,16 @@ export function estimateCheckableHypothesisCellSteps(
   width: number,
   height: number,
   rawHypothesis: unknown,
+  initialDims?: { width: number; height: number },
 ): number {
   if (!isPlainRecord(rawHypothesis) || !Array.isArray(rawHypothesis.clauses)) return 0;
   let total = 0;
   for (const clause of rawHypothesis.clauses) {
     if (!isPlainRecord(clause) || !isPlainRecord(clause.source)) continue;
     if (clause.source.kind === 'runOp' && isPlainRecord(clause.source.command)) {
-      total += estimateSingleCommandCellSteps(width, height, clause.source.command);
+      const dims =
+        clause.source.state === 'initial' && initialDims ? initialDims : { width, height };
+      total += estimateSingleCommandCellSteps(dims.width, dims.height, clause.source.command);
     }
   }
   return total;
@@ -1250,6 +1393,26 @@ export function evaluateConditionClauses(
           errMsg = `rhsRef "${clause.rhsRef}" did not produce a finite numeric value.`;
         } else {
           expected = refVal * (clause.scale ?? 1);
+          if (clause.tolerance !== undefined) {
+            const pathForTol =
+              clause.source.kind === 'aggregate' &&
+              clause.source.over.kind === 'members' &&
+              clause.source.over.metric !== undefined
+                ? clause.source.over.metric
+                : clause.path;
+            const maxTol = getMaxConditionTolerance(clause.source, pathForTol, expected);
+            if (clause.tolerance > maxTol) {
+              return {
+                ok: false,
+                code: 'E_INVALID_CONDITION_SCHEMA',
+                errors: [
+                  `Clause "${clause.id ?? '<unnamed>'}" tolerance ${clause.tolerance} exceeds maximum ${maxTol} for computed rhsRef value ${expected}.`,
+                ],
+                holds: false,
+                clauseResults: [],
+              };
+            }
+          }
           const tol = clause.tolerance ?? getMinConditionTolerance(clause.source, clause.path);
           holds = compareScalar(obsScalar, clause.op!, expected, tol);
         }
@@ -1266,6 +1429,7 @@ export function evaluateConditionClauses(
       ...(clause.id ? { id: clause.id } : {}),
       observed: obsScalar,
       ...(expected !== undefined ? { expected } : {}),
+      ...(clause.tolerance !== undefined && clause.tolerance > 0 ? { tolerance: clause.tolerance } : {}),
       holds,
       ...(errMsg ? { error: errMsg } : {}),
     };

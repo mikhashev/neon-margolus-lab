@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import tasksCatalogJson from '../public/benchmarks/tasks.json';
@@ -13,10 +15,13 @@ import {
 } from '../src/core/rules.ts';
 import {
   type BenchmarkTaskConditionSpec,
+  MAX_EDGE_CELL_STEPS,
   type PresetReproduction,
   type SparseReproduction,
   type SubmissionBenchmarkRun,
   buildSubmissionFromEngine,
+  estimateSubmissionCellSteps,
+  formatSubmissionIssueMarkdown,
   toCommunityIndexEntry,
   verifySubmission,
 } from '../src/core/submission.ts';
@@ -100,7 +105,40 @@ describe('Declarative Condition Language, CheckableHypothesis & Verifier-Compute
     const golovaRes = verifySubmission(golovaRaw, { benchmarkTasks: BENCHMARK_TASKS });
     expect(golovaRes.valid).toBe(true);
     expect(golovaRes.computedBenchmarkOutcome).toBe('pass');
+    expect(golovaRes.benchmarkOutcomeSource).toBe('verifier');
     expect(golovaRes.submittedBenchmarkOutcome).toBe('pass');
+
+    // Submitted outcome:"fail" on Golova is upgraded by verifier to outcome:"pass", outcomeSource:"verifier"
+    const golovaFalseFail = structuredClone(golovaRaw);
+    golovaFalseFail.benchmarkRun.outcome = 'fail';
+    const falseFailRes = verifySubmission(golovaFalseFail, { benchmarkTasks: BENCHMARK_TASKS });
+    expect(falseFailRes.valid).toBe(true);
+    expect(falseFailRes.computedBenchmarkOutcome).toBe('pass');
+    expect(falseFailRes.benchmarkOutcomeSource).toBe('verifier');
+    const falseFailIndex = toCommunityIndexEntry(
+      falseFailRes.submission!,
+      'experiments/community/golova-fail.json',
+      { computedBenchmarkOutcome: falseFailRes.computedBenchmarkOutcome },
+    );
+    expect(falseFailIndex.benchmarkSummary?.outcome).toBe('pass');
+    expect(falseFailIndex.benchmarkSummary?.submittedOutcome).toBe('fail');
+    expect(falseFailIndex.benchmarkSummary?.outcomeSource).toBe('verifier');
+
+    // Submitted outcome:"timeout" / "error" are preserved with outcomeSource:"self-reported"
+    const golovaTimeout = structuredClone(golovaRaw);
+    golovaTimeout.benchmarkRun.outcome = 'timeout';
+    const timeoutRes = verifySubmission(golovaTimeout, { benchmarkTasks: BENCHMARK_TASKS });
+    expect(timeoutRes.valid).toBe(true);
+    expect(timeoutRes.computedBenchmarkOutcome).toBeUndefined();
+    expect(timeoutRes.benchmarkOutcomeSource).toBe('self-reported');
+    const timeoutIndex = toCommunityIndexEntry(
+      timeoutRes.submission!,
+      'experiments/community/golova-timeout.json',
+      { computedBenchmarkOutcome: timeoutRes.computedBenchmarkOutcome },
+    );
+    expect(timeoutIndex.benchmarkSummary?.outcome).toBe('timeout');
+    expect(timeoutIndex.benchmarkSummary?.submittedOutcome).toBe('timeout');
+    expect(timeoutIndex.benchmarkSummary?.outcomeSource).toBe('self-reported');
   });
 
   it('rejects forged task initialState and downgrades false outcome:"pass" on real task initialState with benchmark-fail label', async () => {
@@ -294,14 +332,28 @@ describe('Declarative Condition Language, CheckableHypothesis & Verifier-Compute
     expect(honestCheck.valid).toBe(true);
     expect(honestCheck.computedBenchmarkOutcome).toBe('pass');
 
-    // Preserves 'error' and 'timeout' when explicitly submitted on valid log
+    // Preserves 'error' and 'timeout' as self-reported rather than attributing them to the verifier
     const errSub = structuredClone(honestBundle.submission);
     errSub.benchmarkRun!.outcome = 'error';
-    expect(verifySubmission(errSub, { benchmarkTasks: BENCHMARK_TASKS }).computedBenchmarkOutcome).toBe('error');
+    const errCheck = verifySubmission(errSub, { benchmarkTasks: BENCHMARK_TASKS });
+    expect(errCheck.computedBenchmarkOutcome).toBeUndefined();
+    expect(errCheck.benchmarkOutcomeSource).toBe('self-reported');
+    const errEntry = toCommunityIndexEntry(errCheck.submission!, 'experiments/community/err.json', {
+      computedBenchmarkOutcome: errCheck.computedBenchmarkOutcome,
+    });
+    expect(errEntry.benchmarkSummary?.outcome).toBe('error');
+    expect(errEntry.benchmarkSummary?.outcomeSource).toBe('self-reported');
 
     const timeoutSub = structuredClone(honestBundle.submission);
     timeoutSub.benchmarkRun!.outcome = 'timeout';
-    expect(verifySubmission(timeoutSub, { benchmarkTasks: BENCHMARK_TASKS }).computedBenchmarkOutcome).toBe('timeout');
+    const timeoutCheck = verifySubmission(timeoutSub, { benchmarkTasks: BENCHMARK_TASKS });
+    expect(timeoutCheck.computedBenchmarkOutcome).toBeUndefined();
+    expect(timeoutCheck.benchmarkOutcomeSource).toBe('self-reported');
+    const timeoutEntry = toCommunityIndexEntry(timeoutCheck.submission!, 'experiments/community/to.json', {
+      computedBenchmarkOutcome: timeoutCheck.computedBenchmarkOutcome,
+    });
+    expect(timeoutEntry.benchmarkSummary?.outcome).toBe('timeout');
+    expect(timeoutEntry.benchmarkSummary?.outcomeSource).toBe('self-reported');
 
     // Omitting one perturbation point downgrades outcome:"pass" to computedBenchmarkOutcome:"fail"
     const incompleteLog = honestLog.filter(
@@ -567,17 +619,246 @@ describe('Declarative Condition Language, CheckableHypothesis & Verifier-Compute
     };
     expect(verifySubmission(tooLooseTol).errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
 
-    // Strict lt / gt: observed === expected must NOT hold even with nonzero tolerance
+    // Relative / per-metric tolerance caps (#200 #2, #211 #2)
+    const entropyTooLoose = structuredClone(passingBundle.submission) as unknown as Record<string, unknown>;
+    entropyTooLoose.checkableHypothesis = {
+      form: 'replay',
+      clauses: [{ source: { kind: 'claimed' }, path: 'blockEntropyBits', op: 'ge', value: 9.9, tolerance: 10 }],
+    };
+    expect(verifySubmission(entropyTooLoose).errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+
+    const normalizedMetricTooLoose = structuredClone(passingBundle.submission) as unknown as Record<string, unknown>;
+    normalizedMetricTooLoose.checkableHypothesis = {
+      form: 'replay',
+      clauses: [
+        {
+          source: { kind: 'runOp', state: 'final', command: { op: 'measureDiffusion', steps: 20, trials: 1 } },
+          path: 'rSquared',
+          op: 'ge',
+          value: 0.9,
+          tolerance: 0.5,
+        },
+      ],
+    };
+    expect(verifySubmission(normalizedMetricTooLoose).errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+
+    const normalizedMetricWithinCap = evaluateConditionClauses(
+      [
+        {
+          id: 'entropy_ok',
+          source: { kind: 'claimed' },
+          path: 'blockEntropyBits',
+          op: 'ge',
+          value: 0,
+          tolerance: 0.01,
+        },
+      ],
+      { recomputed: passCheck.recomputed!, finalEngine: engine },
+    );
+    expect(normalizedMetricWithinCap.ok).toBe(true);
+    expect(normalizedMetricWithinCap.holds).toBe(true);
+    expect(normalizedMetricWithinCap.clauseResults[0].tolerance).toBe(0.01);
+
+    const intTooLoose = structuredClone(passingBundle.submission) as unknown as Record<string, unknown>;
+    intTooLoose.checkableHypothesis = {
+      form: 'replay',
+      clauses: [{ source: { kind: 'claimed' }, path: 'liveCells', op: 'eq', value: 1000, tolerance: 0.6 }],
+    };
+    expect(verifySubmission(intTooLoose).errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+
+    const intWithinCap = evaluateConditionClauses(
+      [{ id: 'live_ok', source: { kind: 'claimed' }, path: 'liveCells', op: 'eq', value: 1, tolerance: 0.01 }],
+      { recomputed: passCheck.recomputed!, finalEngine: engine },
+    );
+    expect(intWithinCap.ok).toBe(true);
+    expect(intWithinCap.holds).toBe(true);
+
+    // rhsRef tolerance cap enforced after expected value resolution
+    const rhsTooLoose = evaluateConditionClauses(
+      [
+        { id: 'base_cells', source: { kind: 'claimed' }, path: 'liveCells', bindOnly: true },
+        {
+          id: 'bad_rhs_tol',
+          source: { kind: 'claimed' },
+          path: 'liveCells',
+          op: 'le',
+          rhsRef: 'base_cells',
+          tolerance: 0.2,
+        },
+      ],
+      { recomputed: passCheck.recomputed!, finalEngine: engine },
+    );
+    expect(rhsTooLoose.ok).toBe(false);
+    expect(rhsTooLoose.code).toBe('E_INVALID_CONDITION_SCHEMA');
+
+    // lt / gt reject explicit tolerance (both clause and aggregate predicate)
+    const ltWithTol = structuredClone(passingBundle.submission) as unknown as Record<string, unknown>;
+    ltWithTol.checkableHypothesis = {
+      form: 'replay',
+      clauses: [{ source: { kind: 'claimed' }, path: 'liveCells', op: 'lt', value: 2, tolerance: 0.001 }],
+    };
+    expect(verifySubmission(ltWithTol).errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+
+    const predLtWithTol = structuredClone(passingBundle.submission) as unknown as Record<string, unknown>;
+    predLtWithTol.checkableHypothesis = {
+      form: 'replay',
+      clauses: [
+        {
+          source: {
+            kind: 'aggregate',
+            fn: 'count',
+            over: {
+              kind: 'commandLog',
+              op: 'measureLoschmidtEcho',
+              predicate: { op: 'gt', value: 1, tolerance: 0.001 },
+            },
+          },
+          path: 'finalHammingDistance',
+          op: 'eq',
+          value: 0,
+        },
+      ],
+    };
+    expect(verifySubmission(predLtWithTol).errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+
+    // Strict lt / gt without tolerance: observed === expected must NOT hold
     const strictCheck = evaluateConditionClauses(
       [
-        { source: { kind: 'claimed' }, path: 'liveCells', op: 'lt', value: 1, tolerance: 0.5 },
-        { source: { kind: 'claimed' }, path: 'liveCells', op: 'gt', value: 1, tolerance: 0.5 },
+        { source: { kind: 'claimed' }, path: 'liveCells', op: 'lt', value: 1 },
+        { source: { kind: 'claimed' }, path: 'liveCells', op: 'gt', value: 1 },
       ],
       { recomputed: passCheck.recomputed!, finalEngine: engine },
     );
     expect(strictCheck.ok).toBe(true);
     expect(strictCheck.holds).toBe(false);
     expect(strictCheck.clauseResults.map((c) => c.holds)).toEqual([false, false]);
+
+    // Unreachable conditions rejected (#200 #5)
+    const stateHashClaimed = structuredClone(passingBundle.submission) as unknown as Record<string, unknown>;
+    stateHashClaimed.checkableHypothesis = {
+      form: 'replay',
+      clauses: [{ source: { kind: 'claimed' }, path: 'stateHash', op: 'eq', value: 1 }],
+    };
+    expect(verifySubmission(stateHashClaimed).errorCode).toBe('E_UNKNOWN_CONDITION_METRIC');
+
+    const countPredWithoutPath = structuredClone(passingBundle.submission) as unknown as Record<
+      string,
+      unknown
+    >;
+    countPredWithoutPath.checkableHypothesis = {
+      form: 'replay',
+      clauses: [
+        {
+          source: {
+            kind: 'aggregate',
+            fn: 'count',
+            over: { kind: 'commandLog', op: 'getState', predicate: { op: 'eq', value: 1 } },
+          },
+          op: 'eq',
+          value: 0,
+        },
+      ],
+    };
+    expect(verifySubmission(countPredWithoutPath).errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+
+    // runOp state:"initial" billed against benchmarkRun.initialState dimensions (#200 #4)
+    const shrinkingEngine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
+    applyPreset(shrinkingEngine, 'single', 'shrink-seed', 0);
+    const shrinkInitial: PresetReproduction = {
+      mode: 'preset',
+      width: 512,
+      height: 512,
+      preset: 'single',
+      seed: 'shrink-seed',
+      density: 0,
+      rule: [...BASE_RULE],
+      steps: 0,
+    };
+    const shrinkBundle = buildSubmissionFromEngine(
+      shrinkingEngine,
+      { seed: 'shrink-seed', density: 0, preset: 'single', edited: false },
+      {
+        title: 'Initial 512 shrinking to final 64 budget test',
+        author: 'budget-tester',
+        authorType: 'agent',
+        hypothesis: 'runOp state=initial on 512x512 initial state is billed at 512x512 even when final lattice is 64x64.',
+        labVersion: '2.3.0',
+        checkableHypothesis: {
+          form: 'replay',
+          clauses: [
+            {
+              source: {
+                kind: 'runOp',
+                state: 'initial',
+                command: { op: 'measureTrajectory', steps: 200 },
+              },
+              path: 'minLiveCells',
+              op: 'eq',
+              value: 1,
+            },
+          ],
+        },
+        benchmarkRun: {
+          taskId: 'custom-shrink-task',
+          taskPrompt: 'Shrink 512 to 64.',
+          seed: 'shrink-seed',
+          initialState: shrinkInitial,
+          commandLog: [
+            { command: { op: 'setField', size: 64, preset: 'single', seed: 'shrink-seed', density: 0 }, ok: true },
+          ],
+        },
+      },
+    );
+    const shrinkEstimate = estimateSubmissionCellSteps(shrinkBundle.submission);
+    expect(shrinkEstimate).not.toBeNull();
+    // 512 * 512 * 200 (measureTrajectory restore=true adds 200 or 200*2? 52,428,800+) > 25M edge limit
+    expect(shrinkEstimate!).toBeGreaterThan(MAX_EDGE_CELL_STEPS);
+
+    // Nonzero tolerance is rendered in --verify-issue Markdown verdict line (#211 #2)
+    const toleratedBundle = buildSubmissionFromEngine(
+      engine,
+      { seed: 'hyp-test', density: 0, preset: 'single', edited: false },
+      {
+        title: 'Nonzero tolerance display check',
+        author: 'tol-author',
+        authorType: 'human',
+        hypothesis: 'Block entropy stays close to zero with explicit 0.01 tolerance displayed in CI report.',
+        labVersion: '2.3.0',
+        checkableHypothesis: {
+          form: 'replay',
+          clauses: [
+            {
+              id: 'entropy_tol',
+              source: { kind: 'claimed' },
+              path: 'blockEntropyBits',
+              op: 'ge',
+              value: 0,
+              tolerance: 0.01,
+            },
+          ],
+        },
+      },
+    );
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-tol-report-'));
+    try {
+      const reportFile = path.join(tmpDir, 'report.md');
+      execFileSync(
+        process.execPath,
+        ['scripts/verify-submissions.ts', '--verify-issue', '--report-file', reportFile],
+        {
+          cwd: process.cwd(),
+          env: {
+            ...process.env,
+            ISSUE_BODY: formatSubmissionIssueMarkdown(toleratedBundle.submission),
+          },
+          encoding: 'utf8',
+        },
+      );
+      const report = fs.readFileSync(reportFile, 'utf8');
+      expect(report).toContain('entropy_tol=0.0111740 (±0.0100000)');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
 
     // taskVersion mismatch against benchmarkTasks is rejected
     const torusTask = getTask('torus-winding-speedometer-v1');
