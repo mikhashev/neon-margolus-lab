@@ -103,6 +103,16 @@ An ensemble whose plan is not in such a commit is still an ensemble, published a
 line says "not preregistered". The word follows Nosek et al. (2018), "The preregistration
 revolution", PNAS 115, 2600-2606, [doi:10.1073/pnas.1708274114](https://doi.org/10.1073/pnas.1708274114):
 the plan is fixed before the outcome is seen, which separates a prediction from a postdiction.
+  - *Amendment (2026-12-08; raised by Zcode in team chat #234, proposed by CC in #236, agreed by
+    Mike in #237):* a plan also states what was and was not known in advance: whether exploratory
+    runs on the same rules preceded it. A plan on `main` written after such runs is still
+    preregistered, and its line says so; the word claims no more blindness than there was. The
+    trigger: the five-rule Loschmidt echo task 2.0.0 fixed its 0.75 threshold (`94c999b`) after
+    exploratory probes on the same rules, per Zcode's reading of the file times. Nosek et al. (2018),
+    "Challenge 3: Data Are Preexisting": once the data have been observed, inference stays
+    diagnostic by "transparently reporting what was and was not known in advance about the
+    dataset". The statement is the plan author's own; the verifier can check that it is present,
+    not that it is true. The field that carries it has no code yet.
 
 **The falsifier of each form** (for review by Ark and Johnny; amended after #105, #106, #108). A form
 is checkable only if a concrete observation would make its verdict negative:

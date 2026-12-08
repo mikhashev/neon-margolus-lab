@@ -239,8 +239,8 @@ meanings.
 ### preregistered
 
 - **Met in:** rules, code, protocol
-- **Meaning:** Said of an ensemble whose plan (condition, threshold and members) sits in a commit that was on `main` before the submission arrived, either as a task in `tasks.json` or as a committed rule for deriving the members. A plan written inside the submission, or kept on a branch, is not preregistered. The verifier sets the field `preregistered` on an ensemble's result only for the first path; the second has no code yet.
-- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1); primary literature: Nosek, Ebersole, DeHaven & Mellor (2018), PNAS 115, 2600-2606, [doi:10.1073/pnas.1708274114](https://doi.org/10.1073/pnas.1708274114).
+- **Meaning:** Said of an ensemble whose plan (condition, threshold and members) sits in a commit that was on `main` before the submission arrived, either as a task in `tasks.json` or as a committed rule for deriving the members. A plan written inside the submission, or kept on a branch, is not preregistered. The plan also states what was and was not known in advance: whether exploratory runs on the same rules preceded it. A plan written after such runs is still preregistered, and its line says so; the statement is the plan author's, and the verifier can check only that it is present (ADR-002 D1 amendment, 2026-12-08). The verifier sets the field `preregistered` on an ensemble's result only for the first path; the second path and the field for the statement have no code yet.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D1 and its amendment); primary literature: Nosek, Ebersole, DeHaven & Mellor (2018), PNAS 115, 2600-2606, [doi:10.1073/pnas.1708274114](https://doi.org/10.1073/pnas.1708274114) (the disclosure of prior knowledge: section "Challenge 3: Data Are Preexisting").
 
 ### counterexample
 
