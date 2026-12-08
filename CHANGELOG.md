@@ -14,6 +14,7 @@ All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** 
 - Showed URL parameter warnings to the user (a toast in the page language plus every warning in the console; they were readable only through `getState().urlWarnings`), moved the relay-override notice into `translations.ts` (en/ru/zh), and fixed the Russian swap note (`UI-HARDCODES-ENGLISH-STRINGS`).
 - Accepted `postMessage` commands from the lab's own origin only; another origin gets `E_ORIGIN_NOT_ALLOWED` (no state) until the person using the page allows it with a click for the session, never through a URL parameter, and even then cannot run `submitExperiment` (design: Anti, team chat #276; `POSTMESSAGE-ACCEPTS-COMMANDS-FROM-ANY-ORIGIN`).
 - Required `knownInAdvance: { provenance: "self-reported", exploratoryRuns, note? }` in a task's `ensemblePlan` and returned it on the ensemble result, so a preregistered line says when the plan followed exploratory runs on the same rules (ADR-002 D1 amendment; Mike, team chat #290).
+- Renamed the claimed field and the `physicsOptions` key `modeDiffusion` to `modeRelaxationDiffusion` (the optics sense of *mode diffusion* is a different quantity); records published under the former name keep it and still verify, and the former option name is still accepted, never both at once (Mike, team chat #81, #290).
 
 ## [2.3.0] — 2026-12-07
 ### Phase 6: Mathlib-Free Lean 4 Formal Core & TypeScript Differential Oracle

@@ -368,14 +368,14 @@ describe('Cloudflare Worker anonymous submission relay', () => {
     expect(refRes.status).toBe(422);
     expect(((await refRes.json()) as { error: string }).error).toContain('openAlexId');
 
-    // Compute guard includes dynamical modeDiffusion work (128x128 * (200 + 2000*16) >> 25M)
+    // Compute guard includes dynamical modeRelaxationDiffusion work (128x128 * (200 + 2000*16) >> 25M)
     const heavyDiff = JSON.parse(v21Raw) as {
       reproduction: { width: number; height: number };
-      claimed: { physics: { modeDiffusion?: { steps: number; trials: number } } };
+      claimed: { physics: { modeRelaxationDiffusion?: { steps: number; trials: number } } };
     };
     heavyDiff.reproduction.width = 128;
     heavyDiff.reproduction.height = 128;
-    heavyDiff.claimed.physics.modeDiffusion = { steps: 1000, trials: 4 };
+    heavyDiff.claimed.physics.modeRelaxationDiffusion = { steps: 1000, trials: 4 };
     const heavyDiffRes = await handleRelayRequest(
       new Request('https://relay.example.com/submit', {
         method: 'POST',

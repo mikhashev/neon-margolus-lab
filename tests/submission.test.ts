@@ -351,7 +351,7 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     }
   });
 
-  it('embeds verified claimed.physics (radialBins + tracking/modeDiffusion/loschmidtEcho), references, and enforces unified hypothesis gate', () => {
+  it('embeds verified claimed.physics (radialBins + tracking/modeRelaxationDiffusion/loschmidtEcho), references, and enforces unified hypothesis gate', () => {
     const engine = new MargolusEngine({ width: 64, height: 64, rule: [...BASE_RULE] });
     applyPreset(engine, 'random', 'phys-sub-seed', 0.25);
 
@@ -375,7 +375,7 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
         labVersion: '2.1.0',
         physicsOptions: {
           radialBins: 6,
-          modeDiffusion: {
+          modeRelaxationDiffusion: {
             baseDensity: 0.25,
             modeIndex: 2,
             steps: 24,
@@ -398,8 +398,9 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     );
     expect(bundle.submission.claimed.physics?.radialBinCount).toBe(6);
     expect(bundle.submission.claimed.physics?.radialBins?.length).toBe(6);
-    expect(bundle.submission.claimed.physics?.modeDiffusion?.scope).toBe('rule-ensemble-probe');
-    expect(bundle.submission.claimed.physics?.modeDiffusion?.usesCurrentField).toBe(false);
+    expect(bundle.submission.claimed.physics?.modeRelaxationDiffusion?.scope).toBe('rule-ensemble-probe');
+    expect(bundle.submission.claimed.physics?.modeRelaxationDiffusion?.usesCurrentField).toBe(false);
+    expect(bundle.submission.claimed.physics?.modeDiffusion).toBeUndefined();
     expect(bundle.submission.claimed.physics?.loschmidtEcho?.steps).toBe(12);
     expect(bundle.submission.references?.length).toBe(1);
     expect(
@@ -430,8 +431,21 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
     expect(verifySubmission(badBins).errors.some((e) => e.includes('radialBins[0].meanS'))).toBe(true);
 
     const badDiff = JSON.parse(bundle.json) as typeof bundle.submission;
-    badDiff.claimed.physics!.modeDiffusion!.diffusionCoefficientD = 99;
-    expect(verifySubmission(badDiff).errors.some((e) => e.includes('modeDiffusion.diffusionCoefficientD'))).toBe(true);
+    badDiff.claimed.physics!.modeRelaxationDiffusion!.diffusionCoefficientD = 99;
+    expect(verifySubmission(badDiff).errors.some((e) => e.includes('modeRelaxationDiffusion.diffusionCoefficientD'))).toBe(true);
+
+    // Option A (Mike #290): a record published under the former name "modeDiffusion" still
+    // verifies, and is checked as strictly; a record may not carry both names
+    const legacy = JSON.parse(bundle.json) as typeof bundle.submission;
+    legacy.claimed.physics!.modeDiffusion = legacy.claimed.physics!.modeRelaxationDiffusion;
+    delete legacy.claimed.physics!.modeRelaxationDiffusion;
+    expect(verifySubmission(legacy, { requirePhysics: true }).errors).toEqual([]);
+    const legacyBad = structuredClone(legacy);
+    legacyBad.claimed.physics!.modeDiffusion!.diffusionCoefficientD = 99;
+    expect(verifySubmission(legacyBad).errors.some((e) => e.includes('physics.modeDiffusion.diffusionCoefficientD'))).toBe(true);
+    const both = JSON.parse(bundle.json) as typeof bundle.submission;
+    both.claimed.physics!.modeDiffusion = both.claimed.physics!.modeRelaxationDiffusion;
+    expect(verifySubmission(both).errors.join(' ')).toContain('carries both "modeRelaxationDiffusion"');
 
     const badEcho = JSON.parse(bundle.json) as typeof bundle.submission;
     badEcho.claimed.physics!.loschmidtEcho!.finalHammingDistance = 0;

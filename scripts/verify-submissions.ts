@@ -534,11 +534,12 @@ function runVerifyIssue(args: CliArgs): number {
                   `| Component Tracking (${c.physics.tracking.deltaSteps} steps) | matched=\`${c.physics.tracking.matchedCount}\`, \`p_tracked=(${c.physics.tracking.totalTrackedMomentum.px},${c.physics.tracking.totalTrackedMomentum.py})\` |`,
                 ]
               : []),
-            ...(c.physics.modeDiffusion
-              ? [
-                  `| Mode Diffusion (${c.physics.modeDiffusion.scope}) | \`D=${c.physics.modeDiffusion.diffusionCoefficientD.toFixed(6)}\`, \`R^2=${c.physics.modeDiffusion.rSquared.toFixed(6)}\` |`,
-                ]
-              : []),
+            ...[c.physics.modeRelaxationDiffusion ?? c.physics.modeDiffusion]
+              .filter((pd) => pd !== undefined)
+              .map(
+                (pd) =>
+                  `| Mode Relaxation Diffusion (${pd!.scope}) | \`D=${pd!.diffusionCoefficientD.toFixed(6)}\`, \`R^2=${pd!.rSquared.toFixed(6)}\` |`,
+              ),
             ...(c.physics.loschmidtEcho
               ? [
                   `| Loschmidt Echo (${c.physics.loschmidtEcho.steps} steps) | \`finalH=${c.physics.loschmidtEcho.finalHammingDistance}\`, \`maxH=${c.physics.loschmidtEcho.maxHammingDistance}\` |`,

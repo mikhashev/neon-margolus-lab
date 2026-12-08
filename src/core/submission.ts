@@ -196,6 +196,8 @@ export interface SubmissionPhysicsOptions {
     deltaSteps: number;
     connectivity?: 4 | 8;
   };
+  modeRelaxationDiffusion?: ModeDiffusionOptions;
+  /** Former name of `modeRelaxationDiffusion`, still accepted (Mike, team chat #81, #290). */
   modeDiffusion?: ModeDiffusionOptions;
   loschmidtEcho?: {
     steps: number;
@@ -315,8 +317,30 @@ export interface SubmissionClaimedPhysics {
   radialBinCount?: number;
   radialBins?: StructureFactorRadialBin[];
   tracking?: SubmissionClaimedTracking;
+  modeRelaxationDiffusion?: SubmissionClaimedDiffusion;
+  /**
+   * The name records published before 2.5.0 carry for `modeRelaxationDiffusion`: read and verified
+   * forever, never written (option A of team chat #286, Mike #290; a record is never rewritten).
+   */
   modeDiffusion?: SubmissionClaimedDiffusion;
   loschmidtEcho?: SubmissionClaimedLoschmidtEcho;
+}
+
+/** The key under which a record's physics holds the relaxation-diffusion probe, new name first. */
+export type RelaxationDiffusionKey = 'modeRelaxationDiffusion' | 'modeDiffusion';
+
+/** The probe result a record claims, under whichever of its two names the record uses. */
+export function claimedRelaxationDiffusion(
+  physics: Partial<Record<RelaxationDiffusionKey, unknown>> | undefined,
+): { key: RelaxationDiffusionKey; value: unknown } | undefined {
+  if (!physics) return undefined;
+  if (physics.modeRelaxationDiffusion !== undefined) {
+    return { key: 'modeRelaxationDiffusion', value: physics.modeRelaxationDiffusion };
+  }
+  if (physics.modeDiffusion !== undefined) {
+    return { key: 'modeDiffusion', value: physics.modeDiffusion };
+  }
+  return undefined;
 }
 
 export interface SubmissionClaimedMetrics {
@@ -1013,7 +1037,7 @@ export function classifySubmissionVerification(sub: ExperimentSubmissionV1): {
     if (phys.tracking) {
       verifiedLayers.push('component-tracking');
     }
-    if (phys.modeDiffusion) {
+    if (claimedRelaxationDiffusion(phys)) {
       verifiedLayers.push('mode-diffusion');
     }
     if (phys.loschmidtEcho) {
@@ -1024,7 +1048,7 @@ export function classifySubmissionVerification(sub: ExperimentSubmissionV1): {
     verifiedLayers.push('command-replay');
   }
 
-  const hasDynamical = Boolean(phys && (phys.tracking || phys.modeDiffusion || phys.loschmidtEcho));
+  const hasDynamical = Boolean(phys && (phys.tracking || claimedRelaxationDiffusion(phys) || phys.loschmidtEcho));
   const verificationTier: SubmissionVerificationTier = sub.benchmarkRun
     ? 'benchmark-replayed'
     : hasDynamical
@@ -1077,9 +1101,15 @@ function extractClaimedPhysics(
     };
   }
 
-  if (opts?.modeDiffusion) {
-    const diff = measureModeDiffusion(engine, opts.modeDiffusion);
-    result.modeDiffusion = {
+  if (opts?.modeRelaxationDiffusion !== undefined && opts?.modeDiffusion !== undefined) {
+    throw new Error(
+      'physicsOptions carries both "modeRelaxationDiffusion" and its former name "modeDiffusion"; pass one.',
+    );
+  }
+  const diffusionOptions = opts?.modeRelaxationDiffusion ?? opts?.modeDiffusion;
+  if (diffusionOptions) {
+    const diff = measureModeDiffusion(engine, diffusionOptions);
+    result.modeRelaxationDiffusion = {
       scope: diff.scope,
       usesCurrentField: diff.usesCurrentField,
       baseDensity: diff.baseDensity,
@@ -1384,8 +1414,9 @@ export function estimateSubmissionCellSteps(
         dynamicalSteps += ds;
       }
     }
-    if (isPlainObject(p.modeDiffusion)) {
-      const md = p.modeDiffusion;
+    const claimedDiffusion = claimedRelaxationDiffusion(p)?.value;
+    if (isPlainObject(claimedDiffusion)) {
+      const md = claimedDiffusion;
       if (
         typeof md.steps === 'number' &&
         Number.isFinite(md.steps) &&
@@ -1535,11 +1566,11 @@ export function formatSubmissionIssueMarkdown(
                 `- **Tracking (${p.tracking.deltaSteps} steps, ${p.tracking.connectivity}-conn):** matched \`${p.tracking.matchedCount}\` (stride \`${p.tracking.unwrapStride}\`), \`totalTrackedMomentum = (${p.tracking.totalTrackedMomentum.px}, ${p.tracking.totalTrackedMomentum.py})\``,
               ]
             : []),
-          ...(p.modeDiffusion
-            ? [
-                `- **Mode Diffusion (${p.modeDiffusion.scope}, usesCurrentField=${String(p.modeDiffusion.usesCurrentField)}):** \`mode=${p.modeDiffusion.modeIndex}\`, \`rho=${p.modeDiffusion.baseDensity}\`, \`D = ${p.modeDiffusion.diffusionCoefficientD.toFixed(6)}\`, \`R^2 = ${p.modeDiffusion.rSquared.toFixed(6)}\``,
-              ]
-            : []),
+          ...([p.modeRelaxationDiffusion ?? p.modeDiffusion]
+            .filter((pd): pd is SubmissionClaimedDiffusion => pd !== undefined)
+            .map((pd) =>
+                `- **Mode Relaxation Diffusion (${pd.scope}, usesCurrentField=${String(pd.usesCurrentField)}):** \`mode=${pd.modeIndex}\`, \`rho=${pd.baseDensity}\`, \`D = ${pd.diffusionCoefficientD.toFixed(6)}\`, \`R^2 = ${pd.rSquared.toFixed(6)}\``,
+            )),
           ...(p.loschmidtEcho
             ? [
                 `- **Loschmidt Echo (${p.loschmidtEcho.steps} steps @ (${p.loschmidtEcho.perturbCoord.x},${p.loschmidtEcho.perturbCoord.y})):** \`finalHamming = ${p.loschmidtEcho.finalHammingDistance}\`, \`maxHamming = ${p.loschmidtEcho.maxHammingDistance}\`, \`damageFraction = ${p.loschmidtEcho.finalDamageFraction.toFixed(6)}\``,
@@ -2039,16 +2070,22 @@ function verifyClaimedPhysics(
     }
   }
 
-  if (pClaimed.modeDiffusion !== undefined) {
-    if (!isPlainObject(pClaimed.modeDiffusion)) {
-      errors.push('Field "physics.modeDiffusion" must be a JSON object.');
+  const claimedDiffusion = claimedRelaxationDiffusion(pClaimed);
+  if (pClaimed.modeRelaxationDiffusion !== undefined && pClaimed.modeDiffusion !== undefined) {
+    errors.push(
+      'physics carries both "modeRelaxationDiffusion" and its former name "modeDiffusion"; a record holds one.',
+    );
+  } else if (claimedDiffusion !== undefined) {
+    const dk = `physics.${claimedDiffusion.key}`;
+    if (!isPlainObject(claimedDiffusion.value)) {
+      errors.push(`Field "${dk}" must be a JSON object.`);
     } else {
-      const md = pClaimed.modeDiffusion;
+      const md = claimedDiffusion.value;
       if (md.scope !== 'rule-ensemble-probe') {
-        errors.push('physics.modeDiffusion.scope must be "rule-ensemble-probe".');
+        errors.push(`${dk}.scope must be "rule-ensemble-probe".`);
       }
       if (md.usesCurrentField !== false) {
-        errors.push('physics.modeDiffusion.usesCurrentField must be false.');
+        errors.push(`${dk}.usesCurrentField must be false.`);
       }
       if (
         typeof md.baseDensity === 'number' &&
@@ -2069,7 +2106,7 @@ function verifyClaimedPhysics(
             trials: md.trials,
             seed: md.seed,
           });
-          recomputedPhysics.modeDiffusion = {
+          recomputedPhysics[claimedDiffusion.key] = {
             scope: res.scope,
             usesCurrentField: res.usesCurrentField,
             baseDensity: res.baseDensity,
@@ -2084,24 +2121,24 @@ function verifyClaimedPhysics(
             fittedDecayRate: res.fittedDecayRate,
           };
           checkFloatMatch(
-            'physics.modeDiffusion.diffusionCoefficientD',
+            `${dk}.diffusionCoefficientD`,
             md.diffusionCoefficientD,
             res.diffusionCoefficientD,
             errors,
           );
-          checkFloatMatch('physics.modeDiffusion.rSquared', md.rSquared, res.rSquared, errors);
+          checkFloatMatch(`${dk}.rSquared`, md.rSquared, res.rSquared, errors);
           checkFloatMatch(
-            'physics.modeDiffusion.fittedDecayRate',
+            `${dk}.fittedDecayRate`,
             md.fittedDecayRate,
             res.fittedDecayRate,
             errors,
           );
         } catch (err) {
-          errors.push(`physics.modeDiffusion invalid: ${err instanceof Error ? err.message : String(err)}`);
+          errors.push(`${dk} invalid: ${err instanceof Error ? err.message : String(err)}`);
         }
       } else {
         errors.push(
-          'physics.modeDiffusion must provide valid baseDensity, amplitude, modeIndex (1|2|4), steps, sampleEvery, trials, and seed.',
+          `${dk} must provide valid baseDensity, amplitude, modeIndex (1|2|4), steps, sampleEvery, trials, and seed.`,
         );
       }
     }

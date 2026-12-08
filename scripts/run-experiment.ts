@@ -770,7 +770,7 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
         : {}),
       ...(opts.diffusionSteps !== null
         ? {
-            modeDiffusion: {
+            modeRelaxationDiffusion: {
               baseDensity: opts.diffusionDensity,
               amplitude: opts.diffusionAmplitude,
               modeIndex: opts.diffusionMode,

@@ -526,6 +526,29 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     expect(subData.githubIssueUrl).toContain('template=experiment_submission.yml');
     expect(subData.githubPrFileUrl).toContain('public%2Fexperiments%2Fcommunity%2F');
 
+    // physicsOptions.modeDiffusion is the former name of modeRelaxationDiffusion: still accepted,
+    // written under the new name; both at once conflict (Mike #290, option A)
+    const diffusion = { modeIndex: 1, steps: 10, sampleEvery: 5, trials: 1 };
+    const oldName = await bridge.execute({
+      op: 'buildSubmission',
+      title: 'Former Diffusion Option Name',
+      hypothesis: 'The former physicsOptions name still packages the probe.',
+      physicsOptions: { modeDiffusion: diffusion },
+    });
+    expect(oldName.ok).toBe(true);
+    const oldPhysics = (oldName.data as { submission: { claimed: { physics: Record<string, unknown> } } }).submission
+      .claimed.physics;
+    expect(oldPhysics.modeRelaxationDiffusion).toBeDefined();
+    expect(oldPhysics.modeDiffusion).toBeUndefined();
+    const bothNames = await bridge.execute({
+      op: 'buildSubmission',
+      title: 'Both Diffusion Option Names',
+      hypothesis: 'Both names of the diffusion option at once are refused.',
+      physicsOptions: { modeDiffusion: diffusion, modeRelaxationDiffusion: diffusion },
+    });
+    expect(bothNames.ok).toBe(false);
+    expect(bothNames.code).toBe('E_ARGS_CONFLICT');
+
     const badTitle = await bridge.execute({
       op: 'buildSubmission',
       title: 'ab',

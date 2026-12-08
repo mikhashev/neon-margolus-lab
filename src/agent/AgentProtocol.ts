@@ -344,9 +344,9 @@ export const AGENT_PROTOCOL_SCHEMA = {
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
     buildSubmission:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof } — packages current state + verified metrics, claimed.physics, optional self-reported runPassport, replay-verified benchmarkRun & formalProof attestation into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeRelaxationDiffusion? (former name modeDiffusion, still accepted), loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof } — packages current state + verified metrics, claimed.physics, optional self-reported runPassport, replay-verified benchmarkRun & formalProof attestation into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
     submitExperiment:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeDiffusion?, loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof, relayUrl?: string } — packages and POSTs verified submission (including PASS or FAIL benchmarkRun) directly to the anonymous HTTP relay',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeRelaxationDiffusion? (former name modeDiffusion, still accepted), loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof, relayUrl?: string } — packages and POSTs verified submission (including PASS or FAIL benchmarkRun) directly to the anonymous HTTP relay',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
     measurePhysics:
@@ -684,18 +684,20 @@ function validateSubmissionPhysicsOptions(raw: unknown): SubmissionPhysicsOption
     opts.tracking = { deltaSteps: tr.deltaSteps, connectivity: conn };
   }
 
-  if (obj.modeDiffusion !== undefined) {
-    if (
-      typeof obj.modeDiffusion !== 'object' ||
-      obj.modeDiffusion === null ||
-      Array.isArray(obj.modeDiffusion)
-    ) {
-      throw new AgentProtocolError(
-        'E_INVALID_TYPE',
-        'Field "physicsOptions.modeDiffusion" must be a JSON object.',
-      );
+  // `modeDiffusion` is the former name of `modeRelaxationDiffusion`, still accepted (Mike #81, #290).
+  if (obj.modeRelaxationDiffusion !== undefined && obj.modeDiffusion !== undefined) {
+    throw new AgentProtocolError(
+      'E_ARGS_CONFLICT',
+      'Field "physicsOptions" carries both "modeRelaxationDiffusion" and its former name "modeDiffusion"; pass one.',
+    );
+  }
+  const diffusionKey = obj.modeRelaxationDiffusion !== undefined ? 'modeRelaxationDiffusion' : 'modeDiffusion';
+  const diffusionRaw = obj[diffusionKey];
+  if (diffusionRaw !== undefined) {
+    if (typeof diffusionRaw !== 'object' || diffusionRaw === null || Array.isArray(diffusionRaw)) {
+      throw new AgentProtocolError('E_INVALID_TYPE', `Field "physicsOptions.${diffusionKey}" must be a JSON object.`);
     }
-    const md = obj.modeDiffusion as Record<string, unknown>;
+    const md = diffusionRaw as Record<string, unknown>;
     if (
       (md.baseDensity !== undefined &&
         (typeof md.baseDensity !== 'number' || !Number.isFinite(md.baseDensity) || md.baseDensity < 0.05 || md.baseDensity > 0.95)) ||
@@ -707,10 +709,10 @@ function validateSubmissionPhysicsOptions(raw: unknown): SubmissionPhysicsOption
     ) {
       throw new AgentProtocolError(
         'E_INVALID_ARGS',
-        'Field "physicsOptions.modeDiffusion" has out-of-range parameters.',
+        `Field "physicsOptions.${diffusionKey}" has out-of-range parameters.`,
       );
     }
-    opts.modeDiffusion = md as SubmissionPhysicsOptions['modeDiffusion'];
+    opts.modeRelaxationDiffusion = md as SubmissionPhysicsOptions['modeRelaxationDiffusion'];
   }
 
   if (obj.loschmidtEcho !== undefined) {
