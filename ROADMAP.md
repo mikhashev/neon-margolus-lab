@@ -64,15 +64,15 @@ Deterministic `stateHash`, CI replay, anonymous HTTP relay verification, and pub
 1. **Verifiable `claimed.physics` & Hypothesis Shape Check (`src/core/submission.ts`, `worker/`, CI):** *(Done; ADR-001 delivered in `e3a8f1d`, `e915cf0`)*
    - Submissions embed `claimed.physics`, independently recomputed and enforced by `verifySubmission()`, the Cloudflare HTTP relay, and GitHub Actions CI.
    - New submissions require a non-placeholder `hypothesis` string (`>= 15` chars); the verifier checks its **shape, not its truth** ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D2). Preregistration refers to committing an ensemble plan on `main` prior to submission ([`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) D1, [`docs/GLOSSARY.md`](./docs/GLOSSARY.md)), not the free-text `hypothesis` field.
-   - Catalog badges display what was recomputed (`reproduced`, `graded`, `reproduced + command replay`), list `verifiedLayers`, mark `benchmarkRun.outcome` as `self-reported`, and display `hypothesis not assessed` ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D1).
+   - Catalog badges display what was recomputed (`reproduced`, `graded`, `reproduced + command replay`), list `verifiedLayers`, say whether a benchmark outcome was computed by the verifier or reported by the submitter, and display `hypothesis not assessed` when no checkable hypothesis is stated ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D1).
 2. **Toroidal Component Tracking & UI Physics Readout (`src/core/physics.ts`, Web Worker):** *(Done)*
    - Added `trackConnectedComponents` (`trackComponents` op / `--track-steps` CLI flag) matching equal-mass toroidal clusters across `deltaSteps` and added a live **Statistical Physics** readout card in the web UI.
 3. **Published Community Studies (`public/experiments/community/`):** *(Done, subject to ADR-001 D4 follow-up)*
    - **Elastic Collision & Momentum Audit:** [`2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json`](./public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json)
    - **BBM-CA Mode-2 Density Relaxation at rho = 0.25** (first published as "Diffusion Caging Benchmark Across Density"): [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json) *(title and hypothesis corrected under ADR-001 D4: the record holds one density, and the FHP sentence is withdrawn; see its `corrections`)*
-   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(strict five-rule ordering claimed in prose requires new averaged measurements and awaits a replacement record (`obsoletes` / `isObsoletedBy`) under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
+   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(replaced under ADR-001 D4 by [`2026-12-08-five-rule-loschmidt-echo-a-coarse-separa-73beeb68.json`](./public/experiments/community/2026-12-08-five-rule-loschmidt-echo-a-coarse-separa-73beeb68.json), which states the coarse separation averaged over six perturbation points; the strict order is withdrawn)*
 
-*Known gaps:* Six published studies requiring correction under [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4 — four carry `corrections`, and two (the entropy record and the five-rule Loschmidt echo record) are replaced by records with their own measurements, linked through `isObsoletedBy` / `obsoletes` ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4; `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`, open until on the public `main`).
+*Known gaps:* Six published studies requiring correction under [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4 — four carry `corrections`, and two (the entropy record and the five-rule Loschmidt echo record) are replaced by records with their own measurements, linked through `isObsoletedBy` / `obsoletes` ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4). None remain open.
 
 ---
 
@@ -85,10 +85,10 @@ Dynamical verification, command-replay logs, and standardized agent benchmark ta
 2. **Dynamical `claimed.physics`, Scopes & Literature Pinning (`v2.1.0`):** *(Done)*
    - Extended `claimed.physics` and `verifySubmission()` with dynamical metrics (`tracking`, `modeDiffusion`, `loschmidtEcho`), `scope` / `usesCurrentField` metadata in [`public/agent-protocol.json`](./public/agent-protocol.json), OpenAlex DOIs in studies, and `verifiedLayers` / `verificationTier` classification (`ADR-001` delivered in `e3a8f1d`, `e915cf0`).
 3. **Agent Benchmark Layer (`v2.2.0`–`v2.3.0`):** *(Done)*
-   - Added optional self-reported `runPassport` and command-replay-verified `benchmarkRun` ([`src/core/commandReplay.ts`](./src/core/commandReplay.ts), [`src/core/submission.ts`](./src/core/submission.ts)) preserving `pass`, `fail`, `error`, and `timeout` outcomes (`VISION.md` C7). Note: `benchmarkRun.outcome` is currently still written by the submitter (marked `self-reported` in UI and CI report until `ADR-002` D2/D3 lands).
+   - Added optional self-reported `runPassport` and command-replay-verified `benchmarkRun` ([`src/core/commandReplay.ts`](./src/core/commandReplay.ts), [`src/core/submission.ts`](./src/core/submission.ts)) preserving `pass`, `fail`, `error`, and `timeout` outcomes (`VISION.md` C7). The `pass` / `fail` outcome is now computed by the verifier from the task's clauses; a submitted `error` / `timeout` stays the submitter's word, marked `self-reported` (Phase 8 item 1).
    - Published [`public/benchmarks/tasks.json`](./public/benchmarks/tasks.json) (including `five-rule-loschmidt-hierarchy-v1` `taskVersion: "2.0.0"` on `main` since `c403195`). `tests/i18n-and-agent-protocol.test.ts` checks version, operation-list, and EN/RU/ZH locale-key parity.
 
-*Known gaps:* Documentation drift in defaults/limits/error codes (`DOCS-DRIFT-FROM-PROTOCOL`), version consistency check limitations (`LAB-VERSION-CHECK-CANNOT-FAIL`), and submitter-written `benchmarkRun.outcome` (`BENCHMARK-OUTCOME-IS-TAKEN-FROM-THE-SUBMITTER`, tracked in Phase 8).
+*Known gaps:* Documentation drift in defaults/limits/error codes (`DOCS-DRIFT-FROM-PROTOCOL`), and version consistency check limitations (`LAB-VERSION-CHECK-CANNOT-FAIL`).
 
 ---
 
@@ -120,20 +120,20 @@ Add independent kernel checking so proof soundness does not rest on a single C++
 
 ---
 
-## Phase 8: Checkable Hypotheses & Verifier-Computed Verdicts ([`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) & [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) *(Planned)*
+## Phase 8: Checkable Hypotheses & Verifier-Computed Verdicts ([`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) & [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) *(In progress: items 1, 2 and 4 on `main` at `059692c`; item 3 open)*
 
 Turn hypothesis assessment and benchmark grading from submitter prose into mechanical checks across the three closed forms (`theorem`, `replay`, `ensemble`):
 
-1. **Condition Language & Verifier-Computed `outcome` (`ADR-002` D2/D3, `ADR-001` D3 step 2):**
-   - Tracked by `BENCHMARK-OUTCOME-IS-TAKEN-FROM-THE-SUBMITTER` and `HYPOTHESES-ARE-FREE-TEXT-THAT-NO-JUDGE-CAN-CHECK`.
-   - Implement declarative JSON `clauses[]` (`source`, `path`, `op`, `value | rhsRef + scale`, `tolerance`) so `verifySubmission()` computes `outcome` (`scored` badge level) and stores legacy submitted values separately as `submittedOutcome`, using `five-rule-loschmidt-hierarchy-v1` (`taskVersion: "2.0.0"`) as the first integration test.
-2. **Ensemble Compute Class & Per-Member Results (`ADR-002` D4, D6):**
+1. **Condition Language & Verifier-Computed `outcome` (`ADR-002` D2/D3, `ADR-001` D3 step 2):** *(Done: `7ded981`, review fixes `85091bb`)*
+   - Tracked by `HYPOTHESES-ARE-FREE-TEXT-THAT-NO-JUDGE-CAN-CHECK` (`BENCHMARK-OUTCOME-IS-TAKEN-FROM-THE-SUBMITTER` closed).
+   - Declarative JSON `clauses[]` (`source`, `path`, `op`, `value | rhsRef + scale`, `tolerance`) so `verifySubmission()` computes `outcome` (`scored` badge level) and stores legacy submitted values separately as `submittedOutcome`, using `five-rule-loschmidt-hierarchy-v1` (`taskVersion: "2.0.0"`) as the first integration test.
+2. **Ensemble Compute Class & Per-Member Results (`ADR-002` D4, D6):** *(Done on `main`: `zcode/ensemble-compute-class`; awaiting the first ensemble Issue run in CI)*
    - Tracked by `ENSEMBLE-RUNS-HAVE-NO-COMPUTE-CLASS-OR-MEMBER-RESULTS`.
    - Separate `ensemble` CI compute budget (`250_000_000` cell-steps initial limit, explicit `timeout-minutes`), require preregistration commits on `main`, and publish `memberResults` in index entries and verification reports.
 3. **Reviewed Lean Theorem PR Path (`ADR-002` D5):**
    - Tracked by `NEW-LEAN-THEOREMS-HAVE-NO-REVIEWED-PATH`.
    - Manually approved Lean PR workflow (no `pull_request_target`, never via anonymous relay) enforcing a theorem-module path allowlist and comment/string-stripping forbidden-token check (`sorry`, `axiom`, `opaque`, `unsafe`, `extern`, `implemented_by`, `native_decide`, `partial`, `elab`, `macro`) with negative tests before `lake build`, followed by `scripts/verify-lean.ts`.
-4. **Catalog Corrections & Refutation Links (`ADR-001` D4):**
+4. **Catalog Corrections & Refutation Links (`ADR-001` D4):** *(Done for the six records)*
    - `corrections[]` and the `isObsoletedBy` / `obsoletes` link are in the schema, validator, catalogue check and UI; four records carry corrections and two are replaced (measurements by Zcode, team chat #220). Open: whether counterexample refutations use the same link or a relation of their own.
 
 ---

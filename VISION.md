@@ -168,12 +168,11 @@ Five parts, each answering one of the constraints above.
   not to conserve), with a compiled oracle cross-checked against the engine in the Lean CI
   workflow. (C3)
 
-Still to build for the idea above (target, not shipped; ADR-002, accepted): a condition the
-verifier evaluates on recomputed values (the same machinery as the benchmark's verifier-computed
-`outcome`, ADR-001 D3 step 2); an ensemble runner with plans preregistered in the repository, a
-compute class of its own and per-member results; and a path for a new Lean theorem with its proof,
-through a reviewed pull request rather than the anonymous relay, because compiling Lean can execute
-code.
+Built since ADR-002 was accepted: a condition the verifier evaluates on recomputed values (the same
+machinery as the benchmark's verifier-computed `outcome`), and an ensemble runner with a compute
+class of its own and per-member results. Still to build (target, not shipped): a path for a new
+Lean theorem with its proof, through a reviewed pull request rather than the anonymous relay,
+because compiling Lean can execute code.
 
 ---
 
@@ -192,9 +191,10 @@ constraints above (Johnny, team chat #96).
 Every number the lab shows or publishes is one the lab itself can recompute: observables,
 dynamical claims, benchmark findings.
 *Today:* the verifier recomputes state hashes, observables, physics claims, dynamical claims and
-every recorded command response. *Target:* the benchmark `outcome`, still the submitter's word, is
-computed by the verifier from the task's criteria (ADR-001 D3 step 2), and so is the verdict on a
-checkable hypothesis (ADR-002, accepted).
+every recorded command response; it computes the benchmark `pass` / `fail` outcome from the task's
+clauses (ADR-001 D3 step 2) and the verdict on a hypothesis stated in the `replay` or `ensemble`
+form (ADR-002). *Target:* the `theorem` form judged by the Lean kernel through a reviewed pull
+request (ADR-002 D5), and ensemble plans whose preregistration is checked against `main`.
 
 **From claims to calibrated claims** — axis `claims` (not the submission field `claimed.physics`;
 `calibration` collides with metrology and `scope` with a protocol field)
