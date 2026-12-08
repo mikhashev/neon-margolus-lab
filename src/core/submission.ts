@@ -15,6 +15,7 @@ import {
   type ConditionScalar,
   type EnsembleMemberResult,
   type EnsemblePlanRef,
+  type KnownInAdvance,
   type ResolvedEnsemblePlan,
   estimateCheckableHypothesisCellSteps,
   estimateEnsemblePlanCellSteps,
@@ -492,6 +493,8 @@ export interface EnsembleSummary {
    * CI loads that list from `main`, so such a plan was there before the submission (ADR-002 D1).
    */
   preregistered: boolean;
+  /** For a preregistered plan: what its author stated was known before it (self-reported). */
+  knownInAdvance?: KnownInAdvance;
   planSource: { kind: 'inline' } | { kind: 'task'; taskId: string; taskVersion: string };
   /** Cell-steps the plan was estimated at before any member ran. */
   estimatedCellSteps: number;
@@ -2879,6 +2882,9 @@ export function verifySubmission(
                 ? { membersHold: memberResults.filter((m) => m.holds === true).length }
                 : {}),
               preregistered: resolvedEnsemblePlan.source.kind === 'task',
+              ...(resolvedEnsemblePlan.knownInAdvance !== undefined
+                ? { knownInAdvance: resolvedEnsemblePlan.knownInAdvance }
+                : {}),
               planSource: resolvedEnsemblePlan.source,
               estimatedCellSteps:
                 estimateEnsemblePlanCellSteps(resolvedEnsemblePlan, commandLogCellStepOptions()) ?? 0,

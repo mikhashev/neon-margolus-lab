@@ -89,6 +89,7 @@ describe('verify-submissions --benchmark-tasks', () => {
         { id: 'one', source: { kind: 'runOp', command: { op: 'measureObservables' } }, path: 'liveCells', op: 'eq', value: 1 },
       ],
       clauses: [{ source: { kind: 'aggregate', fn: 'share', over: { kind: 'members' } }, op: 'ge', value: 1 }],
+      knownInAdvance: { provenance: 'self-reported', exploratoryRuns: true, note: 'Fixture: probes on the same rule before the plan.' },
     };
     const tasks = JSON.parse(ofTheBase) as { tasks: BenchmarkTaskConditionSpec[] };
     tasks.tasks.push({ taskId: 'ens-cli-v1', taskVersion: '1.0.0', ensemblePlan: plan });

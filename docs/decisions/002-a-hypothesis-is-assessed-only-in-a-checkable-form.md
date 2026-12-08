@@ -112,7 +112,8 @@ the plan is fixed before the outcome is seen, which separates a prediction from 
     "Challenge 3: Data Are Preexisting": once the data have been observed, inference stays
     diagnostic by "transparently reporting what was and was not known in advance about the
     dataset". The statement is the plan author's own; the verifier can check that it is present,
-    not that it is true. The field that carries it has no code yet.
+    not that it is true. The field is `knownInAdvance` in a task's `ensemblePlan` (Mike, team chat
+    #290, option 1A of #286; glossary *knownInAdvance*).
 
 **The falsifier of each form** (for review by Ark and Johnny; amended after #105, #106, #108). A form
 is checkable only if a concrete observation would make its verdict negative:

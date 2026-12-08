@@ -111,10 +111,26 @@ export interface EnsemblePlanMember {
  * The plan of an ensemble (ADR-002 D1): the members, the condition evaluated on each member, and
  * the condition evaluated once over them.
  */
+/**
+ * What the plan author knew before the plan was fixed (ADR-002 D1 amendment; Nosek et al. 2018,
+ * "Challenge 3"). Self-reported: the verifier checks its shape, never its truth.
+ */
+export interface KnownInAdvance {
+  provenance: 'self-reported';
+  /** Whether exploratory runs on the same rules preceded the plan. */
+  exploratoryRuns: boolean;
+  /** What those runs showed; required when `exploratoryRuns` is `true`. */
+  note?: string;
+}
+
+export const MAX_KNOWN_IN_ADVANCE_NOTE_LENGTH = 500;
+
 export interface EnsemblePlanSpec {
   members: EnsemblePlanMember[];
   memberClauses: ConditionClause[];
   clauses: ConditionClause[];
+  /** Required in the `ensemblePlan` of a task: the preregistered path states what was known. */
+  knownInAdvance?: KnownInAdvance;
 }
 
 /**
@@ -146,6 +162,48 @@ export interface ResolvedEnsemblePlan {
   memberClauses: ConditionClause[];
   clauses: ConditionClause[];
   source: { kind: 'inline' } | { kind: 'task'; taskId: string; taskVersion: string };
+  /** Present for a plan taken from a task. */
+  knownInAdvance?: KnownInAdvance;
+}
+
+/** Validates a task plan's `knownInAdvance`; `undefined` with an error when it is missing or malformed. */
+export function validateKnownInAdvance(raw: unknown, label: string, errors: string[]): KnownInAdvance | undefined {
+  const shape = `${label} must be { provenance?: "self-reported", exploratoryRuns: boolean, note?: string }: a preregistered plan states what was known before it was fixed (ADR-002 D1)`;
+  if (!isPlainRecord(raw)) {
+    errors.push(`${shape}.`);
+    return undefined;
+  }
+  const allowed = new Set(['provenance', 'exploratoryRuns', 'note']);
+  const extra = Object.keys(raw).filter((k) => !allowed.has(k));
+  if (extra.length > 0) {
+    errors.push(`${shape}; unknown key(s): ${extra.join(', ')}.`);
+    return undefined;
+  }
+  if (raw.provenance !== undefined && raw.provenance !== 'self-reported') {
+    errors.push(`${label}.provenance must be "self-reported": the verifier does not check the statement.`);
+    return undefined;
+  }
+  if (typeof raw.exploratoryRuns !== 'boolean') {
+    errors.push(`${shape}.`);
+    return undefined;
+  }
+  let note: string | undefined;
+  if (raw.note !== undefined) {
+    if (
+      typeof raw.note !== 'string' ||
+      raw.note.trim().length === 0 ||
+      raw.note.length > MAX_KNOWN_IN_ADVANCE_NOTE_LENGTH
+    ) {
+      errors.push(`${label}.note must be a non-empty string of at most ${MAX_KNOWN_IN_ADVANCE_NOTE_LENGTH} characters.`);
+      return undefined;
+    }
+    note = raw.note;
+  }
+  if (raw.exploratoryRuns && note === undefined) {
+    errors.push(`${label}.note is required when exploratoryRuns is true: say what those runs showed.`);
+    return undefined;
+  }
+  return { provenance: 'self-reported', exploratoryRuns: raw.exploratoryRuns, ...(note !== undefined ? { note } : {}) };
 }
 
 export interface ConditionEvaluationMember {
@@ -1112,7 +1170,12 @@ function validateEnsembleHypothesis(
       },
       errors,
     );
-    if (errors.length > 0) return fail();
+    const knownInAdvance = validateKnownInAdvance(
+      (task.ensemblePlan as { knownInAdvance?: unknown }).knownInAdvance,
+      `ensemblePlan of task "${taskRef.taskId}".knownInAdvance`,
+      errors,
+    );
+    if (errors.length > 0 || knownInAdvance === undefined) return fail();
     return {
       ok: true,
       errors: [],
@@ -1123,6 +1186,7 @@ function validateEnsembleHypothesis(
       ensemblePlan: {
         ...spec,
         source: { kind: 'task', taskId: taskRefTyped.taskId, taskVersion: taskRefTyped.taskVersion },
+        knownInAdvance,
       },
     };
   }

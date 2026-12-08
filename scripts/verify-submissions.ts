@@ -325,7 +325,15 @@ function formatHypothesisVerdictRow(
   });
   const observedText = observed.some((entry) => entry !== null) ? `; observed ${observed.filter((entry) => entry !== null).join(', ')}` : '';
   if (hypothesisForm === 'ensemble') {
-    const registration = ensemble?.preregistered ? 'preregistered' : 'not preregistered';
+    // A preregistered plan says whether exploratory runs preceded it (ADR-002 D1 amendment).
+    const known = ensemble?.knownInAdvance;
+    const registration = !ensemble?.preregistered
+      ? 'not preregistered'
+      : known === undefined
+        ? 'preregistered'
+        : known.exploratoryRuns
+          ? 'preregistered after exploratory runs on the same rules (self-reported)'
+          : 'preregistered, no exploratory runs declared (self-reported)';
     // The share is published only where a member clause judges the members (ADR-002 D1)
     const members =
       ensemble?.membersHold !== undefined

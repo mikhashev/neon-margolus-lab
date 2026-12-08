@@ -311,6 +311,7 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
       members: structuredClone(THREE_MEMBERS),
       memberClauses: [structuredClone(ONE_LIVE_CELL)],
       clauses: structuredClone(SHARE_AT_LEAST(0.6)),
+      knownInAdvance: { provenance: 'self-reported', exploratoryRuns: false },
     };
     const tasks: BenchmarkTaskConditionSpec[] = [
       { taskId: 'ens-fixture-v1', taskVersion: '1.0.0', ensemblePlan: spec },
@@ -324,6 +325,16 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(res.memberResults).toHaveLength(3);
     expect(res.ensemble!.preregistered).toBe(true);
     expect(res.ensemble!.planSource).toEqual({ kind: 'task', taskId: 'ens-fixture-v1', taskVersion: '1.0.0' });
+    expect(res.ensemble!.knownInAdvance).toEqual({ provenance: 'self-reported', exploratoryRuns: false });
+
+    // A task plan without knownInAdvance is refused: the preregistered path states what was known
+    // before the plan (ADR-002 D1 amendment, Mike #290)
+    const { knownInAdvance: _dropped, ...silentSpec } = spec;
+    const silent = verifySubmission(taskSubmission, {
+      benchmarkTasks: [{ taskId: 'ens-fixture-v1', taskVersion: '1.0.0', ensemblePlan: silentSpec }],
+    });
+    expect(silent.valid).toBe(false);
+    expect(silent.errors.join(' ')).toContain('knownInAdvance must be');
 
     // The same plan written in the submission is assessed and marked "not preregistered"
     const inline = verifySubmission(threeMemberSubmission(), { benchmarkTasks: tasks });
@@ -542,6 +553,7 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
           members: structuredClone(THREE_MEMBERS),
           memberClauses: [structuredClone(ONE_LIVE_CELL)],
           clauses: [{ source: { kind: 'claimed' }, path: 'liveCells', op: 'ge', value: 0 }],
+          knownInAdvance: { provenance: 'self-reported', exploratoryRuns: false },
         },
       },
     ];
