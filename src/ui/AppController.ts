@@ -328,14 +328,20 @@ export class AppController {
    */
   private askToAllowOrigin(origin: string): void {
     if (this.askedOrigins.has(origin)) return;
+    // One prompt at a time: a second origin arriving while it is open would otherwise take over
+    // the text, the Allow handler and the first origin's timer (Anti #288). It is not marked as
+    // asked, so its next message after the prompt closes asks again.
+    if (!this.originPrompt.classList.contains('hidden')) return;
     this.askedOrigins.add(origin);
     this.originPromptText.textContent = i18n.t('agent.originPrompt', { origin });
     this.originPromptAllow.disabled = true;
     this.originPrompt.classList.remove('hidden');
-    window.setTimeout(() => {
+    const enableTimer = window.setTimeout(() => {
       this.originPromptAllow.disabled = false;
     }, 1500);
     const close = () => {
+      window.clearTimeout(enableTimer);
+      this.originPromptAllow.disabled = true;
       this.originPrompt.classList.add('hidden');
       this.originPromptAllow.onclick = null;
       this.originPromptIgnore.onclick = null;
