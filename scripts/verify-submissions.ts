@@ -572,7 +572,8 @@ function main(): number {
       console.error(`FAIL: Missing index file at ${INDEX_PATH}. Run verify:submissions:build.`);
       return 1;
     }
-    const diskJson = fs.readFileSync(INDEX_PATH, 'utf8');
+    // Compared by content: a checkout with CRLF line endings carries the same index.
+    const diskJson = fs.readFileSync(INDEX_PATH, 'utf8').replace(/\r\n/g, '\n');
     if (diskJson !== canonicalJson) {
       console.error(`FAIL: ${INDEX_PATH} is out of date. Run npm run verify:submissions:build.`);
       return 1;
