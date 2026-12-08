@@ -105,6 +105,8 @@ export const TRANSLATIONS = {
       'S(k) Parseval mean={parseval} (white noise 1-ρ={white}) · p=({px}, {py}), j=({jx}, {jy}) · {count} clusters (max {maxSize}).',
     'phys.diffResult':
       'Rule probe D={D} (R²={r2}, A: {initA}→{finalA}) on synthetic mode-1 cosine wave.',
+    'phys.diffSignChange':
+      'The amplitude changes sign: the wave inverts instead of relaxing, so D is not a diffusion coefficient for this rule.',
     'phys.echoResult':
       'Loschmidt echo ({steps} steps): 1-bit flip → Hamming {finalH} ({frac}% of torus, peak {maxH}).',
     'phys.echoNotRev': 'Loschmidt echo requires a reversible (bijective) rule.',
@@ -388,6 +390,8 @@ export const TRANSLATIONS = {
       'S(k) среднее Парсеваля={parseval} (белый шум 1-ρ={white}) · p=({px}, {py}), j=({jx}, {jy}) · кластеров: {count} (макс. {maxSize}).',
     'phys.diffResult':
       'Проба правила D={D} (R²={r2}, A: {initA}→{finalA}) на синтетической косинус-волне моды 1.',
+    'phys.diffSignChange':
+      'Амплитуда меняет знак: волна переворачивается, а не затухает, поэтому D для этого правила — не коэффициент диффузии.',
     'phys.echoResult':
       'Эхо Лошмидта ({steps} шагов): инверсия 1 бита → Хэмминг {finalH} ({frac}% тора, пик {maxH}).',
     'phys.echoNotRev': 'Эхо Лошмидта требует обратимого (биективного) правила.',
@@ -671,6 +675,7 @@ export const TRANSLATIONS = {
       'S(k) 帕塞瓦尔均值={parseval} (白噪声 1-ρ={white}) · p=({px}, {py}), j=({jx}, {jy}) · 团簇数: {count} (最大 {maxSize})。',
     'phys.diffResult':
       '规则探针 D={D} (R²={r2}, A: {initA}→{finalA})（基于合成 1 阶余弦密度波）。',
+    'phys.diffSignChange': '振幅改变了符号：波发生翻转而非弛豫，因此对该规则而言 D 不是扩散系数。',
     'phys.echoResult':
       '洛施密特回波（{steps} 步）: 翻转 1 比特 → 汉明距离 {finalH} (占比 {frac}%，峰值 {maxH})。',
     'phys.echoNotRev': '洛施密特回波需要可逆（双射）规则。',

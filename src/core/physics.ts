@@ -641,6 +641,12 @@ export function measurePhysicsSnapshot(
   };
 }
 
+/**
+ * `amplitudeChangesSign` is set when the normalized mode amplitude falls below this anywhere in the
+ * series: the mirror of the 0.15 cutoff of the fit (option 3A of team chat #286, Mike #290).
+ */
+export const AMPLITUDE_SIGN_CHANGE_THRESHOLD = -0.15;
+
 export interface ModeDiffusionOptions {
   baseDensity?: number;
   amplitude?: number;
@@ -820,6 +826,10 @@ export function measureModeDiffusion(
 
   const finalModeAmplitude = ampSums[ampSums.length - 1] / trials;
   const diffusionCoefficientD = k > 0 ? fittedDecayRate / (k * k) : 0;
+  // Over the whole series, not the fit window, which stops before an inversion (Anti #288).
+  const amplitudeChangesSign =
+    initialModeAmplitude > 1e-9 &&
+    series.some((sample) => sample.normalizedAmplitude < AMPLITUDE_SIGN_CHANGE_THRESHOLD);
 
   return {
     scope: 'rule-ensemble-probe',
@@ -839,6 +849,7 @@ export function measureModeDiffusion(
     fittedDecayRate: round6(fittedDecayRate),
     diffusionCoefficientD: round6(diffusionCoefficientD),
     rSquared: round6(rSquared),
+    amplitudeChangesSign,
     series,
   };
 }

@@ -269,6 +269,11 @@ export interface ModeDiffusionResult {
   fittedDecayRate: number;
   diffusionCoefficientD: number;
   rSquared: number;
+  /**
+   * `true` when the normalized amplitude falls below -0.15 anywhere in `series`: the wave inverts
+   * instead of relaxing, and `diffusionCoefficientD` is then not a diffusion coefficient.
+   */
+  amplitudeChangesSign: boolean;
   series: ModeDiffusionSample[];
 }
 

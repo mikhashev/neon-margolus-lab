@@ -352,7 +352,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     measurePhysics:
       '{ connectivity?: 4 | 8 (default 4), radialBins?: integer 2..128 (default 16) } — returns 2D torus FFT structureFactor S(k), canonical block momentum & ruleDisplacementCurrent, and toroidal connected components',
     measureDiffusion:
-      '{ baseDensity?: 0.05..0.95 (default 0.25), amplitude?: 0.01..0.45 (default max(0.01, min(0.12, min(0.45, baseDensity - 0.001, 1 - baseDensity - 0.001)))), modeIndex?: 1|2|4 (default 1), steps?: 10..2000 (default 120), sampleEvery?: 1..steps (default 2), trials?: 1..16 (default 4), seed?: non-empty string } — rule-ensemble-probe (usesCurrentField: false): fits Fourier mode relaxation exp(-D*k^2*t)',
+      '{ baseDensity?: 0.05..0.95 (default 0.25), amplitude?: 0.01..0.45 (default max(0.01, min(0.12, min(0.45, baseDensity - 0.001, 1 - baseDensity - 0.001)))), modeIndex?: 1|2|4 (default 1), steps?: 10..2000 (default 120), sampleEvery?: 1..steps (default 2), trials?: 1..16 (default 4), seed?: non-empty string } — rule-ensemble-probe (usesCurrentField: false): fits Fourier mode relaxation exp(-D*k^2*t); amplitudeChangesSign: true when normalizedAmplitude falls below -0.15 anywhere in the series (D is then not a diffusion coefficient)',
     measureLoschmidtEcho:
       '{ steps?: 1..2000 (default 100), sampleEvery?: 1..steps (default 1), x?: integer, y?: integer } — forward T steps -> 1-bit flip at (x,y) -> backward T steps Hamming divergence (requires reversible rule)',
     trackComponents:

@@ -415,7 +415,7 @@
       "sampleEvery": "integer 1..steps (default 2)",
       "trials": "integer 1..16 (default 4)",
       "seed": "non-empty string",
-      "note": "Non-mutating rule-ensemble-probe (usesCurrentField: false): ignores the live lattice and initializes an independent synthetic ensemble to estimate diffusion coefficient D from Fourier cosine mode relaxation exp(-D*k^2*t) in background Web Worker."
+      "note": "Non-mutating rule-ensemble-probe (usesCurrentField: false): ignores the live lattice and initializes an independent synthetic ensemble to estimate diffusion coefficient D from Fourier cosine mode relaxation exp(-D*k^2*t) in background Web Worker. The result carries amplitudeChangesSign: true when normalizedAmplitude falls below -0.15 anywhere in the series (the mirror of the 0.15 fit cutoff), meaning the wave inverts instead of relaxing and D is not a diffusion coefficient (observed for hpp_gas)."
     },
     {
       "op": "measureLoschmidtEcho",

@@ -1382,13 +1382,16 @@ export class AppController {
           sampleEvery: 4,
           trials: 4,
         });
-        this.physicsResultEl.className = 'test-result pass';
-        this.physicsResultEl.textContent = i18n.t('phys.diffResult', {
+        this.physicsResultEl.className = diff.amplitudeChangesSign ? 'test-result neutral' : 'test-result pass';
+        const diffText = i18n.t('phys.diffResult', {
           D: diff.diffusionCoefficientD.toFixed(4),
           r2: diff.rSquared.toFixed(4),
           initA: diff.initialModeAmplitude.toFixed(4),
           finalA: diff.finalModeAmplitude.toFixed(4),
         });
+        this.physicsResultEl.textContent = diff.amplitudeChangesSign
+          ? `${diffText} ${i18n.t('phys.diffSignChange')}`
+          : diffText;
       } else {
         const echo = await this.simWorker.runLoschmidtEcho(this.engine, {
           steps: 100,
