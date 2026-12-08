@@ -308,6 +308,20 @@ function writeJsonFile(filePath: string | null, payload: unknown): void {
   fs.writeFileSync(filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
 }
 
+/**
+ * ADR-001 D4: a published record is corrected or replaced, never rewritten under its id. Says
+ * whether the id of a verified record is already in the catalogue, and whether what is published
+ * is that record. Compared by content: a checkout with CRLF line endings carries the same record.
+ */
+function describePublishedRecord(id: string, canonicalJson: string): { path: string; same: boolean } | undefined {
+  const file = path.join(COMMUNITY_DIR, `${id}.json`);
+  if (!fs.existsSync(file)) return undefined;
+  return {
+    path: `public/experiments/community/${id}.json`,
+    same: fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') === canonicalJson,
+  };
+}
+
 function runVerifyIssue(args: CliArgs): number {
   const issueBody = process.env.ISSUE_BODY ?? '';
   const issueAuthor = process.env.ISSUE_AUTHOR ?? '';
@@ -377,6 +391,31 @@ function runVerifyIssue(args: CliArgs): number {
     elapsedMs = Date.now() - startedAt;
   }
 
+  const reportFailure = (): number => {
+    const failLines = [
+      '### Verification Report: FAILED',
+      '',
+      'The submitted experiment failed automated verification against `src/core`:',
+      '',
+      ...errors.map((e, idx) => `${idx + 1}. ${sanitizeMarkdownInline(e)}`),
+      '',
+      'Generate a valid payload directly from the lab UI (**Snapshots -> Submit to Lab Database**) or via `NEON_AGENT.execute({ op: "buildSubmission" })`.',
+      '',
+    ];
+    const report = failLines.join('\n');
+    console.error(report);
+    writeReport(args.reportFile, report);
+    writeJsonFile(args.resultFile, {
+      valid: false,
+      errors,
+      computeClass,
+      ...(hypothesisForm ? { hypothesisForm } : {}),
+      ...(estimatedCellSteps !== undefined ? { estimatedCellSteps } : {}),
+      ...(elapsedMs !== undefined ? { elapsedMs } : {}),
+    });
+    return 1;
+  };
+
   if (valid && submission) {
     const repro = submission.reproduction;
     const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
@@ -386,20 +425,37 @@ function runVerifyIssue(args: CliArgs): number {
       formalProofStatus === 'verified-against-spec'
         ? 'Formal Proof (verified against formal-spec.json)'
         : 'Formal Proof (unverified attestation)';
+    const canonicalJson = `${JSON.stringify(submission, null, 2)}\n`;
+    const published = describePublishedRecord(submission.id, canonicalJson);
+
+    // ADR-001 D4: the publish path never rewrites a published record under its id.
+    if (args.writeCommunity && published && !published.same) {
+      errors = [
+        `Nothing was written: a different record is already published under this id as \`${published.path}\`. ` +
+          'A published record is not rewritten in place (ADR-001 D4): a correction is an entry in "corrections" a maintainer adds to it, a replacement is a new record that carries "obsoletes".',
+      ];
+      return reportFailure();
+    }
 
     if (args.writeCommunity) {
       if (!fs.existsSync(COMMUNITY_DIR)) {
         fs.mkdirSync(COMMUNITY_DIR, { recursive: true });
       }
-      const targetFile = path.join(COMMUNITY_DIR, `${submission.id}.json`);
-      fs.writeFileSync(targetFile, `${JSON.stringify(submission, null, 2)}\n`, 'utf8');
+      // The same record again leaves the published file as it is.
+      if (!published) {
+        fs.writeFileSync(path.join(COMMUNITY_DIR, `${submission.id}.json`), canonicalJson, 'utf8');
+      }
       const catalogRes = collectAndVerifyCommunityFiles();
       if (!catalogRes.ok) {
         console.error('Catalog check failed after writing community submission:', catalogRes.errors);
         return 1;
       }
       const index = buildCanonicalIndex(catalogRes.entries);
-      fs.writeFileSync(INDEX_PATH, `${JSON.stringify(index, null, 2)}\n`, 'utf8');
+      // An index that is already up to date stays as it is (compared by content, as `--check-index` does).
+      const indexJson = `${JSON.stringify(index, null, 2)}\n`;
+      if (!fs.existsSync(INDEX_PATH) || fs.readFileSync(INDEX_PATH, 'utf8').replace(/\r\n/g, '\n') !== indexJson) {
+        fs.writeFileSync(INDEX_PATH, indexJson, 'utf8');
+      }
     }
 
     const reportLines = [
@@ -410,6 +466,13 @@ function runVerifyIssue(args: CliArgs): number {
       '| Field | Verified Value |',
       '| --- | --- |',
       `| Submission ID | \`${sanitizeCodeSpan(submission.id)}\` |`,
+      ...(published
+        ? [
+            published.same
+              ? `| Catalogue | already published as \`${published.path}\`: this record, unchanged |`
+              : `| Catalogue | a different record is already published under this ID as \`${published.path}\`; it is not rewritten: publishing this record over it is refused (ADR-001 D4) |`,
+          ]
+        : []),
       `| Verification Tier | \`${classifySubmissionVerification(submission).verificationTier}\` (\`${classifySubmissionVerification(submission).verifiedLayers.join(', ')}\`) |`,
       formatHypothesisVerdictRow(hypothesisVerdict, hypothesisForm, ensemble, hypothesisClauseResults),
       `| Title | ${sanitizeMarkdownInline(submission.title)} |`,
@@ -486,7 +549,11 @@ function runVerifyIssue(args: CliArgs): number {
           ]
         : []),
       ...(args.writeCommunity
-        ? [`Added to community catalog at \`public/experiments/community/${submission.id}.json\`.`]
+        ? [
+            published
+              ? `Already in the community catalog at \`${published.path}\`; left unchanged.`
+              : `Added to community catalog at \`public/experiments/community/${submission.id}.json\`.`,
+          ]
         : ['Maintainers can add the `approved` label to automatically open a Pull Request adding this experiment to `public/experiments/community/`.']),
       '',
     ];
@@ -515,28 +582,7 @@ function runVerifyIssue(args: CliArgs): number {
     return 0;
   }
 
-  const failLines = [
-    '### Verification Report: FAILED',
-    '',
-    'The submitted experiment failed automated verification against `src/core`:',
-    '',
-    ...errors.map((e, idx) => `${idx + 1}. ${sanitizeMarkdownInline(e)}`),
-    '',
-    'Generate a valid payload directly from the lab UI (**Snapshots -> Submit to Lab Database**) or via `NEON_AGENT.execute({ op: "buildSubmission" })`.',
-    '',
-  ];
-  const report = failLines.join('\n');
-  console.error(report);
-  writeReport(args.reportFile, report);
-  writeJsonFile(args.resultFile, {
-    valid: false,
-    errors,
-    computeClass,
-    ...(hypothesisForm ? { hypothesisForm } : {}),
-    ...(estimatedCellSteps !== undefined ? { estimatedCellSteps } : {}),
-    ...(elapsedMs !== undefined ? { elapsedMs } : {}),
-  });
-  return 1;
+  return reportFailure();
 }
 
 function main(): number {
