@@ -130,5 +130,10 @@
       "openAlexId": "W2016397907",
       "url": "https://doi.org/10.1016/0167-2789(84)90252-5"
     }
-  ]
+  ],
+  "isObsoletedBy": {
+    "id": "2026-12-08-five-rule-loschmidt-echo-a-coarse-separa-73beeb68",
+    "date": "2026-12-08",
+    "reason": "The strict five-rule order was read from one seed and one perturbation site and does not hold across seeds (3 of 8 seeds, per Zcode). The replacement states the coarse separation of task five-rule-loschmidt-hierarchy-v1, averaged over its six perturbation points (ADR-001 D4; data per Zcode, team chat #16 and #220)."
+  }
 }

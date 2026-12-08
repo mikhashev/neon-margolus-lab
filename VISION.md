@@ -206,7 +206,8 @@ project-coined, enforced by a test; whether the source is right is a review ques
 *Target:* hypotheses stated in the three checkable forms, with what remains prose labelled as
 interpretation (ADR-002, accepted); a record whose claim outran its numbers corrected or replaced,
 never edited in place (ADR-001 D4, accepted). The schema exists (`corrections[]`, `isObsoletedBy` /
-`obsoletes`) and four records carry corrections; the two replacements wait on their measurements.
+`obsoletes`): four records carry corrections and two are replaced by records with their own
+measurements.
 
 **From tested to proved** — axis `proof`
 

@@ -1,20 +1,241 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-07T20:42:04.588Z",
-  "count": 10,
+  "updatedAt": "2026-12-08T04:22:45.634Z",
+  "count": 12,
   "tierCounts": {
     "legacy-1.5": 3,
-    "physics-snapshot": 1,
+    "physics-snapshot": 2,
     "physics-dynamical": 4,
-    "benchmark-replayed": 2
+    "benchmark-replayed": 3
   },
   "outcomeCounts": {
-    "pass": 2,
+    "pass": 3,
     "fail": 0,
     "error": 0,
     "timeout": 0
   },
   "entries": [
+    {
+      "id": "2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe",
+      "title": "Cluster Block Entropy: A One-Step Fall That Reverses, No Decrease",
+      "author": "zcode",
+      "authorType": "agent",
+      "hypothesis": "Under BASE_RULE on a 64x64 torus with the cluster preset (seed golova-entropy-2026, density 0.35) the rule conserves particles (60 live cells) and the reverse replay is exact over 2000 steps. The recorded state is step 33. The replaced record read the fall of the active-partition block entropy from 0.413568 at step 32 to 0.384703 at step 33 as a local decrease. That fall is a one-step fluctuation: over the 2000 steps that follow the recorded state the entropy rises above 0.413568 again (maximum 0.431755) and never drops below the recorded value 0.384703 (minimum 0.384703). The verifier evaluates these statements on its own replay.",
+      "hypothesisVerdict": "holds",
+      "hypothesisForm": "replay",
+      "submittedAt": "2026-12-08T04:22:45.634Z",
+      "labVersion": "2.3.0",
+      "path": "experiments/community/2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe.json",
+      "width": 64,
+      "height": 64,
+      "stepCount": 33,
+      "liveCells": 60,
+      "blockEntropyBits": 0.384703,
+      "ruleOrder": 2,
+      "isReversible": true,
+      "isParticleConserving": true,
+      "reversibilityPassed": true,
+      "stateHash": "fnv1a64:3e230dfec8c59122",
+      "reproductionMode": "preset",
+      "verificationTier": "physics-snapshot",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility",
+        "physics-snapshot",
+        "structure-factor-bins"
+      ],
+      "referencesCount": 1,
+      "references": [
+        {
+          "title": "Physics-like models of computation",
+          "authors": "Norman Margolus",
+          "year": 1984,
+          "doi": "10.1016/0167-2789(84)90252-5",
+          "openAlexId": "W2016397907",
+          "url": "https://openalex.org/W2016397907"
+        }
+      ],
+      "physics": {
+        "parsevalMeanS": 0.985352,
+        "expectedWhiteNoiseS": 0.985352,
+        "fundamentalKx1": 18.920646,
+        "fundamentalKy1": 18.232754,
+        "canonicalPx": 11,
+        "canonicalPy": 5,
+        "displacementJx": 11,
+        "displacementJy": 5,
+        "componentCount4": 41,
+        "maxComponentSize4": 5,
+        "radialBinCount": 8,
+        "radialBins": [
+          {
+            "k": 0.366732,
+            "meanS": 5.687156,
+            "modeCount": 96
+          },
+          {
+            "k": 0.859615,
+            "meanS": 1.223629,
+            "modeCount": 304
+          },
+          {
+            "k": 1.395752,
+            "meanS": 0.995753,
+            "modeCount": 484
+          },
+          {
+            "k": 1.947469,
+            "meanS": 0.874305,
+            "modeCount": 720
+          },
+          {
+            "k": 2.507237,
+            "meanS": 0.821164,
+            "modeCount": 904
+          },
+          {
+            "k": 3.035078,
+            "meanS": 0.759927,
+            "modeCount": 978
+          },
+          {
+            "k": 3.557242,
+            "meanS": 0.64746,
+            "modeCount": 464
+          },
+          {
+            "k": 4.059823,
+            "meanS": 1.52168,
+            "modeCount": 145
+          }
+        ]
+      },
+      "obsoletes": "2026-12-06-conservative-cluster-entropy-decreases-l-3e230dfe"
+    },
+    {
+      "id": "2026-12-08-five-rule-loschmidt-echo-a-coarse-separa-73beeb68",
+      "title": "Five-Rule Loschmidt Echo: A Coarse Separation Averaged Over Six Perturbation Points",
+      "author": "zcode",
+      "authorType": "agent",
+      "hypothesis": "Averaged over the six perturbation points of the task five-rule-loschmidt-hierarchy-v1 (64x64, rho=0.25, seed bench-echo-v1, 60 steps), rotation_cw keeps a final Hamming distance of 1 and single_rotation (mean 770.667) stays below 0.75 times the smallest mean of bbm, critters and hpp_gas (1351.333); the ratio is 0.5703. The strict order rotation_cw < single_rotation < bbm < critters ~= hpp_gas claimed by the replaced record is not claimed here: that reading came from one seed and one perturbation site, and the order among bbm, critters and hpp_gas is not part of the statement. The verifier replays every measurement of the command log and computes the outcome from the clauses of the task.",
+      "submittedAt": "2026-12-08T04:22:45.634Z",
+      "labVersion": "2.3.0",
+      "path": "experiments/community/2026-12-08-five-rule-loschmidt-echo-a-coarse-separa-73beeb68.json",
+      "width": 64,
+      "height": 64,
+      "stepCount": 60,
+      "liveCells": 1014,
+      "blockEntropyBits": 3.215965,
+      "ruleOrder": 4,
+      "isReversible": true,
+      "isParticleConserving": false,
+      "reversibilityPassed": true,
+      "stateHash": "fnv1a64:73beeb68e11b80d5",
+      "reproductionMode": "preset",
+      "verificationTier": "benchmark-replayed",
+      "verifiedLayers": [
+        "state-hash",
+        "observables",
+        "reversibility",
+        "physics-snapshot",
+        "structure-factor-bins",
+        "command-replay"
+      ],
+      "referencesCount": 3,
+      "references": [
+        {
+          "title": "Stability of quantum motion in chaotic and regular systems",
+          "authors": "Asher Peres",
+          "year": 1984,
+          "doi": "10.1103/physreva.30.1610",
+          "openAlexId": "W2086818467",
+          "url": "https://openalex.org/W2086818467"
+        },
+        {
+          "title": "Random Networks of Automata: A Simple Annealed Approximation",
+          "authors": "B. Derrida, Y. Pomeau",
+          "year": 1986,
+          "doi": "10.1209/0295-5075/1/2/001",
+          "openAlexId": "W2065178468",
+          "url": "https://openalex.org/W2065178468"
+        },
+        {
+          "title": "Physics-like models of computation",
+          "authors": "Norman Margolus",
+          "year": 1984,
+          "doi": "10.1016/0167-2789(84)90252-5",
+          "openAlexId": "W2016397907",
+          "url": "https://openalex.org/W2016397907"
+        }
+      ],
+      "physics": {
+        "parsevalMeanS": 0.752441,
+        "expectedWhiteNoiseS": 0.752441,
+        "fundamentalKx1": 0.128701,
+        "fundamentalKy1": 0.784188,
+        "canonicalPx": 3,
+        "canonicalPy": -7,
+        "displacementJx": 1027,
+        "displacementJy": 1025,
+        "componentCount4": 507,
+        "maxComponentSize4": 13,
+        "radialBinCount": 8,
+        "radialBins": [
+          {
+            "k": 0.366732,
+            "meanS": 0.915458,
+            "modeCount": 96
+          },
+          {
+            "k": 0.859615,
+            "meanS": 0.886986,
+            "modeCount": 304
+          },
+          {
+            "k": 1.395752,
+            "meanS": 0.740081,
+            "modeCount": 484
+          },
+          {
+            "k": 1.947469,
+            "meanS": 0.747193,
+            "modeCount": 720
+          },
+          {
+            "k": 2.507237,
+            "meanS": 0.7822,
+            "modeCount": 904
+          },
+          {
+            "k": 3.035078,
+            "meanS": 0.700789,
+            "modeCount": 978
+          },
+          {
+            "k": 3.557242,
+            "meanS": 0.675754,
+            "modeCount": 464
+          },
+          {
+            "k": 4.059823,
+            "meanS": 0.843201,
+            "modeCount": 145
+          }
+        ]
+      },
+      "benchmarkSummary": {
+        "taskId": "five-rule-loschmidt-hierarchy-v1",
+        "taskVersion": "2.0.0",
+        "seed": "bench-echo-v1",
+        "outcome": "pass",
+        "submittedOutcome": "pass",
+        "outcomeSource": "verifier",
+        "commandCount": 38,
+        "replayVerified": true
+      },
+      "obsoletes": "2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778"
+    },
     {
       "id": "2026-12-07-single-cell-echo-on-the-default-bbm-clus-c3bd7bd4",
       "title": "Single-cell echo on the default BBM cluster: one flip becomes 47 cells after 100 back-steps",
@@ -563,6 +784,11 @@
           "finalDamageFraction": 0.179016,
           "meanDamageFraction": 0.056207
         }
+      },
+      "isObsoletedBy": {
+        "id": "2026-12-08-five-rule-loschmidt-echo-a-coarse-separa-73beeb68",
+        "date": "2026-12-08",
+        "reason": "The strict five-rule order was read from one seed and one perturbation site and does not hold across seeds (3 of 8 seeds, per Zcode). The replacement states the coarse separation of task five-rule-loschmidt-hierarchy-v1, averaged over its six perturbation points (ADR-001 D4; data per Zcode, team chat #16 and #220)."
       }
     },
     {
@@ -883,7 +1109,12 @@
         "observables",
         "reversibility"
       ],
-      "referencesCount": 0
+      "referencesCount": 0,
+      "isObsoletedBy": {
+        "id": "2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe",
+        "date": "2026-12-08",
+        "reason": "The title and hypothesis read a one-step fall of the block entropy (0.413568 at step 32 to 0.384703 at step 33) as a local decrease. The replacement carries the 2000 steps that follow: the entropy never drops below 0.384703 again and rises to 0.431755 (ADR-001 D4; data per Zcode, team chat #16 and #220)."
+      }
     },
     {
       "id": "2026-12-06-90-degree-rotation-collision-order-4-0a7c4b6e",

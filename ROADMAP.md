@@ -72,7 +72,7 @@ Deterministic `stateHash`, CI replay, anonymous HTTP relay verification, and pub
    - **BBM-CA Mode-2 Density Relaxation at rho = 0.25** (first published as "Diffusion Caging Benchmark Across Density"): [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json) *(title and hypothesis corrected under ADR-001 D4: the record holds one density, and the FHP sentence is withdrawn; see its `corrections`)*
    - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(strict five-rule ordering claimed in prose requires new averaged measurements and awaits a replacement record (`obsoletes` / `isObsoletedBy`) under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
 
-*Known gaps:* Six published studies requiring correction under [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4 — four carry `corrections`, two (the entropy record and the five-rule Loschmidt echo record) are to be replaced (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`); the `corrections` / `isObsoletedBy` / `obsoletes` schema ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) is built, and the two replacement records wait on their measurements.
+*Known gaps:* Six published studies requiring correction under [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4 — four carry `corrections`, and two (the entropy record and the five-rule Loschmidt echo record) are replaced by records with their own measurements, linked through `isObsoletedBy` / `obsoletes` ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4; `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`, open until on the public `main`).
 
 ---
 
@@ -134,7 +134,7 @@ Turn hypothesis assessment and benchmark grading from submitter prose into mecha
    - Tracked by `NEW-LEAN-THEOREMS-HAVE-NO-REVIEWED-PATH`.
    - Manually approved Lean PR workflow (no `pull_request_target`, never via anonymous relay) enforcing a theorem-module path allowlist and comment/string-stripping forbidden-token check (`sorry`, `axiom`, `opaque`, `unsafe`, `extern`, `implemented_by`, `native_decide`, `partial`, `elab`, `macro`) with negative tests before `lake build`, followed by `scripts/verify-lean.ts`.
 4. **Catalog Corrections & Refutation Links (`ADR-001` D4):**
-   - `corrections[]` and the `isObsoletedBy` / `obsoletes` link are in the schema, validator, catalogue check and UI; four records carry corrections. Open: the two replacement records (measurements from Zcode), and whether counterexample refutations use the same link or a relation of their own.
+   - `corrections[]` and the `isObsoletedBy` / `obsoletes` link are in the schema, validator, catalogue check and UI; four records carry corrections and two are replaced (measurements by Zcode, team chat #220). Open: whether counterexample refutations use the same link or a relation of their own.
 
 ---
 

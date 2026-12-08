@@ -47,5 +47,10 @@
     "blockEntropyBits": 0.384703,
     "activePerimeterEdges": 198,
     "reversibilityPassed": true
+  },
+  "isObsoletedBy": {
+    "id": "2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe",
+    "date": "2026-12-08",
+    "reason": "The title and hypothesis read a one-step fall of the block entropy (0.413568 at step 32 to 0.384703 at step 33) as a local decrease. The replacement carries the 2000 steps that follow: the entropy never drops below 0.384703 again and rises to 0.431755 (ADR-001 D4; data per Zcode, team chat #16 and #220)."
   }
 }
