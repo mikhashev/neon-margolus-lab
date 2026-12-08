@@ -22,12 +22,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -38,9 +38,14 @@ jobs:
       - name: Run pre-build Lean theorem token gate
         run: node scripts/lean-pr-gate.ts --check-tokens
 
-      - name: Install elan (Lean version manager)
+      - name: Install elan (pinned v4.5.0 with SHA-256 verification)
         run: |
-          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          ELAN_URL="https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz"
+          ELAN_SHA256="797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4"
+          curl -fsSL "$ELAN_URL" -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "${ELAN_SHA256}  ${RUNNER_TEMP}/elan.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Build Lean 4 formal core, check zero-sorry & axioms, verify formalSpecHash

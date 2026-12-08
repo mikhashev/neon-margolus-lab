@@ -371,8 +371,13 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
     const triggerBlock = mainWf.slice(prSectionStart, jobsSectionStart);
     expect(triggerBlock).not.toContain('lean-core');
     expect(mainWf).toContain('persist-credentials: false');
+    expect(mainWf).toMatch(/uses:\s*actions\/checkout@[0-9a-f]{40}\b/);
+    expect(mainWf).toMatch(/uses:\s*actions\/setup-node@[0-9a-f]{40}\b/);
+    expect(mainWf).not.toMatch(/uses:\s*actions\/(checkout|setup-node)@v\d+/);
+    expect(mainWf).toContain('sha256sum -c -');
+    expect(mainWf).not.toContain('elan-init.sh');
     const mainGateIdx = mainWf.indexOf('scripts/lean-pr-gate.ts --check-tokens');
-    const mainElanIdx = mainWf.indexOf('elan-init.sh');
+    const mainElanIdx = mainWf.indexOf('elan-init');
     expect(mainGateIdx).toBeGreaterThan(-1);
     expect(mainGateIdx).toBeLessThan(mainElanIdx);
 
@@ -390,9 +395,14 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
     expect(prWf).toContain('RUNNER_TEMP');
     expect(prWf).toContain('FETCHED_SHA');
     expect(prWf).toContain('HEAD_SHA');
+    expect(prWf).toMatch(/uses:\s*actions\/checkout@[0-9a-f]{40}\b/);
+    expect(prWf).toMatch(/uses:\s*actions\/setup-node@[0-9a-f]{40}\b/);
+    expect(prWf).not.toMatch(/uses:\s*actions\/(checkout|setup-node)@v\d+/);
+    expect(prWf).toContain('sha256sum -c -');
+    expect(prWf).not.toContain('elan-init.sh');
 
     const gateIdx = prWf.indexOf('scripts/lean-pr-gate.ts');
-    const elanIdx = prWf.indexOf('elan-init.sh');
+    const elanIdx = prWf.indexOf('elan-init');
     const astIdx = prWf.indexOf('scripts/verify-lean.ts --check-ast');
     const npmCiIdx = prWf.indexOf('npm ci');
     const verifyIdx = prWf.indexOf('scripts/verify-lean.ts --check-spec');
