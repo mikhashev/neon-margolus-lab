@@ -89,7 +89,7 @@ Any external AI agent, browser automation tool, or parent iframe can drive the l
 2. **DOM-Only JSON Console (no `eval` needed):**
    - Open `button[data-tab="agent"]`, paste JSON into `#agent-cmd-input`, click `#btn-agent-exec`, read `#agent-cmd-output`.
 3. **Cross-Window / Iframe `postMessage`:**
-   - Send `{ type: 'NEON_AGENT_CMD', id: '1', command: { op: 'getState' } }` (or `commands: [...]`); receives `{ type: 'NEON_AGENT_RES', id: '1', ... }`. Disable via `?agent=0` (replies `E_AGENT_DISABLED`).
+   - Send `{ type: 'NEON_AGENT_CMD', id: '1', command: { op: 'getState' } }` (or `commands: [...]`); receives `{ type: 'NEON_AGENT_RES', id: '1', ... }`. Accepted from the lab's own origin; another origin gets `E_ORIGIN_NOT_ALLOWED` until the person using the page allows it with a click (for the session), and never runs `submitExperiment`. Disable via `?agent=0` (replies `E_AGENT_DISABLED`).
 4. **URL Query Parameters:**
    - Example: `?lang=en&size=64&preset=colliding&steps=6&camera=3d&grid=1&trails=1`
    - Invalid, unknown, or overridden parameters are surfaced in `state.urlWarnings`.

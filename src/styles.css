@@ -56,6 +56,14 @@ a {
   display: none !important;
 }
 
+.origin-prompt {
+  top: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100vw - 24px));
+}
+
 .lab-shell {
   display: flex;
   flex-direction: column;

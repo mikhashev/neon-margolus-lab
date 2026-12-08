@@ -311,6 +311,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
       'E_INVALID_CONDITION_SCHEMA',
       'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY',
       'E_STATE_CHANGED',
+      'E_ORIGIN_NOT_ALLOWED',
     ]) {
       expect(manifest.errorCodes).toContain(code);
     }
@@ -664,44 +665,83 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     expect(bootHpp.config.rule).toEqual([...HPP_GAS_RULE]);
   });
 
-  it('scopes postMessage replies to event.origin (falling back to "*" only on opaque null origins)', async () => {
+  it('accepts postMessage commands from its own origin, and another origin only after the user allows it', async () => {
+    // POSTMESSAGE-ACCEPTS-COMMANDS-FROM-ANY-ORIGIN (design: Anti #276).
     const originalWindow = (globalThis as { window?: unknown }).window;
     const listeners: Array<(ev: MessageEvent) => Promise<void> | void> = [];
     (globalThis as { window: unknown }).window = {
+      location: { origin: 'https://lab.example.org' },
       addEventListener: (_type: string, fn: (ev: MessageEvent) => Promise<void> | void) => {
         listeners.push(fn);
       },
     };
 
     try {
-      const bridge = new AgentBridge(createMockHost());
+      let submitCalls = 0;
+      const host = createMockHost();
+      const realSubmit = host.submitExperiment;
+      host.submitExperiment = async (...args) => {
+        submitCalls += 1;
+        return realSubmit(...args);
+      };
+      const bridge = new AgentBridge(host);
+      const refused: string[] = [];
+      bridge.onOriginRefused((origin) => refused.push(origin));
       bridge.installBrowserGlobals();
       expect(listeners.length).toBe(1);
 
-      const sent: Array<{ msg: unknown; targetOrigin: string }> = [];
-      const mockSource = {
-        postMessage: (msg: unknown, targetOrigin: string) => {
+      const sent: Array<{ msg: Record<string, unknown>; targetOrigin: string }> = [];
+      const source = {
+        postMessage: (msg: Record<string, unknown>, targetOrigin: string) => {
           sent.push({ msg, targetOrigin });
         },
       };
+      const send = async (origin: string, data: Record<string, unknown>) => {
+        await listeners[0]({ origin, source, data: { type: 'NEON_AGENT_CMD', ...data } } as unknown as MessageEvent);
+        return sent[sent.length - 1];
+      };
+      const getState = { command: { op: 'getState' } };
+      const submit = { command: { op: 'submitExperiment', title: 'Probe', author: 'probe-agent', hypothesis: 'A probe hypothesis that is long enough.' } };
 
-      await listeners[0]({
-        origin: 'https://parent.example.org',
-        source: mockSource,
-        data: { type: 'NEON_AGENT_CMD', id: 'origin-1', command: { op: 'getState' } },
-      } as unknown as MessageEvent);
+      const own = await send('https://lab.example.org', { id: 'own', ...getState });
+      expect(own.targetOrigin).toBe('https://lab.example.org');
+      expect(own.msg.ok).toBe(true);
+      expect(own.msg.state).toBeDefined();
 
-      await listeners[0]({
-        origin: 'null',
-        source: mockSource,
-        data: { type: 'NEON_AGENT_CMD', id: 'origin-2', command: { op: 'getState' } },
-      } as unknown as MessageEvent);
+      const foreign = await send('https://parent.example.org', { id: 'foreign', ...getState });
+      expect(foreign.targetOrigin).toBe('https://parent.example.org');
+      expect(foreign.msg).toMatchObject({ id: 'foreign', ok: false, code: 'E_ORIGIN_NOT_ALLOWED' });
+      expect(foreign.msg.state).toBeUndefined();
+      expect(foreign.msg.data).toBeUndefined();
+      expect(refused).toEqual(['https://parent.example.org']);
 
-      expect(sent.length).toBe(2);
-      expect(sent[0].targetOrigin).toBe('https://parent.example.org');
-      expect((sent[0].msg as { ok: boolean; id: string }).ok).toBe(true);
-      expect(sent[1].targetOrigin).toBe('*');
-      expect((sent[1].msg as { ok: boolean; id: string }).ok).toBe(true);
+      const opaque = await send('null', { id: 'opaque', ...getState });
+      expect(opaque.targetOrigin).toBe('*');
+      expect(opaque.msg).toMatchObject({ ok: false, code: 'E_ORIGIN_NOT_ALLOWED' });
+      expect(opaque.msg.state).toBeUndefined();
+      expect(refused).toEqual(['https://parent.example.org']);
+
+      bridge.allowOrigin('null');
+      expect((await send('null', { id: 'opaque-2', ...getState })).msg.code).toBe('E_ORIGIN_NOT_ALLOWED');
+
+      bridge.allowOrigin('https://parent.example.org');
+      const allowed = await send('https://parent.example.org', { id: 'allowed', ...getState });
+      expect(allowed.msg.ok).toBe(true);
+      expect(allowed.msg.state).toBeDefined();
+
+      const foreignSubmit = await send('https://parent.example.org', { id: 'fs', ...submit });
+      expect(foreignSubmit.msg).toMatchObject({ ok: false, code: 'E_ORIGIN_NOT_ALLOWED' });
+      const foreignBatch = await send('https://parent.example.org', {
+        id: 'fb',
+        commands: [getState.command, submit.command],
+      });
+      expect(foreignBatch.msg).toMatchObject({ ok: false, code: 'E_ORIGIN_NOT_ALLOWED' });
+      expect(submitCalls).toBe(0);
+
+      const ownSubmit = await send('https://lab.example.org', { id: 'os', ...submit });
+      expect(ownSubmit.msg.code).not.toBe('E_ORIGIN_NOT_ALLOWED');
+      expect(ownSubmit.msg.op).toBe('submitExperiment');
+      expect(submitCalls).toBe(1);
     } finally {
       if (originalWindow === undefined) {
         delete (globalThis as { window?: unknown }).window;

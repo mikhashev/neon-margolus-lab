@@ -276,6 +276,10 @@ export const TRANSLATIONS = {
     'err.loadExp': 'Failed to load experiment ({path}): {msg}',
     'toast.urlWarnings': '{count} URL parameter warning(s), all in the console. First: {first}',
     'snap.relayOverride': 'Relay override active → {host}',
+    'agent.originPrompt': 'The page at {origin} wants to control this lab: run commands and read the field. Submissions stay with your own button. Allow for this session?',
+    'agent.originAllow': 'Allow',
+    'agent.originIgnore': 'Ignore',
+    'agent.originAllowed': 'Commands from {origin} are accepted until this page is reloaded.',
   },
 
   ru: {
@@ -555,6 +559,10 @@ export const TRANSLATIONS = {
     'err.loadExp': 'Не удалось загрузить опыт ({path}): {msg}',
     'toast.urlWarnings': 'Предупреждений по параметрам URL: {count}, все в консоли. Первое: {first}',
     'snap.relayOverride': 'Используется другой релей → {host}',
+    'agent.originPrompt': 'Страница {origin} хочет управлять лабораторией: выполнять команды и читать поле. Отправка опытов остаётся только за вашей кнопкой. Разрешить до перезагрузки страницы?',
+    'agent.originAllow': 'Разрешить',
+    'agent.originIgnore': 'Игнорировать',
+    'agent.originAllowed': 'Команды от {origin} принимаются до перезагрузки страницы.',
   },
 
   zh: {
@@ -834,6 +842,10 @@ export const TRANSLATIONS = {
     'err.loadExp': '加载预设实验失败 ({path}): {msg}',
     'toast.urlWarnings': 'URL 参数警告 {count} 条，完整内容见控制台。第一条：{first}',
     'snap.relayOverride': '已改用其他中继 → {host}',
+    'agent.originPrompt': '{origin} 页面请求控制本实验室：执行命令并读取场。提交实验仍只能通过您自己的按钮。是否在本次会话中允许？',
+    'agent.originAllow': '允许',
+    'agent.originIgnore': '忽略',
+    'agent.originAllowed': '在重新加载页面之前，将接受来自 {origin} 的命令。',
   },
 } as const;
 

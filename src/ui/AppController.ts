@@ -154,6 +154,12 @@ export class AppController {
   private baselineBadge = byId<HTMLElement>('baseline-badge');
   private hudHover = byId<HTMLElement>('hud-hover-coords');
   private toastBanner = byId<HTMLElement>('toast-banner');
+  private originPrompt = byId<HTMLElement>('origin-prompt');
+  private originPromptText = byId<HTMLElement>('origin-prompt-text');
+  private originPromptAllow = byId<HTMLButtonElement>('origin-prompt-allow');
+  private originPromptIgnore = byId<HTMLButtonElement>('origin-prompt-ignore');
+  /** Origins already asked about in this session, so a framing page cannot re-ask in a loop. */
+  private askedOrigins = new Set<string>();
 
   private langButtons = document.querySelectorAll<HTMLButtonElement>('.lang-switcher [data-lang]');
 
@@ -288,6 +294,7 @@ export class AppController {
 
     this.agentBridge = new AgentBridge(this.createAgentHost());
     if (!this.agentDisabled) {
+      this.agentBridge.onOriginRefused((origin) => this.askToAllowOrigin(origin));
       this.agentBridge.installBrowserGlobals();
     } else {
       this.agentBridge.installDisabledPostMessageBridge();
@@ -312,6 +319,33 @@ export class AppController {
     const bootstrapApplied = this.applyBootstrapFromUrl(bootCfg);
     // URL warnings were only readable through getState(); show them once the URL is applied.
     void Promise.allSettled([relayLoaded, bootstrapApplied]).then(() => this.reportUrlWarnings());
+  }
+
+  /**
+   * Asks the person using the page whether another origin may send commands (Anti #276). Asked
+   * once per origin per session; Allow is enabled only after a short delay, so a click aimed at
+   * the framing page does not land on it as the prompt appears.
+   */
+  private askToAllowOrigin(origin: string): void {
+    if (this.askedOrigins.has(origin)) return;
+    this.askedOrigins.add(origin);
+    this.originPromptText.textContent = i18n.t('agent.originPrompt', { origin });
+    this.originPromptAllow.disabled = true;
+    this.originPrompt.classList.remove('hidden');
+    window.setTimeout(() => {
+      this.originPromptAllow.disabled = false;
+    }, 1500);
+    const close = () => {
+      this.originPrompt.classList.add('hidden');
+      this.originPromptAllow.onclick = null;
+      this.originPromptIgnore.onclick = null;
+    };
+    this.originPromptAllow.onclick = () => {
+      this.agentBridge.allowOrigin(origin);
+      close();
+      this.showToast(i18n.t('agent.originAllowed', { origin }));
+    };
+    this.originPromptIgnore.onclick = close;
   }
 
   private reportUrlWarnings(): void {

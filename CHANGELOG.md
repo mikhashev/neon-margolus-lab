@@ -12,6 +12,7 @@ All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** 
 - Refused a record nested as a `snapshot` (reproduction, benchmark `initialState` or ensemble member) and a record whose verification work cannot be estimated, both before any work, closing a compute-budget bypass on the relay and in CI (`NESTED-RECORD-SNAPSHOT-ESCAPES-THE-COMPUTE-BUDGET`).
 - Applied the final state of a Web Worker `measureTrajectory(restore: false)` only when the field still holds the exact state the request started from (cells, phase, step counter, rule, same engine); otherwise the current field is kept and the call fails with `E_STATE_CHANGED`, so edits and steps made while it ran are no longer silently overwritten (`WORKER-RESULT-OVERWRITES-NEWER-STATE`).
 - Showed URL parameter warnings to the user (a toast in the page language plus every warning in the console; they were readable only through `getState().urlWarnings`), moved the relay-override notice into `translations.ts` (en/ru/zh), and fixed the Russian swap note (`UI-HARDCODES-ENGLISH-STRINGS`).
+- Accepted `postMessage` commands from the lab's own origin only; another origin gets `E_ORIGIN_NOT_ALLOWED` (no state) until the person using the page allows it with a click for the session, never through a URL parameter, and even then cannot run `submitExperiment` (design: Anti, team chat #276; `POSTMESSAGE-ACCEPTS-COMMANDS-FROM-ANY-ORIGIN`).
 
 ## [2.3.0] — 2026-12-07
 ### Phase 6: Mathlib-Free Lean 4 Formal Core & TypeScript Differential Oracle

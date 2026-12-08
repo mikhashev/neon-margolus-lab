@@ -270,7 +270,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     batch:
       '{ ok, results: AgentResponse[], state } — stops on first error by default ({ stopOnError: true }) without rollback',
     postMessage:
-      '{ type: "NEON_AGENT_RES", id: string|number|null, ok, op?, code?, data?, error?, results?, state } (flat fields; replies target event.origin when non-null, falling back to "*" for opaque null origins)',
+      '{ type: "NEON_AGENT_RES", id: string|number|null, ok, op?, code?, data?, error?, results?, state } (flat fields; replies target event.origin when non-null, falling back to "*" for opaque null origins). Accepts NEON_AGENT_CMD messages from the lab\'s own origin. Another origin is refused with E_ORIGIN_NOT_ALLOWED (a reply without state) until the person using the page allows it with a click in the page, for that session; no URL parameter can allow an origin, and the opaque "null" origin is never allowed. Even an allowed origin cannot run submitExperiment, alone or in a batch (E_ORIGIN_NOT_ALLOWED, nothing is run).',
   },
   operationScopes: {
     help: { scope: 'session-ui' as AgentOperationScope, usesCurrentField: false },
@@ -311,7 +311,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
   transports: [
     'window.NEON_AGENT.execute(command)',
     'window.NEON_AGENT.batch(commands, { stopOnError?: boolean, includeState?: "all" | "last" | "none" })',
-    'window.postMessage({ type: "NEON_AGENT_CMD", id?, command?, commands? }, "*")',
+    'window.postMessage({ type: "NEON_AGENT_CMD", id?, command?, commands? }, "*") (own origin; another origin after the user allows it in the page)',
     'DOM console: #agent-cmd-input + #btn-agent-exec -> #agent-cmd-output (disabled when ?agent=0)',
     'URL query parameters: ?lang=en|ru|zh&size=64|128|256|512&preset=single|colliding|cluster|random|empty&seed=...&density=0..1&rule=bbm|base|rotation_cw|critters|hpp_gas|single_rotation|16ints&allowNonReversible=0|1&experiment=...&steps=-5000..5000&camera=flat|3d&grid=0|1|true|false&trails=0|1|true|false&autoplay=0|1|true|false&speed=1..240&agent=0|1&relay=https://...',
   ],
@@ -910,11 +910,47 @@ function normalizeCommandObject(rawCmd: unknown): Record<string, unknown> {
   return { ...obj, ...argsObj };
 }
 
+/** Operations another origin may not run over postMessage, even once allowed (relay quota, Anti #276). */
+const SAME_ORIGIN_ONLY_OPS = new Set(['submitExperiment']);
+
+function commandOp(cmd: unknown): unknown {
+  return cmd !== null && typeof cmd === 'object' ? (cmd as { op?: unknown }).op : undefined;
+}
+
 export class AgentBridge {
   private host: AgentLabHost;
+  /**
+   * Origins the person using the page allowed for this session by a click in the page. Never
+   * filled from a URL parameter: whoever frames the lab chooses its URL (Anti #276).
+   */
+  private allowedOrigins = new Set<string>();
+  private originRefusedHandler: ((origin: string) => void) | null = null;
 
   constructor(host: AgentLabHost) {
     this.host = host;
+  }
+
+  /** Accepts postMessage commands from `origin` for this session; the opaque `"null"` origin never. */
+  public allowOrigin(origin: string): void {
+    if (origin && origin !== 'null') {
+      this.allowedOrigins.add(origin);
+    }
+  }
+
+  /** Called with the origin of each refused postMessage command, so the page can ask its user. */
+  public onOriginRefused(handler: ((origin: string) => void) | null): void {
+    this.originRefusedHandler = handler;
+  }
+
+  private isOriginAccepted(origin: string): boolean {
+    if (!origin || origin === 'null') return false;
+    const own = typeof window !== 'undefined' ? window.location?.origin : undefined;
+    return origin === own || this.allowedOrigins.has(origin);
+  }
+
+  private isSameOrigin(origin: string): boolean {
+    const own = typeof window !== 'undefined' ? window.location?.origin : undefined;
+    return Boolean(origin) && origin !== 'null' && origin === own;
   }
 
   public async execute(rawCmd: unknown): Promise<AgentExecuteResponse> {
@@ -1649,15 +1685,43 @@ export class AgentBridge {
         return;
       }
 
-      const payload = Array.isArray(data.commands)
-        ? await this.batch(data.commands, data.options)
-        : await this.execute(data.command);
-
-      const reply = {
-        type: 'NEON_AGENT_RES',
-        id: data.id ?? null,
-        ...payload,
-      };
+      // Same origin by default; another origin only after the user allowed it in the page.
+      // A refused reply carries no state, so the frame learns nothing about the lab.
+      let reply: Record<string, unknown>;
+      if (!this.isOriginAccepted(event.origin)) {
+        reply = {
+          type: 'NEON_AGENT_RES',
+          id: data.id ?? null,
+          ok: false,
+          code: 'E_ORIGIN_NOT_ALLOWED',
+          error: `Commands from origin "${event.origin}" are not accepted. The lab accepts postMessage commands from its own origin; the person using the page can allow another origin for the session with a click in the page, then send again.`,
+        };
+        if (event.origin && event.origin !== 'null') {
+          this.originRefusedHandler?.(event.origin);
+        }
+      } else if (
+        !this.isSameOrigin(event.origin) &&
+        (Array.isArray(data.commands) ? data.commands : [data.command]).some((cmd) =>
+          SAME_ORIGIN_ONLY_OPS.has(String(commandOp(cmd))),
+        )
+      ) {
+        reply = {
+          type: 'NEON_AGENT_RES',
+          id: data.id ?? null,
+          ok: false,
+          code: 'E_ORIGIN_NOT_ALLOWED',
+          error: 'submitExperiment is not accepted over postMessage from another origin, so a framing page cannot spend the visitor\'s relay quota; the person using the page submits with its own button. Nothing was run.',
+        };
+      } else {
+        const payload = Array.isArray(data.commands)
+          ? await this.batch(data.commands, data.options)
+          : await this.execute(data.command);
+        reply = {
+          type: 'NEON_AGENT_RES',
+          id: data.id ?? null,
+          ...payload,
+        };
+      }
 
       try {
         if (event.source && typeof (event.source as Window).postMessage === 'function') {
