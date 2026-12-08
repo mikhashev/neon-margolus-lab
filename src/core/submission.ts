@@ -1,5 +1,6 @@
 import {
   type BenchmarkCommandLogEntry,
+  type CommandLogCellStepOptions,
   type CommandReplayStepResult,
   MAX_COMMAND_LOG_LENGTH,
   cloneReplayEngine,
@@ -68,6 +69,18 @@ export const COMPUTE_CLASS_CELL_STEPS: Readonly<Record<ComputeClass, number>> = 
   submission: MAX_CI_CELL_STEPS,
   ensemble: MAX_ENSEMBLE_CELL_STEPS,
 };
+
+/**
+ * How an imported record is verified before the lab loads it (`parseAndValidateImport`): in the
+ * `submission` class, without the members of an ensemble (ADR-002 D4).
+ */
+export const IMPORTED_SUBMISSION_VERIFICATION: Readonly<
+  Required<Pick<VerifySubmissionOptions, 'allowCorrections' | 'computeClass' | 'evaluateEnsemble'>>
+> = Object.freeze({
+  allowCorrections: true,
+  computeClass: 'submission',
+  evaluateEnsemble: false,
+});
 
 /**
  * The class a verification runs under: the caller's, or else `ensemble` for an ensemble-form
@@ -375,6 +388,12 @@ export interface VerifySubmissionOptions {
   evaluateEnsemble?: boolean;
   formalSpec?: FormalSpecReference;
   benchmarkTasks?: readonly BenchmarkTaskConditionSpec[];
+  /**
+   * Stop once everything that comes before any work is checked, and return the cell-step estimate
+   * with `valid: true` instead of running. `valid: false` then names what would stop the verifier
+   * before it starts: the record's shape, or the limit of its compute class.
+   */
+  estimateOnly?: boolean;
 }
 
 export interface ExperimentSubmissionV1 {
@@ -1234,15 +1253,21 @@ export function sanitizeIssueTitle(raw: string): string {
     .slice(0, 140);
 }
 
+export interface SubmissionCellStepOptions {
+  benchmarkTasks?: readonly BenchmarkTaskConditionSpec[];
+  /** `false` leaves the members out, for a caller that will not run them. */
+  includeEnsemble?: boolean;
+}
+
 /**
  * Estimates worst-case total cell-steps needed to verify a candidate submission bundle
- * across initial reconstruction, reversibility check, physics measurements, benchmark replay,
- * and the members of an ensemble plan (ADR-002 D4: before any member runs).
- * `includeEnsemble: false` leaves the members out, for a caller that will not run them.
+ * across initial reconstruction, reversibility check, physics measurements, benchmark replay
+ * with the records it imports, and the members of an ensemble plan (ADR-002 D4: before any member
+ * runs). `includeEnsemble: false` leaves the members out, for a caller that will not run them.
  */
 export function estimateSubmissionCellSteps(
   candidate: unknown,
-  options?: { benchmarkTasks?: readonly BenchmarkTaskConditionSpec[]; includeEnsemble?: boolean },
+  options?: SubmissionCellStepOptions,
 ): number | null {
   if (!isPlainObject(candidate)) return null;
   const repro = candidate.reproduction;
@@ -1335,7 +1360,7 @@ export function estimateSubmissionCellSteps(
       }
       benchInitialDims = { width: initW, height: initH };
     }
-    benchCellSteps += estimateCommandLogCellSteps(initW, initH, bench.commandLog);
+    benchCellSteps += estimateCommandLogCellSteps(initW, initH, bench.commandLog, commandLogCellStepOptions());
   }
 
   const hypCellSteps = estimateCheckableHypothesisCellSteps(
@@ -1351,7 +1376,7 @@ export function estimateSubmissionCellSteps(
       benchmarkTasks: options?.benchmarkTasks,
     });
     if (hypCheck.ok && hypCheck.ensemblePlan) {
-      const planCellSteps = estimateEnsemblePlanCellSteps(hypCheck.ensemblePlan);
+      const planCellSteps = estimateEnsemblePlanCellSteps(hypCheck.ensemblePlan, commandLogCellStepOptions());
       if (planCellSteps === null) return null;
       ensembleCellSteps = planCellSteps;
     }
@@ -1363,6 +1388,28 @@ export function estimateSubmissionCellSteps(
     hypCellSteps +
     ensembleCellSteps
   );
+}
+
+/**
+ * What the estimate of a `commandLog` needs to know about the records its commands import: the
+ * verification an imported record gets, as `parseAndValidateImport` runs it, is the cost of the
+ * `importJson` command that carries it. The verifier is asked what it decides before any work, so a
+ * record it would refuse by its shape or by its class costs nothing.
+ */
+function commandLogCellStepOptions(): CommandLogCellStepOptions {
+  const limit = COMPUTE_CLASS_CELL_STEPS[IMPORTED_SUBMISSION_VERIFICATION.computeClass];
+  return {
+    estimateImportedSubmission: (document) => {
+      let decision: SubmissionVerificationResult;
+      try {
+        decision = verifySubmission(document, { ...IMPORTED_SUBMISSION_VERIFICATION, estimateOnly: true });
+      } catch {
+        // A record whose cost cannot be read is costed as the whole class of its verification.
+        return limit;
+      }
+      return decision.valid ? decision.estimatedCellSteps ?? 0 : 0;
+    },
+  };
 }
 
 /** Says where the members of an ensemble plan come from, for the submitter's issue body. */
@@ -2441,8 +2488,9 @@ export function verifySubmission(
   }
 
   const budgetLimit = options?.maxCellSteps ?? COMPUTE_CLASS_CELL_STEPS[computeClass];
+  let estimatedWork: number | null = null;
   if (Number.isFinite(budgetLimit)) {
-    const estimatedWork = estimateSubmissionCellSteps(raw, {
+    estimatedWork = estimateSubmissionCellSteps(raw, {
       benchmarkTasks: options?.benchmarkTasks,
       includeEnsemble: options?.evaluateEnsemble !== false,
     });
@@ -2458,6 +2506,14 @@ export function verifySubmission(
         estimatedCellSteps: estimatedWork,
       };
     }
+  }
+  if (options?.estimateOnly) {
+    return {
+      valid: true,
+      errors: [],
+      computeClass,
+      ...(estimatedWork !== null ? { estimatedCellSteps: estimatedWork } : {}),
+    };
   }
 
   const reproRaw = raw.reproduction as Record<string, unknown>;
@@ -2728,7 +2784,8 @@ export function verifySubmission(
               membersHold: memberResults.filter((m) => m.holds).length,
               preregistered: resolvedEnsemblePlan.source.kind === 'task',
               planSource: resolvedEnsemblePlan.source,
-              estimatedCellSteps: estimateEnsemblePlanCellSteps(resolvedEnsemblePlan) ?? 0,
+              estimatedCellSteps:
+                estimateEnsemblePlanCellSteps(resolvedEnsemblePlan, commandLogCellStepOptions()) ?? 0,
             };
           }
         }

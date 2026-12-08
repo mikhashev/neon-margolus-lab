@@ -1,6 +1,6 @@
 import type { MargolusEngine } from './engine.ts';
 import { validateRule } from './rules.ts';
-import { submissionToSnapshot, verifySubmission } from './submission.ts';
+import { IMPORTED_SUBMISSION_VERIFICATION, submissionToSnapshot, verifySubmission } from './submission.ts';
 import type {
   Locale,
   MargolusConfig,
@@ -139,11 +139,7 @@ export function parseAndValidateImport(
     // Loading a published record into the simulator: maintainers' corrections are part of it.
     // An ensemble is judged in CI. Importing needs only the record's own state, so its members are
     // neither resolved nor run here (ADR-002 D4).
-    const verification = verifySubmission(obj, {
-      allowCorrections: true,
-      computeClass: 'submission',
-      evaluateEnsemble: false,
-    });
+    const verification = verifySubmission(obj, { ...IMPORTED_SUBMISSION_VERIFICATION });
     if (!verification.valid || !verification.engine || !verification.submission) {
       throw new ImportValidationError(
         'E_INVALID_SUBMISSION',

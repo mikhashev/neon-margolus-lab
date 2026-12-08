@@ -624,6 +624,39 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     ).toBe(true);
   });
 
+  it('costs a member for the record it imports: its verification, and the steps on its lattice', () => {
+    const imported = new MargolusEngine({ width: 512, height: 512, rule: [...BASE_RULE] });
+    const importedParams: SnapshotParams = { seed: 'imported', density: 0, preset: 'single', edited: false };
+    applyPreset(imported, 'single', importedParams.seed, 0);
+    const inner = buildSubmissionFromEngine(imported, importedParams, {
+      title: 'Record a member imports',
+      author: 'test-agent',
+      authorType: 'agent',
+      hypothesis: 'Fixture of the cost estimate of a member; never submitted.',
+      labVersion: '2.3.0',
+      submittedAt: '2026-12-08T00:00:00.000Z',
+      reversibilityCheckSteps: 2,
+    }).submission;
+    const importing: EnsemblePlanMember = {
+      ...echoMember('imports', 'single', 'seed-a'),
+      commandLog: [
+        { command: { op: 'importJson', json: JSON.stringify(inner) } },
+        { command: { op: 'step', count: 10000 } },
+      ],
+    };
+    const sub = buildEnsemble({ members: [importing] }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(1)));
+    // The record's reversibility check (2 steps, forward and back), the 10000 steps on the 512x512 it
+    // loads, and the member clause, which measures the lattice the script left
+    const planCost = estimateSubmissionCellSteps(sub)! - estimateSubmissionCellSteps({ ...sub, checkableHypothesis: undefined })!;
+    expect(planCost).toBe(512 * 512 * (2 * 2 + 10000 + 1));
+
+    const refused = verifySubmission(sub);
+    expect(refused.valid).toBe(false);
+    expect(refused.errorCode).toBe('E_COMPUTE_LIMIT');
+    expect(refused.computeClass).toBe('ensemble');
+    expect(refused.memberResults).toBeUndefined();
+  });
+
   it('importing a submission into the lab neither counts nor runs the members', () => {
     const sub = buildEnsemble(
       { members: [steppingMember('m0', 128, 2000), steppingMember('m1', 128, 2000)] },

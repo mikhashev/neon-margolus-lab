@@ -1,4 +1,5 @@
 import {
+  type CommandLogCellStepOptions,
   type CommandReplayStepResult,
   MAX_COMMAND_LOG_LENGTH,
   READ_ONLY_CONDITION_OPS,
@@ -1196,16 +1197,19 @@ export function validateCheckableHypothesis(
 
 /**
  * Estimates the cell-steps of an ensemble plan before any member runs (ADR-002 D4): each member's
- * preset steps, its command log, and the `runOp` clauses evaluated on it. `null` when a member's
- * lattice size cannot be read.
+ * preset steps, its command log with the records it imports, and the `runOp` clauses evaluated on
+ * it. `null` when a member's lattice size cannot be read.
  */
-export function estimateEnsemblePlanCellSteps(plan: ResolvedEnsemblePlan): number | null {
+export function estimateEnsemblePlanCellSteps(
+  plan: ResolvedEnsemblePlan,
+  options: CommandLogCellStepOptions,
+): number | null {
   let total = 0;
   for (const member of plan.members) {
     const dims = reproductionDimensions(member.initialState);
     if (!dims) return null;
     total += dims.width * dims.height * dims.presetSteps;
-    total += estimateCommandLogCellSteps(dims.width, dims.height, member.commandLog);
+    total += estimateCommandLogCellSteps(dims.width, dims.height, member.commandLog, options);
     const finalDims = trackCommandLogDimensions(dims.width, dims.height, member.commandLog);
     for (const clause of plan.memberClauses) {
       if (clause.source.kind === 'runOp') {
