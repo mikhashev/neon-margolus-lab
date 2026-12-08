@@ -1160,6 +1160,50 @@ export function computeStateHash(
 }
 
 /**
+ * Computes a deterministic 64-bit FNV-1a digest over the UTF-16 code units of `text`, two bytes
+ * each, low byte first.
+ */
+export function computeTextHash(text: string): string {
+  let h = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i += 1) {
+    const unit = text.charCodeAt(i);
+    h = feedByte(h, unit & 0xff);
+    h = feedByte(h, unit >>> 8);
+  }
+  return `fnv1a64:${h.toString(16).padStart(16, '0')}`;
+}
+
+/**
+ * `JSON.stringify` with the keys of every object in code-unit order, so that two texts of one JSON
+ * value give one text.
+ */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortJsonKeys(value));
+}
+
+function sortJsonKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortJsonKeys);
+  if (!isPlainObject(value)) return value;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(value).sort()) sorted[key] = sortJsonKeys(value[key]);
+  return sorted;
+}
+
+/**
+ * The last part of a record's `id`, after the date and the slug of the title (ADR-001 D4): the first
+ * 8 characters of `stateHash`. A record that carries a checkable hypothesis is another record when
+ * only the block differs (ADR-002 D6, Identity), so the 8 characters are then read from a digest of
+ * `stateHash` and the canonical JSON of the block.
+ */
+export function recordIdSuffix(stateHash: string, checkableHypothesis?: CheckableHypothesis): string {
+  const digest =
+    checkableHypothesis === undefined
+      ? stateHash
+      : computeTextHash(`${stateHash}\n${canonicalJson(checkableHypothesis)}`);
+  return digest.slice('fnv1a64:'.length, 'fnv1a64:'.length + 8);
+}
+
+/**
  * Normalizes free text into a safe ASCII slug (max 40 chars, fallback "experiment").
  */
 export function sanitizeSlug(text: string): string {
@@ -1735,7 +1779,7 @@ export function buildSubmissionFromEngine(
       ? `${title} ${benchmarkRun.outcome}`
       : title;
   const slug = sanitizeSlug(baseSlug);
-  const hashShort = stateHash.slice('fnv1a64:'.length, 'fnv1a64:'.length + 8);
+  const hashShort = recordIdSuffix(stateHash, checkableHypothesis);
   const id = `${datePrefix}-${slug}-${hashShort}`;
   const filename = `${id}.json`;
 

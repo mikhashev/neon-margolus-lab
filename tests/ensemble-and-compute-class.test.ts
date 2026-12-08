@@ -657,6 +657,20 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(refused.memberResults).toBeUndefined();
   });
 
+  it('gives plans that differ only in their block different ids (ADR-002 D6, Identity)', () => {
+    const one = (member: EnsemblePlanMember, share: number): string =>
+      buildEnsemble({ members: [member] }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(share))).id;
+    const ids = [
+      one(echoMember('a', 'single', 'seed-a'), 1),
+      // Two members instead of one
+      buildEnsemble({ members: [echoMember('a', 'single', 'seed-a'), echoMember('b', 'single', 'seed-b')] }, [structuredClone(ONE_LIVE_CELL)], structuredClone(SHARE_AT_LEAST(1))).id,
+      // Another seed, another threshold
+      one(echoMember('a', 'single', 'seed-z'), 1),
+      one(echoMember('a', 'single', 'seed-a'), 0.5),
+    ];
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('importing a submission into the lab neither counts nor runs the members', () => {
     const sub = buildEnsemble(
       { members: [steppingMember('m0', 128, 2000), steppingMember('m1', 128, 2000)] },

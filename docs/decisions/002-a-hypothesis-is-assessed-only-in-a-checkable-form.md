@@ -251,6 +251,12 @@ candidate, `refuted`.
 - **Identity.** The checkable hypothesis block (clauses and plan) is part of a record's identity,
   alongside `reproduction` and `claimed` (ADR-001 D4). Changing a condition or a plan makes a new
   record, never an errata (Johnny #106 item 8, Anti #107 item 3).
+  - *Implementation note (2026-12-08, `recordIdSuffix` in `src/core/submission.ts`; proposed in team
+    chat #206, Mike's decision the same day):* for a record that carries the block, the 8 characters
+    at the end of its `id` (ADR-001 D4) are the first 8 of an FNV-1a 64 digest over `stateHash`, a
+    newline and the canonical JSON of the block (the keys of every object in code-unit order); a
+    record without the block keeps the first 8 of `stateHash`. The builder computes them. The
+    verifier does not recompute an `id`, so a published record keeps the `id` it was created with.
 
 ## Order of work and a dependency
 
