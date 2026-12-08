@@ -256,8 +256,7 @@ export function estimateCommandLogCellSteps(
   commandLog: unknown,
 ): number {
   if (!Array.isArray(commandLog)) return 0;
-  let w = initialWidth;
-  let h = initialHeight;
+  const dims = { width: initialWidth, height: initialHeight };
   let total = 0;
 
   for (const entry of commandLog) {
@@ -266,23 +265,55 @@ export function estimateCommandLogCellSteps(
     const cmd = getNormalizedCmdView(rawCmd);
     if (!cmd || typeof cmd.op !== 'string') continue;
 
-    if (cmd.op === 'setField') {
-      if (typeof cmd.size === 'number' && VALID_SIZES.has(cmd.size)) {
-        w = cmd.size;
-        h = cmd.size;
-      }
-    } else if (cmd.op === 'importJson') {
-      const dims = getImportDimensions(cmd.json);
-      if (dims) {
-        w = dims.width;
-        h = dims.height;
-      }
-    } else {
-      total += estimateSingleCommandCellSteps(w, h, cmd);
-    }
+    if (applyCommandDimensionChange(cmd, dims)) continue;
+    total += estimateSingleCommandCellSteps(dims.width, dims.height, cmd);
   }
 
   return total;
+}
+
+/**
+ * `setField` and `importJson` are the only commands that change the lattice size. Returns whether
+ * the command was one of them.
+ */
+function applyCommandDimensionChange(
+  cmd: Record<string, unknown>,
+  dims: { width: number; height: number },
+): boolean {
+  if (cmd.op === 'setField') {
+    if (typeof cmd.size === 'number' && VALID_SIZES.has(cmd.size)) {
+      dims.width = cmd.size;
+      dims.height = cmd.size;
+    }
+    return true;
+  }
+  if (cmd.op === 'importJson') {
+    const imported = getImportDimensions(cmd.json);
+    if (imported) {
+      dims.width = imported.width;
+      dims.height = imported.height;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns the lattice size a clean replay of `commandLog` ends on.
+ */
+export function trackCommandLogDimensions(
+  initialWidth: number,
+  initialHeight: number,
+  commandLog: unknown,
+): { width: number; height: number } {
+  const dims = { width: initialWidth, height: initialHeight };
+  if (!Array.isArray(commandLog)) return dims;
+  for (const entry of commandLog) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
+    const cmd = getNormalizedCmdView((entry as { command?: unknown }).command);
+    if (cmd && typeof cmd.op === 'string') applyCommandDimensionChange(cmd, dims);
+  }
+  return dims;
 }
 
 const NON_DETERMINISTIC_RESPONSE_KEYS = new Set(['elapsedMs', 'wallTimeMs']);
