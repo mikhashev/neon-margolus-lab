@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { estimateCommandLogCellSteps, trackCommandLogDimensions } from '../src/core/commandReplay.ts';
+import { type ConditionClause, type EnsemblePlanSpec } from '../src/core/conditions.ts';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { BASE_RULE } from '../src/core/rules.ts';
@@ -14,6 +15,11 @@ import {
 import type { SnapshotParams } from '../src/core/types.ts';
 
 const REV_STEPS = 2;
+
+/** A record that carries a checkable hypothesis. */
+type WithHypothesis = ExperimentSubmissionV1 & {
+  checkableHypothesis: NonNullable<ExperimentSubmissionV1['checkableHypothesis']>;
+};
 
 /** What one record costs to verify on its own: the reversibility check, forward and back. */
 const ownCellSteps = (size: number): number => size * size * 2 * REV_STEPS;
@@ -190,5 +196,67 @@ describe('Cost estimate of a command log', () => {
     // Without a size the replay squares the lattice to its width.
     const square: unknown[] = [{ command: { op: 'setField' } }, { command: step(1) }];
     expect(estimateCommandLogCellSteps(64, 2, square, NO_RECORDS)).toBe(64 * 64);
+  });
+});
+
+/** A judging clause on a 2000-step trajectory: a field with one live cell keeps exactly one. */
+const TRAJECTORY: ConditionClause = {
+  source: { kind: 'runOp', command: { op: 'measureTrajectory', steps: 2000 } },
+  path: 'maxLiveCells',
+  op: 'eq',
+  value: 1,
+};
+
+describe('Cost estimate of runOp clauses', () => {
+  it('costs a command once for the clauses that share it, as the evaluation runs it once', () => {
+    const withClauses = (count: number): WithHypothesis => ({
+      ...record(64),
+      checkableHypothesis: { form: 'replay', clauses: Array.from({ length: count }, () => TRAJECTORY) },
+    });
+    expect(estimateSubmissionCellSteps(withClauses(1))! - ownCellSteps(64)).toBe(64 * 64 * 2000);
+    expect(estimateSubmissionCellSteps(withClauses(6))).toBe(estimateSubmissionCellSteps(withClauses(1)));
+
+    // Six trajectories and the reversibility check came to 65,536,000: refused under the class
+    expect(estimateSubmissionCellSteps(withClauses(6))!).toBe(ownCellSteps(64) + 64 * 64 * 2000);
+    const verified = verifySubmission(withClauses(6));
+    expect(verified.valid).toBe(true);
+    expect(verified.hypothesisVerdict).toBe('holds');
+  });
+
+  it('counts the same command on another state as the other run it is', () => {
+    const member: EnsemblePlanSpec['members'][number] = {
+      memberId: 'one',
+      initialState: {
+        mode: 'preset',
+        width: 64,
+        height: 64,
+        preset: 'single',
+        seed: 'member',
+        density: 0,
+        rule: [...BASE_RULE],
+        steps: 0,
+      },
+      commandLog: [{ command: { op: 'getState' } }],
+    };
+    const planCost = (memberClauses: ConditionClause[]): number => {
+      const sub: WithHypothesis = {
+        ...record(64),
+        checkableHypothesis: {
+          form: 'ensemble',
+          plan: { members: [member] },
+          memberClauses,
+          clauses: [{ source: { kind: 'aggregate', fn: 'share', over: { kind: 'members' } }, op: 'ge', value: 1 }],
+        },
+      };
+      return estimateSubmissionCellSteps(sub)! - ownCellSteps(64);
+    };
+    expect(planCost([TRAJECTORY])).toBe(64 * 64 * 2000);
+    expect(planCost(Array.from({ length: 6 }, () => TRAJECTORY))).toBe(64 * 64 * 2000);
+    // Before its script ran the lattice is another state: a run of its own
+    const initial: ConditionClause = {
+      ...TRAJECTORY,
+      source: { kind: 'runOp', state: 'initial', command: { op: 'measureTrajectory', steps: 2000 } },
+    };
+    expect(planCost([TRAJECTORY, initial])).toBe(2 * 64 * 64 * 2000);
   });
 });

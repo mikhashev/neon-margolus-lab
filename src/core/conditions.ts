@@ -1211,13 +1211,33 @@ export function estimateEnsemblePlanCellSteps(
     total += dims.width * dims.height * dims.presetSteps;
     total += estimateCommandLogCellSteps(dims.width, dims.height, member.commandLog, options);
     const finalDims = trackCommandLogDimensions(dims.width, dims.height, member.commandLog);
-    for (const clause of plan.memberClauses) {
-      if (clause.source.kind === 'runOp') {
-        // `state: "initial"` measures the member before its script ran, on the lattice it started with
-        const scope = clause.source.state === 'initial' ? dims : finalDims;
-        total += estimateSingleCommandCellSteps(scope.width, scope.height, clause.source.command);
-      }
-    }
+    // `state: "initial"` measures the member before its script ran, on the lattice it started with
+    total += estimateRunOpCellSteps(plan.memberClauses, (state) => (state === 'initial' ? dims : finalDims));
+  }
+  return total;
+}
+
+/**
+ * Cell-steps of the `runOp` clauses among `clauses`, each distinct (state, command) once: the
+ * evaluation runs such a command once and reads its result again for every clause that names it.
+ * `latticeOf` gives the lattice a state is measured on.
+ */
+function estimateRunOpCellSteps(
+  clauses: readonly unknown[],
+  latticeOf: (state: string) => { width: number; height: number },
+): number {
+  const costed = new Set<string>();
+  let total = 0;
+  for (const clause of clauses) {
+    if (!isPlainRecord(clause) || !isPlainRecord(clause.source)) continue;
+    const source = clause.source;
+    if (source.kind !== 'runOp' || !isPlainRecord(source.command)) continue;
+    const state = typeof source.state === 'string' ? source.state : 'final';
+    const key = `${state}:${JSON.stringify(source.command)}`;
+    if (costed.has(key)) continue;
+    costed.add(key);
+    const dims = latticeOf(state);
+    total += estimateSingleCommandCellSteps(dims.width, dims.height, source.command);
   }
   return total;
 }
@@ -1232,16 +1252,9 @@ export function estimateCheckableHypothesisCellSteps(
   initialDims?: { width: number; height: number },
 ): number {
   if (!isPlainRecord(rawHypothesis) || !Array.isArray(rawHypothesis.clauses)) return 0;
-  let total = 0;
-  for (const clause of rawHypothesis.clauses) {
-    if (!isPlainRecord(clause) || !isPlainRecord(clause.source)) continue;
-    if (clause.source.kind === 'runOp' && isPlainRecord(clause.source.command)) {
-      const dims =
-        clause.source.state === 'initial' && initialDims ? initialDims : { width, height };
-      total += estimateSingleCommandCellSteps(dims.width, dims.height, clause.source.command);
-    }
-  }
-  return total;
+  return estimateRunOpCellSteps(rawHypothesis.clauses, (state) =>
+    state === 'initial' && initialDims ? initialDims : { width, height },
+  );
 }
 
 function argsMatch(
