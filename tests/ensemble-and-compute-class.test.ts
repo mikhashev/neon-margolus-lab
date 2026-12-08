@@ -22,6 +22,9 @@ import {
   verifySubmission,
 } from '../src/core/submission.ts';
 import type { SnapshotParams } from '../src/core/types.ts';
+import { i18n } from '../src/i18n/i18n.ts';
+import { TRANSLATIONS, type TranslationKey } from '../src/i18n/translations.ts';
+import { formatHypothesisVerdictLine } from '../src/ui/AppController.ts';
 import { type RelayEnv, createRateLimiter, handleRelayRequest } from '../worker/src/index.ts';
 
 type EnsembleSubmission = ExperimentSubmissionV1 & {
@@ -472,6 +475,56 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(plainEntry).not.toHaveProperty('memberResults');
     expect(plainEntry).not.toHaveProperty('ensemble');
     expect(plainEntry).not.toHaveProperty('hypothesisVerdict');
+  });
+
+  it('the catalogue shows the ADR-002 D6 line of a record, in every language', () => {
+    const res = verifySubmission(threeMemberSubmission());
+    const entry = toCommunityIndexEntry(res.submission!, 'experiments/community/x.json', {
+      hypothesisVerdict: res.hypothesisVerdict,
+      preregistered: res.ensemble!.preregistered,
+      memberResults: res.memberResults,
+      ensemble: { membersTotal: 3, membersHold: 2 },
+    });
+    const translate =
+      (locale: 'en' | 'ru' | 'zh') =>
+      (key: TranslationKey, vars?: Record<string, string | number>): string => {
+        let text: string = TRANSLATIONS[locale][key];
+        for (const [name, value] of Object.entries(vars ?? {})) text = text.replaceAll(`{${name}}`, String(value));
+        return text;
+      };
+
+    // Through the app's own translator, in its default language
+    const en = formatHypothesisVerdictLine(entry, (key, vars) => i18n.t(key, vars))!;
+    expect(en.text).toBe('ensemble: holds, 2 of 3');
+    expect(en.title).toBe(
+      [
+        TRANSLATIONS.en['snap.hypothesisVerdictTitle'],
+        'Result of every member, computed by the verifier:',
+        'single-a · one=1 · holds',
+        'single-b · one=1 · holds',
+        `random-c · one=${res.memberResults![2].values.one} · fails`,
+      ].join('\n'),
+    );
+
+    // The line the decision itself writes
+    const adr = formatHypothesisVerdictLine(
+      { ...entry, hypothesisVerdict: 'fails', ensemble: { membersTotal: 6, membersHold: 4 }, preregistered: true, memberResults: undefined },
+      translate('en'),
+    )!;
+    expect(adr.text).toBe('ensemble: fails, 4 of 6, preregistered');
+    expect(adr.title).toBe(TRANSLATIONS.en['snap.hypothesisVerdictTitle']);
+
+    expect(formatHypothesisVerdictLine(entry, translate('ru'))!.text).toBe('ensemble: подтверждается, 2 из 3');
+    expect(formatHypothesisVerdictLine(entry, translate('zh'))!.text).toBe('ensemble：成立，3 个中 2 个');
+    expect(formatHypothesisVerdictLine(entry, translate('ru'))!.title.split('\n')[2]).toBe('single-a · one=1 · подтверждается');
+    expect(formatHypothesisVerdictLine(entry, translate('zh'))!.title.split('\n')[4]).toMatch(/^random-c · one=\d+ · 不成立$/);
+
+    expect(formatHypothesisVerdictLine({ hypothesisVerdict: 'holds', hypothesisForm: 'replay' }, translate('en'))!.text).toBe('replay: holds');
+    expect(formatHypothesisVerdictLine({ hypothesisVerdict: 'fails', hypothesisForm: 'replay' }, translate('zh'))!.text).toBe('replay：不成立');
+
+    // Free text only: no line, and the badge stays "not assessed"
+    expect(formatHypothesisVerdictLine({ hypothesisVerdict: 'not-assessed' }, translate('en'))).toBeNull();
+    expect(formatHypothesisVerdictLine({}, translate('en'))).toBeNull();
   });
 
   it('the relay refuses an ensemble before estimating or running anything, and never reaches GitHub (ADR-002 D4)', async () => {

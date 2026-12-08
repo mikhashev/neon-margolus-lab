@@ -51,12 +51,59 @@ import { SimWorkerClient } from '../workers/SimWorkerClient.ts';
 
 type PointerTool = 'inspect' | 'draw' | 'erase';
 
+/** Members of an ensemble listed in the tooltip of its verdict badge (ADR-002 D6). */
+const VERDICT_MEMBER_LINES = 12;
+
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) {
     throw new Error(`UI element #${id} not found.`);
   }
   return el as T;
+}
+
+/**
+ * The ADR-002 D6 line of a record: the form of its checkable hypothesis and the judge's verdict,
+ * with every member of an ensemble in the tooltip. `null` when the hypothesis is free text only.
+ */
+export function formatHypothesisVerdictLine(
+  entry: Pick<
+    CommunityIndexEntry,
+    'hypothesisVerdict' | 'hypothesisForm' | 'ensemble' | 'preregistered' | 'memberResults'
+  >,
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+): { text: string; title: string } | null {
+  const verdict =
+    entry.hypothesisVerdict === 'holds' || entry.hypothesisVerdict === 'fails'
+      ? entry.hypothesisVerdict
+      : null;
+  if (!verdict) return null;
+  const verdictText = t(verdict === 'holds' ? 'snap.verdictHolds' : 'snap.verdictFails');
+  const text =
+    entry.hypothesisForm === 'ensemble'
+      ? t('snap.hypothesisEnsemble', { verdict: verdictText }) +
+        (entry.ensemble
+          ? t('snap.hypothesisEnsembleCount', {
+              hold: entry.ensemble.membersHold,
+              total: entry.ensemble.membersTotal,
+            })
+          : '') +
+        (entry.preregistered ? t('snap.hypothesisPreregistered') : '')
+      : t('snap.hypothesisReplay', { verdict: verdictText });
+  const memberLines = (entry.memberResults ?? []).slice(0, VERDICT_MEMBER_LINES).map((member) =>
+    [
+      member.memberId,
+      ...Object.entries(member.values).map(([key, value]) => `${key}=${String(value)}`),
+      t(member.holds ? 'snap.verdictHolds' : 'snap.verdictFails'),
+    ].join(' · '),
+  );
+  const unlisted = (entry.memberResults?.length ?? 0) - memberLines.length;
+  const title = [
+    t('snap.hypothesisVerdictTitle'),
+    ...(memberLines.length > 0 ? [t('snap.hypothesisMembersTitle', { members: memberLines.join('\n') })] : []),
+    ...(unlisted > 0 ? [t('snap.hypothesisMembersMore', { count: unlisted })] : []),
+  ].join('\n');
+  return { text, title };
 }
 
 export class AppController {
@@ -1508,8 +1555,8 @@ export class AppController {
       badgeEl.textContent = entry.authorType;
 
       // ADR-001 D1: the badge names what the verifier recomputed, not the tier field's
-      // version tag. A benchmark run is "reproduced + command replay": nothing computes
-      // its outcome yet, so no record is shown as scored.
+      // version tag. A benchmark run is "reproduced + command replay"; whether its outcome was
+      // computed is said by the outcome badge, so the level alone never reads as scored.
       const tierBadge = document.createElement('span');
       const tier = entry.verificationTier ?? (entry.physics ? 'physics-snapshot' : 'legacy-1.5');
       tierBadge.className = `community-badge ${
@@ -1536,18 +1583,31 @@ export class AppController {
       if (entry.benchmarkSummary) {
         const outBadge = document.createElement('span');
         outBadge.className = 'community-badge tier-legacy';
-        outBadge.textContent = i18n.t('snap.benchSubmitted', {
-          outcome: entry.benchmarkSummary.outcome.toUpperCase(),
-        });
-        outBadge.title = i18n.t('snap.benchSubmittedTitle');
+        const outcome = entry.benchmarkSummary.outcome.toUpperCase();
+        if (entry.benchmarkSummary.outcomeSource === 'verifier') {
+          // ADR-001 D3: computed from the task's criteria; the submitter's own value is kept apart.
+          const submitted = entry.benchmarkSummary.submittedOutcome?.toUpperCase();
+          outBadge.textContent = i18n.t('snap.benchOutcome', { outcome });
+          outBadge.title = i18n.t('snap.benchOutcomeTitle', {
+            differs:
+              submitted !== undefined && submitted !== outcome
+                ? i18n.t('snap.benchOutcomeDiffers', { submitted })
+                : '',
+          });
+        } else {
+          outBadge.textContent = i18n.t('snap.benchSubmitted', { outcome });
+          outBadge.title = i18n.t('snap.benchSubmittedTitle');
+        }
         metaEl.appendChild(outBadge);
       }
 
-      // ADR-001 D2: beside every level, the hypothesis is not assessed.
+      // ADR-002 D6: one line per record, the form and its judge's verdict when the hypothesis is
+      // checkable; "not assessed" when it is free text only (ADR-001 D2).
       const hypBadge = document.createElement('span');
-      hypBadge.className = 'community-badge tier-legacy';
-      hypBadge.textContent = i18n.t('snap.hypothesisNotAssessed');
-      hypBadge.title = i18n.t('snap.hypothesisNotAssessedTitle');
+      const verdictLine = formatHypothesisVerdictLine(entry, (key, vars) => i18n.t(key, vars));
+      hypBadge.className = `community-badge ${verdictLine ? 'tier-phys' : 'tier-legacy'}`;
+      hypBadge.textContent = verdictLine ? verdictLine.text : i18n.t('snap.hypothesisNotAssessed');
+      hypBadge.title = verdictLine ? verdictLine.title : i18n.t('snap.hypothesisNotAssessedTitle');
       metaEl.appendChild(hypBadge);
 
       // ADR-001 D4: a corrected or replaced record says so next to its title, and keeps the
