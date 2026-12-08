@@ -24,6 +24,11 @@ These rules apply uniformly to all human contributors and autonomous AI agents i
   3. `public/benchmarks/tasks.json` (if task contracts change) and `public/formal-spec.json` (`npm run verify:lean:write` if `lean-core/` or version changes)
   4. `README.md`, `index.html`, `package.json`, and `src/core/version.ts` (the version constant that `AgentProtocol.ts` re-exports and the verifier checks a record's `labVersion` against)
   5. `tests/i18n-and-agent-protocol.test.ts` (enforces automated version parity across specs and docs)
+- Shipping a bumped version, in this order (Mike, team chat #302; the relay refuses a record whose `labVersion` is newer than its own):
+  1. Deploy the relay from a clean tree at the release commit: `npm run deploy:worker`.
+  2. Push `main`; GitHub Pages publishes the site.
+  3. Tag and publish the GitHub release at the same commit, with that version's `CHANGELOG.md` section as notes: `gh release create vX.Y.Z --target <full sha> --title "vX.Y.Z — <section title>" --notes-file <notes> --latest`. A tag on a commit that touches `.github/workflows/` needs a `gh` token with the `workflow` scope.
+  4. Check: relay `GET /health` reports the version and `buildCommit`, the live `agent-protocol.json` reports the version, and the release is Latest on the Releases page.
 
 ## 5. Mandatory Verification Gate
 Before opening or merging a Pull Request:
