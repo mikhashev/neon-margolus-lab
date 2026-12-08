@@ -146,3 +146,17 @@ Bridge the discrete reversible workbench from internal model properties to quant
    - Survey primary lattice-gas and statistical-mechanics literature (`C8`) and define correspondence rules, finite-size scaling requirements, error bars, and checkable preregistered ensemble tests (`#131`).
 2. **First Level-2 Pilot on the Form-3 Judge (`#124`, `#126`):**
    - Once Phase 8 (`ADR-002` Form-3 judge) is operational, run a preregistered ensemble comparing a known `hpp_gas` theoretical quantity (e.g., sound speed $c_s = 1/\sqrt{2}$, Fourier mode damping, or self-diffusion) against primary literature, evaluated as an `ensemble` verdict (`holds` / `fails` with observed share and `memberResults`) using a threshold committed on `main` in the preregistered plan prior to the runs ([`ADR-002`](./docs/decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) D1).
+
+---
+
+## Phase 10: The Engine on Independent Hardware — Two FPGA Boards *(Planned — Research)*
+
+Run the engine on hardware that shares no code with it: two Sipeed Tang Nano 20K boards (Gowin GW2AR-18) that stay connected to the lab's PC (Mike, team chat `#205`, `#209`; `VISION.md`, axes `proof` and `measurement`; board entry `ENGINE-IS-NEVER-RUN-ON-INDEPENDENT-HARDWARE`). No decision record yet: the goal is open with Mike (sounds for the game, a hardware check of the lab, or both), and so are who runs the hardware and where the RTL lives (not `src/core/`, which stays pure TypeScript).
+
+1. **Listen first (gate):** a probe outside the repository (`#207`) rendered `hpp_gas` density sums to sound at one step per 48 kHz sample. A whole-column sum is exactly periodic for any state (the column identity of `ADR-003`, proposed); a 16×16 sum keeps a wave along a grid axis undamped and loses a diagonal wave to noise at the binomial level within about 20 ms. If the sound is of no use, the sound half of this phase stops here.
+2. **Lab side:** a direction-aware wave observable (`ADR-003` D4 item 1, also needed by the Phase 9 pilot) and a deterministic sample stream from a region of the lattice; the name of the second is a glossary question before any code (`AGENTS.md` §7).
+3. **Board 1:** `hpp_gas` on a 64×64 torus in RTL, checked in Verilator and then on the board against `src/core/referenceEngine.ts`: multi-step trajectories on both phases with torus wrap, compared by state hash, plus forward-then-backward runs that must return the initial state (`AGENTS.md` §3). The state hash leaves the board over UART; per the hardware notes of 2026-10-20, transmit to the PC works and receive does not yet.
+4. **Sound from the board:** the on-board MAX98357A amplifier over I2S; the sample stream is compared with the TypeScript one by hash.
+5. **Board 2:** the same bitstream must give the same hashes. The design is clocked, so a difference between the boards is a defect or a hardware fault, not physics.
+
+*Labelled honestly:* this is a sonification of a toy lattice gas, not a model of a real instrument. A binary lattice gas carries thermal noise of its own (the reason McNamara & Zanetti 1988, [doi:10.1103/PhysRevLett.61.2332](https://doi.org/10.1103/PhysRevLett.61.2332), replaced it with a Boltzmann equation), and `hpp_gas` is anisotropic, so it does not recover Navier–Stokes (`ADR-003`).

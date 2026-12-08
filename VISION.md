@@ -216,7 +216,9 @@ these checks run on (Mike, team chat #129).
 popcount-preserving rules) and the proofs are cross-checked against the engine where the oracle
 binary runs (C3). *Target:* universal hypotheses become theorems that anyone can propose through a
 reviewed pull request and the kernel checks (ADR-002 D5, accepted), and the proofs do not rest on
-one kernel either (independent re-checking and a second prover, roadmap Phase 7).
+one kernel either (independent re-checking and a second prover, roadmap Phase 7); and the engine
+itself is run on hardware that shares no code with it, two FPGA boards kept connected to the lab,
+each matching the reference engine bit for bit (roadmap Phase 10, Mike, team chat #209).
 
 **From one lab to many contributors** — axis `access`
 
