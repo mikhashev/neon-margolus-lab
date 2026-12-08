@@ -52,6 +52,12 @@ class HeldWorker {
     this.onmessage?.({ data: resp } as MessageEvent<SimWorkerResponse>);
   }
 
+  /** The worker dies while the request is held, as on an uncaught error inside it. */
+  crash(): void {
+    this.held = null;
+    this.onerror?.({ message: 'worker crashed' } as ErrorEvent);
+  }
+
   terminate(): void {}
 }
 
@@ -153,6 +159,32 @@ describe('a worker trajectory result older than the field', () => {
     const out = await pending;
     expect(out.stateAdvanced).toBe(true);
     expect(engine.stepCount).toBe(12);
+  });
+
+  it('is refused when the worker crashed after an edit, instead of a direct run from the edited field', async () => {
+    // Anti #281: the fallback after a failed worker skipped the start-state check.
+    const engine = field();
+    const { pending, worker } = await startHeld(engine, false);
+    engine.setCell(2, 2, engine.getCell(2, 2) === 1 ? 0 : 1);
+    const edited = engine.cloneCells();
+    worker.crash();
+
+    await expectStateChanged(pending);
+    expect(engine.stepCount).toBe(0);
+    expect(Array.from(engine.cells)).toEqual(Array.from(edited));
+  });
+
+  it('falls back to a direct run when the worker crashed and the field did not change', async () => {
+    const engine = field();
+    const direct = field();
+    const expected = measureTrajectory(direct, 12, 3, false);
+    const { pending, worker } = await startHeld(engine, false);
+    worker.crash();
+
+    const out = await pending;
+    expect(out.stateAdvanced).toBe(true);
+    expect(out.result).toEqual(expected);
+    expect(Array.from(engine.cells)).toEqual(Array.from(direct.cells));
   });
 
   it('with restore: true is returned and leaves the edited field alone', async () => {

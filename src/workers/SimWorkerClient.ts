@@ -54,6 +54,13 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
+function stateChangedError(): AgentProtocolError {
+  return new AgentProtocolError(
+    'E_STATE_CHANGED',
+    'The field changed while measureTrajectory(restore: false) ran (an edit, step, rule or state load arrived meanwhile); its final state was not applied and the current field was kept. Run it again.',
+  );
+}
+
 function stateUnchangedSince(engine: MargolusEngine, start: StartState): boolean {
   return (
     engine.nextPhase === start.nextPhase &&
@@ -233,6 +240,11 @@ export class SimWorkerClient {
         throw new Error('Unexpected worker response for measureTrajectory.');
       }
     } catch {
+      // The worker failed; the direct run starts from the engine as it is now, so it would
+      // measure a start other than the one requested if the field changed meanwhile (Anti #281).
+      if (!restore && !stateUnchangedSince(engine, start)) {
+        throw stateChangedError();
+      }
       return this.runTrajectorySync(engine, steps, sampleEvery, restore);
     }
 
@@ -247,10 +259,7 @@ export class SimWorkerClient {
       throw new Error('Worker response for measureTrajectory(restore: false) has no final state.');
     }
     if (!stateUnchangedSince(engine, start)) {
-      throw new AgentProtocolError(
-        'E_STATE_CHANGED',
-        'The field changed while measureTrajectory(restore: false) ran (an edit, step, rule or state load arrived meanwhile); its final state was not applied and the current field was kept. Run it again.',
-      );
+      throw stateChangedError();
     }
     engine.loadState(resp.finalCells, resp.finalPhase, resp.finalStepCount);
     return { result: resp.result, stateAdvanced: true };

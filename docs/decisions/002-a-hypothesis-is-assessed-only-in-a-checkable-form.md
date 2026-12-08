@@ -268,7 +268,9 @@ candidate, `refuted`.
     record without the block keeps the first 8 of `stateHash`. The builder computes them, and the
     verifier refuses an `id` that does not end with them. The one record published before the block
     entered the suffix (`2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe`) keeps the `id`
-    it was created with, named in `LEGACY_RECORD_ID_SUFFIXES` (`src/core/submission.ts`).
+    it was created with, named in `LEGACY_RECORD_IDS` (`src/core/submission.ts`) together with the digest
+    of its own `stateHash` and block, so the exemption holds for that exact record and not for a
+    submission that borrows its `id` (Anti, team chat #281).
 
 ## Order of work and a dependency
 

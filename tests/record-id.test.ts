@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CheckableHypothesis } from '../src/core/conditions.ts';
 import { MargolusEngine } from '../src/core/engine.ts';
@@ -94,6 +96,25 @@ describe('The last 8 characters of a record id', () => {
     // Built ids pass
     expect(verifySubmission(plain).errors).toEqual([]);
     expect(verifySubmission(withBlock).errors).toEqual([]);
+  });
+
+  it('exempt the legacy id only for the exact published record, not a submission that borrows it', () => {
+    // Anti #281: the exemption used to key on the id string alone.
+    const legacyId = '2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe';
+    const legacy = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), 'public/experiments/community', `${legacyId}.json`), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(verifySubmission(legacy, { allowCorrections: true }).errors).toEqual([]);
+
+    const borrowed = { ...build(lives(1)), id: legacyId };
+    expect(verifySubmission(borrowed).errors.join(' ')).toMatch(/must end with/);
+
+    const block = legacy.checkableHypothesis as { clauses: Array<Record<string, unknown>> };
+    const otherBlock = { ...block, clauses: [...block.clauses, { ...block.clauses[0], id: 'borrowed_extra' }] };
+    const sameIdOtherBlock = { ...legacy, checkableHypothesis: otherBlock };
+    expect(verifySubmission(sameIdOtherBlock, { allowCorrections: true }).errors.join(' ')).toMatch(
+      /must end with/,
+    );
   });
 });
 

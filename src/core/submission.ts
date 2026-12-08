@@ -1204,15 +1204,21 @@ function sortJsonKeys(value: unknown): unknown {
  * Published records whose id was built before the block entered the suffix (ADR-002 D6 note): they
  * keep the id they were created with, since a published record is never rewritten (ADR-001 D4).
  */
-const LEGACY_RECORD_ID_SUFFIXES: ReadonlySet<string> = new Set([
-  '2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe',
+const LEGACY_RECORD_IDS: ReadonlyMap<string, string> = new Map([
+  // id -> recordIdDigest of the published record (its stateHash and block), so the exemption
+  // holds for that exact record only, not for any submission that borrows its id (Anti #281).
+  ['2026-12-08-cluster-block-entropy-a-one-step-fall-th-3e230dfe', 'fnv1a64:771c37a9d243276e'],
 ]);
 
+/** The digest whose first 8 hex characters end a record `id`: `stateHash`, or its digest with the block. */
+export function recordIdDigest(stateHash: string, checkableHypothesis?: CheckableHypothesis): string {
+  return checkableHypothesis === undefined
+    ? stateHash
+    : computeTextHash(`${stateHash}\n${canonicalJson(checkableHypothesis)}`);
+}
+
 export function recordIdSuffix(stateHash: string, checkableHypothesis?: CheckableHypothesis): string {
-  const digest =
-    checkableHypothesis === undefined
-      ? stateHash
-      : computeTextHash(`${stateHash}\n${canonicalJson(checkableHypothesis)}`);
+  const digest = recordIdDigest(stateHash, checkableHypothesis);
   return digest.slice('fnv1a64:'.length, 'fnv1a64:'.length + 8);
 }
 
@@ -2630,7 +2636,9 @@ export function verifySubmission(
     // ADR-002 D6 implementation note: the id ends with the 8 characters recordIdSuffix gives.
     const block = raw.checkableHypothesis as CheckableHypothesis | undefined;
     const expectedSuffix = recordIdSuffix(recomputed.stateHash, block);
-    if (!raw.id.endsWith(`-${expectedSuffix}`) && !LEGACY_RECORD_ID_SUFFIXES.has(raw.id)) {
+    const isLegacyRecord =
+      LEGACY_RECORD_IDS.get(raw.id) === recordIdDigest(recomputed.stateHash, block);
+    if (!raw.id.endsWith(`-${expectedSuffix}`) && !isLegacyRecord) {
       errors.push(
         `Field "id" must end with "-${expectedSuffix}": the first 8 characters of ${block === undefined ? 'stateHash' : 'the digest of stateHash and the checkable hypothesis block'} (ADR-002 D6).`,
       );

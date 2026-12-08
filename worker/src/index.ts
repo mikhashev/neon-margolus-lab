@@ -13,9 +13,11 @@ import {
   sanitizeIssueTitle,
   verifySubmission,
 } from '../../src/core/submission.ts';
+import { LAB_VERSION } from '../../src/core/version.ts';
 
 export { MAX_EDGE_CELL_STEPS };
-export const RELAY_VERSION = '2.4.0';
+// One version for the lab, the verifier and the relay (Anti #281): src/core/version.ts.
+export const RELAY_VERSION = LAB_VERSION;
 export const MAX_BODY_BYTES = 512 * 1024;
 const FORMAL_SPEC_REF: FormalSpecReference = formalSpecJson;
 const BENCHMARK_TASKS: BenchmarkTaskConditionSpec[] = Array.isArray(benchmarkTasksJson.tasks)
