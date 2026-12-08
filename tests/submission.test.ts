@@ -343,7 +343,8 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
       } else if (entry.verificationTier === 'benchmark-replayed') {
         expect(entry.verifiedLayers).toContain('command-replay');
         expect(entry.benchmarkSummary?.replayVerified).toBe(true);
-        expect(entry.runPassport?.provenance).toBe('self-reported');
+        // A run passport is optional; when present, it is the submitter's word.
+        if (entry.runPassport) expect(entry.runPassport.provenance).toBe('self-reported');
       } else {
         expect(entry.verificationTier).toBe('legacy-1.5');
       }

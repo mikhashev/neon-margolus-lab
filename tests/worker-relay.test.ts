@@ -15,6 +15,17 @@ const GOLOVA_PATH = path.resolve(
   'public/experiments/community/2026-12-06-conservative-cluster-entropy-decreases-l-3e230dfe.json',
 );
 
+/**
+ * The published record as its author submitted it: a maintainer's corrections and obsoletion link
+ * are added after publication (ADR-001 D4), and the relay refuses them on a new submission.
+ */
+function readGolovaSubmission(): string {
+  const record = JSON.parse(fs.readFileSync(GOLOVA_PATH, 'utf8')) as Record<string, unknown>;
+  delete record.corrections;
+  delete record.isObsoletedBy;
+  return JSON.stringify(record, null, 2);
+}
+
 const BASE_ENV: RelayEnv = {
   GITHUB_TOKEN: 'ghp_test_token_only',
   REPO_OWNER: 'mikhashev',
@@ -89,7 +100,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
   });
 
   it('rejects unconfigured token, oversized body, invalid JSON, excessive compute, and tampered metrics', async () => {
-    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const golovaRaw = readGolovaSubmission();
     const golovaObj = JSON.parse(golovaRaw) as Record<string, unknown>;
 
     const noToken = await handleRelayRequest(
@@ -152,7 +163,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
   });
 
   it('returns 409 when submission id already exists in community catalog', async () => {
-    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const golovaRaw = readGolovaSubmission();
     const mockFetch: typeof fetch = async () => new Response('{}', { status: 200 });
 
     const dupRes = await handleRelayRequest(
@@ -171,7 +182,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
   });
 
   it('verifies Golova submission cleanly and opens GitHub Issue with expected payload', async () => {
-    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const golovaRaw = readGolovaSubmission();
     const capturedCalls: Array<{ url: string; method: string; body?: string; auth?: string | null }> = [];
 
     const mockFetch: typeof fetch = async (input, init) => {
@@ -248,7 +259,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
         status: 201,
       });
     };
-    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const golovaRaw = readGolovaSubmission();
 
     for (let i = 0; i < 2; i += 1) {
       const ok = await handleRelayRequest(
@@ -278,7 +289,7 @@ describe('Cloudflare Worker anonymous submission relay', () => {
   });
 
   it('enforces non-placeholder hypothesis, accepts v2.1 dynamical claims, rejects tampered dynamical/radial/reference claims, and enforces dynamical compute limit', async () => {
-    const golovaRaw = fs.readFileSync(GOLOVA_PATH, 'utf8');
+    const golovaRaw = readGolovaSubmission();
     const badHyp = JSON.parse(golovaRaw) as { hypothesis: string };
     badHyp.hypothesis = 'too short';
 

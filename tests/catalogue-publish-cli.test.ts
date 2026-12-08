@@ -106,6 +106,7 @@ describe('verify-submissions --write-community', () => {
     }).submission;
     const written = path.join(dir, CATALOGUE, `${fresh.id}.json`);
     expect(fs.existsSync(written), 'the fixture must not name a published record').toBe(false);
+    const countBefore = (JSON.parse(fs.readFileSync(path.join(dir, CATALOGUE, 'index.json'), 'utf8')) as { count: number }).count;
 
     const first = verifyIssue(dir, ['--write-community'], fresh);
     expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
@@ -115,6 +116,6 @@ describe('verify-submissions --write-community', () => {
     const second = verifyIssue(dir, ['--write-community'], fresh);
     expect(second.status, `${second.stdout}\n${second.stderr}`).toBe(0);
     expect(second.stdout).toContain('Already in the community catalog');
-    expect(JSON.parse(fs.readFileSync(path.join(dir, CATALOGUE, 'index.json'), 'utf8'))).toMatchObject({ count: 11 });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, CATALOGUE, 'index.json'), 'utf8'))).toMatchObject({ count: countBefore + 1 });
   }, 120_000);
 });
