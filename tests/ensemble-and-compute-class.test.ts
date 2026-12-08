@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { applyPreset } from '../src/core/presets.ts';
@@ -13,10 +17,12 @@ import {
   MAX_ENSEMBLE_CELL_STEPS,
   buildSubmissionFromEngine,
   estimateSubmissionCellSteps,
+  formatSubmissionIssueMarkdown,
   toCommunityIndexEntry,
   verifySubmission,
 } from '../src/core/submission.ts';
 import type { SnapshotParams } from '../src/core/types.ts';
+import { type RelayEnv, createRateLimiter, handleRelayRequest } from '../worker/src/index.ts';
 
 type EnsembleSubmission = ExperimentSubmissionV1 & {
   checkableHypothesis: CheckableHypothesisEnsemble;
@@ -116,6 +122,18 @@ function inlineMembers(sub: EnsembleSubmission): EnsemblePlanMember[] {
 
 function threeMemberSubmission(clauses: ConditionClause[] = SHARE_AT_LEAST(0.6)): EnsembleSubmission {
   return buildEnsemble({ members: structuredClone(THREE_MEMBERS) }, [structuredClone(ONE_LIVE_CELL)], structuredClone(clauses));
+}
+
+const RELAY_ENV: RelayEnv = { GITHUB_TOKEN: 'ghp_test_token_only' };
+
+/** Runs the verifier CLI the way CI does, with the issue body in `ISSUE_BODY`. */
+function runVerifierCli(args: string[], issueBody?: string): string {
+  return execFileSync(process.execPath, ['scripts/verify-submissions.ts', ...args], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: issueBody === undefined ? process.env : { ...process.env, ISSUE_BODY: issueBody },
+  });
 }
 
 describe('Ensemble-form checkable hypothesis, compute classes and memberResults (ADR-002 D1, D4, D6)', () => {
@@ -455,4 +473,127 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(plainEntry).not.toHaveProperty('ensemble');
     expect(plainEntry).not.toHaveProperty('hypothesisVerdict');
   });
+
+  it('the relay refuses an ensemble before estimating or running anything, and never reaches GitHub (ADR-002 D4)', async () => {
+    const fetchCalls: string[] = [];
+    const relayDeps = {
+      fetchImpl: async (input: string | URL | Request) => {
+        fetchCalls.push(String(input));
+        return new Response('{}', { status: 404 });
+      },
+      rateLimiter: createRateLimiter(),
+    };
+    const submit = (payload: unknown) =>
+      handleRelayRequest(
+        new Request('https://relay.example.com/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+        RELAY_ENV,
+        relayDeps,
+      );
+    const refusalOf = async (payload: unknown) => {
+      const res = await submit(payload);
+      return { status: res.status, body: (await res.json()) as { ok: boolean; code: string; error: string } };
+    };
+
+    // Small enough for the relay budget, and refused all the same: the form decides, not the size
+    const small = await refusalOf(threeMemberSubmission());
+    expect(small.status).toBe(422);
+    expect(small.body.ok).toBe(false);
+    expect(small.body.code).toBe('E_ENSEMBLE_NOT_ALLOWED_ON_RELAY');
+    expect(small.body.error).toMatch(/CI only/);
+
+    // Too large even for the relay: still the refusal of the form, not the compute limit
+    const large = await refusalOf(
+      buildEnsemble(
+        { members: [steppingMember('m0', 128, 2000), steppingMember('m1', 128, 2000)] },
+        [structuredClone(ONE_LIVE_CELL)],
+        structuredClone(SHARE_AT_LEAST(1)),
+      ),
+    );
+    expect(large.status).toBe(422);
+    expect(large.body.code).toBe('E_ENSEMBLE_NOT_ALLOWED_ON_RELAY');
+
+    expect(fetchCalls).toEqual([]);
+  });
+
+  it('--detect-form routes an issue by the declared form and sends everything else to the regular job', () => {
+    const detect = (issueBody: string): string => runVerifierCli(['--detect-form'], issueBody).trim();
+
+    expect(detect(formatSubmissionIssueMarkdown(threeMemberSubmission()))).toBe('ensemble');
+
+    // The detector reads the declared form; whether the payload is valid is the job's question
+    const replay: Record<string, unknown> = {
+      ...threeMemberSubmission(),
+      checkableHypothesis: { form: 'replay', clauses: [structuredClone(ONE_LIVE_CELL)] },
+    };
+    expect(detect(formatSubmissionIssueMarkdown(replay as unknown as ExperimentSubmissionV1))).toBe('replay');
+
+    const plain: Record<string, unknown> = { ...threeMemberSubmission() };
+    delete plain.checkableHypothesis;
+    expect(detect(formatSubmissionIssueMarkdown(plain as unknown as ExperimentSubmissionV1))).toBe('none');
+
+    // A payload that cannot be parsed is left to the regular job, which refuses it with the reason
+    expect(detect('```json neon-margolus-submission\n{"kind":"neon-margolus-submission","checkableHypothesis":\n```')).toBe('none');
+
+    expect(() => runVerifierCli(['--compute-class', 'relay'])).toThrow(/--compute-class must be one of submission, ensemble/);
+  }, 60_000);
+
+  it('the CI report of an ensemble carries the verdict line with the observed share, the compute line and every member', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-ensemble-report-'));
+    try {
+      const reportFile = path.join(dir, 'report.md');
+      const resultFile = path.join(dir, 'result.json');
+      const stdout = runVerifierCli(
+        ['--verify-issue', '--compute-class', 'ensemble', '--report-file', reportFile, '--result-file', resultFile],
+        formatSubmissionIssueMarkdown(threeMemberSubmission()),
+      );
+      expect(stdout).toContain('### Verification Report: PASSED');
+
+      const report = fs.readFileSync(reportFile, 'utf8');
+      // ADR-002 D6: one line per record; D1: the verdict comes with the observed share
+      expect(report).toContain(
+        '| Hypothesis Verdict | `ensemble: holds`, 2 of 3 members, not preregistered; observed share_holds=0.666667 (computed by the verifier',
+      );
+      expect(report).toMatch(/\*\*Ensemble compute:\*\* class `ensemble`, 3 members, \d+ estimated cell-steps, \d+\.\d s on this runner\./);
+      expect(report).toContain('| `single-a` | `single` | one=1 | true |');
+      expect(report).toContain('| `single-b` | `single` | one=1 | true |');
+      expect(report).toMatch(/\| `random-c` \| `random` \| one=\d+ \| false \|/);
+
+      const result = JSON.parse(fs.readFileSync(resultFile, 'utf8')) as {
+        valid: boolean;
+        hypothesisVerdict: string;
+        hypothesisForm: string;
+        preregistered: boolean;
+        computeClass: string;
+        ensemble: { membersTotal: number; membersHold: number };
+        memberResults: { memberId: string; holds: boolean }[];
+        hypothesisClauseResults: { id?: string; observed: number; holds: boolean }[];
+        estimatedCellSteps: number;
+        elapsedMs: number;
+      };
+      expect(result).toMatchObject({
+        valid: true,
+        hypothesisVerdict: 'holds',
+        hypothesisForm: 'ensemble',
+        preregistered: false,
+        computeClass: 'ensemble',
+        ensemble: { membersTotal: 3, membersHold: 2 },
+      });
+      expect(result.memberResults.map((m) => [m.memberId, m.holds])).toEqual([
+        ['single-a', true],
+        ['single-b', true],
+        ['random-c', false],
+      ]);
+      expect(result.hypothesisClauseResults).toEqual([
+        expect.objectContaining({ id: 'share_holds', observed: expect.closeTo(2 / 3, 12), holds: true }),
+      ]);
+      expect(result.estimatedCellSteps).toBeGreaterThan(0);
+      expect(result.elapsedMs).toBeGreaterThanOrEqual(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

@@ -2,12 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import {
-  MAX_CI_CELL_STEPS,
+  COMPUTE_CLASS_CELL_STEPS,
   SUBMISSION_SCHEMA_VERSION,
   type BenchmarkOutcome,
   type BenchmarkTaskConditionSpec,
   type CommunityCatalogIndex,
   type CommunityIndexEntry,
+  type ClauseEvaluationResult,
+  type ComputeClass,
+  type EnsembleMemberResult,
+  type EnsembleSummary,
   type ExperimentSubmissionV1,
   type FormalProofVerificationStatus,
   type FormalSpecReference,
@@ -16,6 +20,7 @@ import {
   classifySubmissionVerification,
   estimateSubmissionCellSteps,
   extractSubmissionJsonFromMarkdown,
+  isEnsembleFormSubmission,
   sanitizeCodeSpan,
   sanitizeIssueTitle,
   sanitizeMarkdownInline,
@@ -28,6 +33,8 @@ const COMMUNITY_DIR = path.join(ROOT_DIR, 'public', 'experiments', 'community');
 const INDEX_PATH = path.join(COMMUNITY_DIR, 'index.json');
 const FORMAL_SPEC_PATH = path.join(ROOT_DIR, 'public', 'formal-spec.json');
 const BENCHMARK_TASKS_PATH = path.join(ROOT_DIR, 'public', 'benchmarks', 'tasks.json');
+/** Members listed in a verification report before it points to the catalogue record. */
+const MAX_REPORT_MEMBERS = 50;
 
 function loadBenchmarkTasks(): BenchmarkTaskConditionSpec[] {
   if (!fs.existsSync(BENCHMARK_TASKS_PATH)) return [];
@@ -68,9 +75,16 @@ interface CliArgs {
   checkIndex: boolean;
   verifyIssue: boolean;
   writeCommunity: boolean;
+  /** Prints the form of the issue's checkable hypothesis (`ensemble`, `replay` or `none`) and stops. */
+  detectForm: boolean;
+  /** `ensemble` only ever applies to an ensemble-form submission; any other form stays `submission`. */
+  computeClass: ComputeClass | null;
   reportFile: string | null;
   resultFile: string | null;
 }
+
+/** The relay budget is the relay's own; the verifier CLI only knows the two CI classes. */
+const CLI_COMPUTE_CLASSES: readonly ComputeClass[] = ['submission', 'ensemble'];
 
 function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = {
@@ -79,6 +93,8 @@ function parseArgs(argv: string[]): CliArgs {
     checkIndex: false,
     verifyIssue: false,
     writeCommunity: false,
+    detectForm: false,
+    computeClass: null,
     reportFile: null,
     resultFile: null,
   };
@@ -90,7 +106,16 @@ function parseArgs(argv: string[]): CliArgs {
     else if (token === '--check-index') args.checkIndex = true;
     else if (token === '--verify-issue') args.verifyIssue = true;
     else if (token === '--write-community') args.writeCommunity = true;
-    else if (token === '--report-file') {
+    else if (token === '--detect-form') args.detectForm = true;
+    else if (token === '--compute-class') {
+      const value = argv[i + 1] ?? '';
+      if (!CLI_COMPUTE_CLASSES.includes(value as ComputeClass)) {
+        console.error(`FAIL: --compute-class must be one of ${CLI_COMPUTE_CLASSES.join(', ')}.`);
+        process.exit(2);
+      }
+      args.computeClass = value as ComputeClass;
+      i += 1;
+    } else if (token === '--report-file') {
       args.reportFile = argv[i + 1] ?? null;
       i += 1;
     } else if (token === '--result-file') {
@@ -99,10 +124,28 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  if (!args.checkAll && !args.buildIndex && !args.checkIndex && !args.verifyIssue) {
+  if (!args.checkAll && !args.buildIndex && !args.checkIndex && !args.verifyIssue && !args.detectForm) {
     args.checkAll = true;
   }
   return args;
+}
+
+/** Prints the form of the checkable hypothesis in the issue body: `ensemble`, `replay` or `none`. */
+function runDetectForm(): number {
+  const rawJson = extractSubmissionJsonFromMarkdown(process.env.ISSUE_BODY ?? '');
+  let form = 'none';
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson) as { checkableHypothesis?: { form?: unknown } } | null;
+      const declared = parsed && typeof parsed === 'object' ? parsed.checkableHypothesis?.form : undefined;
+      // A malformed payload is left to the regular job, which refuses it with the reason.
+      if (declared === 'ensemble' || declared === 'replay') form = declared;
+    } catch {
+      form = 'none';
+    }
+  }
+  console.log(form);
+  return 0;
 }
 
 function collectAndVerifyCommunityFiles(): {
@@ -136,7 +179,9 @@ function collectAndVerifyCommunityFiles(): {
     }
 
     const res = verifySubmission(parsed, {
-      maxCellSteps: MAX_CI_CELL_STEPS,
+      // ADR-002 D4: a published ensemble is re-verified under its own class, so the catalogue
+      // never refuses a record it holds.
+      computeClass: isEnsembleFormSubmission(parsed) ? 'ensemble' : 'submission',
       formalSpec,
       benchmarkTasks,
       allowCorrections: true,
@@ -162,6 +207,11 @@ function collectAndVerifyCommunityFiles(): {
         formalSpec,
         computedBenchmarkOutcome: res.computedBenchmarkOutcome,
         hypothesisVerdict: res.hypothesisVerdict,
+        preregistered: res.ensemble?.preregistered,
+        memberResults: res.memberResults,
+        ...(res.ensemble
+          ? { ensemble: { membersTotal: res.ensemble.membersTotal, membersHold: res.ensemble.membersHold } }
+          : {}),
       }),
     );
   }
@@ -212,6 +262,46 @@ function writeReport(filePath: string | null, content: string): void {
   fs.writeFileSync(filePath, content, 'utf8');
 }
 
+function formatSeconds(ms: number | undefined): string {
+  return ms === undefined ? 'not measured' : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function formatScalar(value: number | boolean | null): string {
+  if (typeof value !== 'number') return String(value);
+  return Number.isInteger(value) ? String(value) : value.toPrecision(6);
+}
+
+function formatMemberRow(member: EnsembleMemberResult): string {
+  const values = Object.entries(member.values)
+    .map(([key, value]) => `${sanitizeCodeSpan(key)}=${formatScalar(value)}`)
+    .join(', ');
+  return `| \`${sanitizeCodeSpan(member.memberId)}\` | ${member.group ? `\`${sanitizeCodeSpan(member.group)}\`` : ''} | ${values} | ${member.holds} |`;
+}
+
+/**
+ * The ADR-002 D6 line of a record: the form, its judge's verdict and what each clause observed
+ * (D1: a verdict of the ensemble form comes with the observed share).
+ */
+function formatHypothesisVerdictRow(
+  hypothesisVerdict: 'holds' | 'fails' | 'not-assessed' | undefined,
+  hypothesisForm: 'replay' | 'ensemble' | undefined,
+  ensemble: EnsembleSummary | undefined,
+  clauseResults: readonly ClauseEvaluationResult[] | undefined,
+): string {
+  if (hypothesisVerdict !== 'holds' && hypothesisVerdict !== 'fails') {
+    return '| Hypothesis | not assessed: the numbers reproduce; whether the hypothesis holds is not checked (ADR-001) |';
+  }
+  const observed = (clauseResults ?? []).map((clause, index) =>
+    clause.observed === undefined ? null : `${sanitizeCodeSpan(clause.id ?? `clause[${index}]`)}=${formatScalar(clause.observed)}`,
+  );
+  const observedText = observed.some((entry) => entry !== null) ? `; observed ${observed.filter((entry) => entry !== null).join(', ')}` : '';
+  if (hypothesisForm === 'ensemble') {
+    const registration = ensemble?.preregistered ? 'preregistered' : 'not preregistered';
+    return `| Hypothesis Verdict | \`ensemble: ${hypothesisVerdict}\`, ${ensemble?.membersHold ?? 0} of ${ensemble?.membersTotal ?? 0} members, ${registration}${observedText} (computed by the verifier: every member was run and the plan's clauses evaluated over them, ADR-002) |`;
+  }
+  return `| Hypothesis Verdict | \`replay: ${hypothesisVerdict}\` (evaluated from \`checkableHypothesis\` replay clauses)${observedText} |`;
+}
+
 function writeJsonFile(filePath: string | null, payload: unknown): void {
   if (!filePath) return;
   fs.mkdirSync(path.dirname(path.resolve(filePath)), { recursive: true });
@@ -231,23 +321,39 @@ function runVerifyIssue(args: CliArgs): number {
   let formalProofStatus: FormalProofVerificationStatus | undefined;
   let computedBenchmarkOutcome: BenchmarkOutcome | undefined;
   let hypothesisVerdict: 'holds' | 'fails' | 'not-assessed' | undefined;
+  let hypothesisForm: 'replay' | 'ensemble' | undefined;
+  let hypothesisClauseResults: ClauseEvaluationResult[] | undefined;
+  let preregistered: boolean | undefined;
+  let memberResults: EnsembleMemberResult[] | undefined;
+  let ensemble: EnsembleSummary | undefined;
+  let computeClass: ComputeClass = 'submission';
+  let estimatedCellSteps: number | undefined;
+  let elapsedMs: number | undefined;
 
   if (!rawJson) {
     errors = [
       'Could not find a `neon-margolus-submission` JSON payload in the issue body.',
     ];
   } else {
+    const startedAt = Date.now();
     try {
       const parsed: unknown = JSON.parse(rawJson);
-      const estimatedWork = estimateSubmissionCellSteps(parsed);
-      if (estimatedWork !== null && estimatedWork > MAX_CI_CELL_STEPS) {
+      // ADR-002 D4: an ensemble runs under the ensemble class, any other submission under the
+      // submission class; `--compute-class ensemble` cannot widen the budget of another form.
+      const isEnsemble = isEnsembleFormSubmission(parsed);
+      if (isEnsemble) hypothesisForm = 'ensemble';
+      computeClass =
+        args.computeClass === 'submission' || !isEnsemble ? 'submission' : 'ensemble';
+      const budget = COMPUTE_CLASS_CELL_STEPS[computeClass];
+      estimatedCellSteps = estimateSubmissionCellSteps(parsed, { benchmarkTasks }) ?? undefined;
+      if (estimatedCellSteps !== undefined && estimatedCellSteps > budget) {
         errors = [
-          `Estimated CI verification work (${estimatedWork} cell-steps) exceeds compute budget (${MAX_CI_CELL_STEPS} cell-steps).`,
+          `Estimated CI verification work (${estimatedCellSteps} cell-steps) exceeds compute budget (${budget} cell-steps, class "${computeClass}").`,
         ];
       } else {
         const res = verifySubmission(parsed, {
           requireHypothesis: true,
-          maxCellSteps: MAX_CI_CELL_STEPS,
+          computeClass,
           formalSpec,
           benchmarkTasks,
         });
@@ -257,10 +363,18 @@ function runVerifyIssue(args: CliArgs): number {
         formalProofStatus = res.formalProofStatus;
         computedBenchmarkOutcome = res.computedBenchmarkOutcome;
         hypothesisVerdict = res.hypothesisVerdict;
+        hypothesisForm = res.hypothesisForm;
+        hypothesisClauseResults = res.hypothesisClauseResults;
+        preregistered = res.ensemble?.preregistered;
+        memberResults = res.memberResults;
+        ensemble = res.ensemble;
+        if (res.estimatedCellSteps !== undefined) estimatedCellSteps = res.estimatedCellSteps;
       }
     } catch (err) {
       errors = [`Submission JSON parse error: ${err instanceof Error ? err.message : String(err)}`];
     }
+    // ADR-002 D4: the ensemble limit is re-set from the first run measured on a CI runner.
+    elapsedMs = Date.now() - startedAt;
   }
 
   if (valid && submission) {
@@ -297,9 +411,7 @@ function runVerifyIssue(args: CliArgs): number {
       '| --- | --- |',
       `| Submission ID | \`${sanitizeCodeSpan(submission.id)}\` |`,
       `| Verification Tier | \`${classifySubmissionVerification(submission).verificationTier}\` (\`${classifySubmissionVerification(submission).verifiedLayers.join(', ')}\`) |`,
-      hypothesisVerdict === 'holds' || hypothesisVerdict === 'fails'
-        ? `| Hypothesis Verdict | \`${hypothesisVerdict}\` (evaluated from \`checkableHypothesis\` replay clauses) |`
-        : '| Hypothesis | not assessed: the numbers reproduce; whether the hypothesis holds is not checked (ADR-001) |',
+      formatHypothesisVerdictRow(hypothesisVerdict, hypothesisForm, ensemble, hypothesisClauseResults),
       `| Title | ${sanitizeMarkdownInline(submission.title)} |`,
       `| Submitted Author | \`${sanitizeCodeSpan(submission.author)}\` (${submission.authorType})${issueAuthor ? ` via @${sanitizeCodeSpan(issueAuthor)}` : ''} |`,
       `| Reproduction Mode | \`${repro.mode}\` |`,
@@ -358,6 +470,21 @@ function runVerifyIssue(args: CliArgs): number {
         : []),
       `| Reversibility (${submission.reversibilityCheckSteps} steps) | \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\` |`,
       '',
+      ...(hypothesisForm === 'ensemble'
+        ? [
+            `**Ensemble compute:** class \`${computeClass}\`, ${ensemble?.membersTotal ?? 0} members, ${String(estimatedCellSteps ?? 'unknown')} estimated cell-steps, ${formatSeconds(elapsedMs)} on this runner.`,
+            '',
+            'Per-member results, computed by the verifier (ADR-002 D6). The catalogue index entry carries all of them.',
+            '',
+            '| Member | Group | Values | Clauses hold |',
+            '| --- | --- | --- | --- |',
+            ...(memberResults ?? []).slice(0, MAX_REPORT_MEMBERS).map(formatMemberRow),
+            ...((memberResults?.length ?? 0) > MAX_REPORT_MEMBERS
+              ? [`| ${memberResults!.length - MAX_REPORT_MEMBERS} more rows | | | |`]
+              : []),
+            '',
+          ]
+        : []),
       ...(args.writeCommunity
         ? [`Added to community catalog at \`public/experiments/community/${submission.id}.json\`.`]
         : ['Maintainers can add the `approved` label to automatically open a Pull Request adding this experiment to `public/experiments/community/`.']),
@@ -376,6 +503,14 @@ function runVerifyIssue(args: CliArgs): number {
       ...(formalProofStatus ? { formalProofStatus } : {}),
       ...(computedBenchmarkOutcome ? { computedBenchmarkOutcome } : {}),
       ...(hypothesisVerdict ? { hypothesisVerdict } : {}),
+      ...(hypothesisForm ? { hypothesisForm } : {}),
+      ...(hypothesisClauseResults ? { hypothesisClauseResults } : {}),
+      ...(preregistered !== undefined ? { preregistered } : {}),
+      ...(memberResults ? { memberResults } : {}),
+      ...(ensemble ? { ensemble } : {}),
+      computeClass,
+      ...(estimatedCellSteps !== undefined ? { estimatedCellSteps } : {}),
+      ...(elapsedMs !== undefined ? { elapsedMs } : {}),
     });
     return 0;
   }
@@ -396,6 +531,10 @@ function runVerifyIssue(args: CliArgs): number {
   writeJsonFile(args.resultFile, {
     valid: false,
     errors,
+    computeClass,
+    ...(hypothesisForm ? { hypothesisForm } : {}),
+    ...(estimatedCellSteps !== undefined ? { estimatedCellSteps } : {}),
+    ...(elapsedMs !== undefined ? { elapsedMs } : {}),
   });
   return 1;
 }
@@ -403,6 +542,9 @@ function runVerifyIssue(args: CliArgs): number {
 function main(): number {
   const args = parseArgs(process.argv.slice(2));
 
+  if (args.detectForm) {
+    return runDetectForm();
+  }
   if (args.verifyIssue) {
     return runVerifyIssue(args);
   }

@@ -9,6 +9,7 @@ import {
   type FormalSpecReference,
   estimateSubmissionCellSteps,
   formatSubmissionIssueMarkdown,
+  isEnsembleFormSubmission,
   sanitizeIssueTitle,
   verifySubmission,
 } from '../../src/core/submission.ts';
@@ -258,6 +259,20 @@ export async function handleRelayRequest(
       ? (parsedBody as { submission: unknown }).submission
       : parsedBody;
 
+  // ADR-002 D4: an ensemble is judged in CI only, so it is refused before any work is estimated.
+  if (isEnsembleFormSubmission(candidate)) {
+    return jsonResponse(
+      422,
+      {
+        ok: false,
+        code: 'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY',
+        error:
+          'An ensemble-form checkableHypothesis is verified in CI only, never on the anonymous relay. Submit it through a GitHub Issue (ADR-002 D4).',
+      },
+      env,
+    );
+  }
+
   const estimatedWork = estimateCellStepsWork(candidate);
   if (estimatedWork !== null && estimatedWork > MAX_EDGE_CELL_STEPS) {
     return jsonResponse(
@@ -273,7 +288,7 @@ export async function handleRelayRequest(
 
   const verification = verifySubmission(candidate, {
     requireHypothesis: true,
-    maxCellSteps: MAX_EDGE_CELL_STEPS,
+    computeClass: 'relay',
     formalSpec: FORMAL_SPEC_REF,
     benchmarkTasks: BENCHMARK_TASKS,
   });

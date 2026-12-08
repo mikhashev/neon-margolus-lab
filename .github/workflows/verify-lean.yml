@@ -20,6 +20,7 @@ permissions:
 jobs:
   verify-lean:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
