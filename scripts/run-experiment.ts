@@ -784,7 +784,9 @@ export async function runHeadlessExperiment(opts: HeadlessRunOptions): Promise<H
       ...(opts.benchmarkRun ? { benchmarkRun: opts.benchmarkRun } : {}),
       ...(opts.formalProof ? { formalProof: opts.formalProof } : {}),
     });
-    const verification = verifySubmission(bundle.submission);
+    // The compute class is named, as every caller outside the tests names it (ADR-002 D4): a run
+    // from the command line is one record.
+    const verification = verifySubmission(bundle.submission, { computeClass: 'submission' });
     if (!verification.valid) {
       throw new Error(`Built submission failed internal self-verification: ${verification.errors.join(' ')}`);
     }
