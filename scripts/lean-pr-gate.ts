@@ -86,6 +86,9 @@ export const FORBIDDEN_THEOREM_TOKENS = [
   'run_meta',
   'by_elab',
   'include_str',
+  'init',
+  'builtin_init',
+  'csimp',
   'initialize',
   'builtin_initialize',
   'set_option',
@@ -418,6 +421,22 @@ export function lexLeanTheoremSource(src: string): LexResult {
     }
 
     if (ch === '/' && next === '-') {
+      const third = i + 2 < src.length ? src[i + 2] : '';
+      if (third === '-') {
+        // Lean 4 lexes `/--` as a 3-char doc-comment opener (`/--/` does NOT self-close).
+        pushError('doc_comment_forbidden');
+        blockDepth = 1;
+        i += 3;
+        col += 3;
+        continue;
+      }
+      if (third === '!') {
+        // Lean 4 lexes `/-!` as a 3-char module-doc opener (`/-!/` does NOT self-close).
+        blockDepth = 1;
+        i += 3;
+        col += 3;
+        continue;
+      }
       blockDepth = 1;
       i += 2;
       col += 2;
@@ -601,8 +620,9 @@ export function stripLeanCommentsAndStrings(src: string): string {
       continue;
     }
     if (ch === '/' && next === '-') {
+      const third = i + 2 < src.length ? src[i + 2] : '';
       blockDepth = 1;
-      i += 2;
+      i += third === '-' || third === '!' ? 3 : 2;
       continue;
     }
     if (ch === '"') {

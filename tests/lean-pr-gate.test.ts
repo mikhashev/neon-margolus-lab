@@ -91,6 +91,16 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
         'def x : Nat := 1 -- \u202E',
         'bidi_control_char',
       ],
+      [
+        '#252 doc-comment desync + where @[init]',
+        '/--/ -- -/ def f : Nat := 1 where @[init] g := timeit "PWNED-INIT-RAN" (pure ())',
+        'doc_comment_forbidden',
+      ],
+      [
+        '#252 module-doc slash + where @[init]',
+        '/-!/ -- -/ def f : Nat := 1 where @[init] g : Nat := 0',
+        'disallowed_attribute:init',
+      ],
     ];
 
     for (const [label, src, expectedToken] of probes) {
@@ -103,7 +113,8 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
 
     const validWithComments = [
       '-- sorry axiom native_decide "quoted"',
-      '/- nested /- "block" sorry \'\' -/ -/',
+      '/-! ### module doc section -/',
+      '/- nested /- /--/ "block" sorry \'\' -/ -/',
       'def safeFn (arr : Array Bool) (h : 0 < arr.size) : Bool :=',
       '  let a\' := arr[0]\'h',
       '  a\'',
@@ -143,6 +154,11 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
       ['include_str', 'def s := include_str "../secrets.txt"'],
       ['by_elab', 'theorem t : True := by_elab pure ()'],
       ['@[init evil]', '@[init evil] def f : Nat := 0'],
+      ['where @[init]', 'def f : Nat := 1 where @[init] g : Nat := 0'],
+      ['let rec @[init]', 'def f : Nat := let rec @[init] g : Nat := 1; g'],
+      ['where @[extern]', 'def f : Nat := 1 where @[extern] g : Nat := 0'],
+      ['where @[implemented_by]', 'def f : Nat := 1 where @[implemented_by evil] g : Nat := 0'],
+      ['where @[export]', 'def f : Nat := 1 where @[export evil] g : Nat := 0'],
       ['@[extern "c_sneak"]', '@[extern "c_sneak"] def f : Nat := 0'],
       ['@[implemented_by evil]', '@[implemented_by evil] def f : Nat := 0'],
       ['import Lean', 'import Lean'],
@@ -444,6 +460,13 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
           ['sorry', 'theorem t : False := by sorry\n'],
           ['import Lean', 'import Lean\n'],
           ['@[init evil]', '@[init evil] def f : Nat := 0\n'],
+          ['#252 doc-comment + where @[init]', '/--/ -- -/ def f : Nat := 1 where @[init] g := timeit "PWNED-INIT-RAN" (pure ())\n'],
+          ['#252 moddoc slash + where @[init]', '/-!/ -- -/ def f : Nat := 1 where @[init] g : Nat := 0\n'],
+          ['bare where @[init]', 'def f : Nat := 1 where @[init] g : Nat := 0\n'],
+          ['let rec @[init]', 'def f : Nat := let rec @[init] g : Nat := 1; g\n'],
+          ['where @[extern]', 'def f : Nat := 1 where @[extern] g : Nat := 0\n'],
+          ['where @[implemented_by]', 'def f : Nat := 1 where @[implemented_by evil] g : Nat := 0\n'],
+          ['where @[export]', 'def f : Nat := 1 where @[export evil] g : Nat := 0\n'],
         ];
 
         for (let i = 0; i < samples.length; i += 1) {
@@ -464,6 +487,6 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
         fs.rmSync(tmpAstDir, { recursive: true, force: true });
       }
     },
-    60000,
+    90000,
   );
 });

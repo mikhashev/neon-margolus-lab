@@ -65,6 +65,10 @@ private def forbiddenIdentParts : List String :=
   , "include_str"
   , "extern"
   , "implemented_by"
+  , "init"
+  , "builtin_init"
+  , "csimp"
+  , "export"
   , "macro_rules"
   , "elab_rules"
   , "initialize"
@@ -114,6 +118,11 @@ private def forbiddenAtomStrings : List String :=
   , "include_str"
   , "by_elab"
   , "unsafeCast"
+  , "init"
+  , "builtin_init"
+  , "csimp"
+  , "extern"
+  , "implemented_by"
   ]
 
 private def isSimpleFlatNeonSeg (seg : String) : Bool :=
@@ -187,6 +196,18 @@ private def checkAttrInstance (file : String) (attrInst : Syntax) : IO Unit := d
   else
     throw (IO.userError s!"{file}: disallowed attribute form `{spec.getKind}`")
 
+private def checkAttributesNode (file : String) (attrNode : Syntax) : IO Unit := do
+  if attrNode.getKind != `Lean.Parser.Term.attributes then
+    throw (IO.userError s!"{file}: unexpected attributes node {attrNode.getKind}")
+  let listNode := attrNode.getArg 1
+  for elem in listNode.getArgs do
+    if elem.getKind == `Lean.Parser.Term.attrInstance then
+      checkAttrInstance file elem
+    else if elem.isAtom && elem.getAtomVal == "," then
+      pure ()
+    else
+      throw (IO.userError s!"{file}: unexpected token in attribute list {elem}")
+
 private def checkDeclModifiers (file : String) (mods : Syntax) : IO Unit := do
   if mods.getKind != `Lean.Parser.Command.declModifiers then
     throw (IO.userError s!"{file}: expected declModifiers, got {mods.getKind}")
@@ -198,16 +219,7 @@ private def checkDeclModifiers (file : String) (mods : Syntax) : IO Unit := do
   let attrSlot := args[1]!
   if !attrSlot.isNone then
     for attrNode in attrSlot.getArgs do
-      if attrNode.getKind != `Lean.Parser.Term.attributes then
-        throw (IO.userError s!"{file}: unexpected attributes node {attrNode.getKind}")
-      let listNode := attrNode.getArg 1
-      for elem in listNode.getArgs do
-        if elem.getKind == `Lean.Parser.Term.attrInstance then
-          checkAttrInstance file elem
-        else if elem.isAtom && elem.getAtomVal == "," then
-          pure ()
-        else
-          throw (IO.userError s!"{file}: unexpected token in attribute list {elem}")
+      checkAttributesNode file attrNode
   -- Visibility slot (index 2)
   let visSlot := args[2]!
   if !visSlot.isNone then
@@ -220,7 +232,16 @@ private def checkDeclModifiers (file : String) (mods : Syntax) : IO Unit := do
       throw (IO.userError s!"{file}: disallowed declaration modifier at slot {i}: {args[i]!}")
 
 private partial def walkSyntaxSecurity (file : String) (stx : Syntax) : IO Unit := do
-  if stx.getKind == `Lean.Parser.Tactic.decide then
+  let kind := stx.getKind
+  if kind == `str || kind == `char then
+    throw (IO.userError s!"{file}: string and char literal syntax nodes (`{kind}`) are forbidden in theorem modules")
+  if kind == `Lean.Parser.Command.declModifiers then
+    checkDeclModifiers file stx
+  if kind == `Lean.Parser.Term.attributes then
+    checkAttributesNode file stx
+  if kind == `Lean.Parser.Term.attrInstance then
+    checkAttrInstance file stx
+  if kind == `Lean.Parser.Tactic.decide then
     let dargs := stx.getArgs
     if dargs.size >= 2 then
       let optCfg := dargs[1]!
