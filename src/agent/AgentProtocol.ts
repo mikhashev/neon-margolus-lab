@@ -36,8 +36,10 @@ import type {
   TrajectoryResult,
 } from '../core/types.ts';
 
+import { LAB_VERSION } from '../core/version.ts';
+
 export const AGENT_PROTOCOL_ID = 'neon-margolus-agent-v1';
-export const AGENT_PROTOCOL_VERSION = '2.4.0';
+export const AGENT_PROTOCOL_VERSION = LAB_VERSION;
 
 export type AgentOperationScope =
   | 'current-field'

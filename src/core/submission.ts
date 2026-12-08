@@ -33,6 +33,7 @@ import {
 import { applyPreset } from './presets.ts';
 import { runReversibilitySelfTest } from './reversibilityTest.ts';
 import { validateRule } from './rules.ts';
+import { LAB_VERSION, compareLabVersions, parseLabVersion } from './version.ts';
 import { exportSnapshot, parseAndValidateImport } from './serialization.ts';
 import type {
   FieldSize,
@@ -2506,8 +2507,11 @@ export function verifySubmission(
   if (typeof raw.submittedAt !== 'string' || Number.isNaN(Date.parse(raw.submittedAt))) {
     errors.push('Field "submittedAt" must be a valid ISO timestamp.');
   }
-  if (typeof raw.labVersion !== 'string' || raw.labVersion.trim().length === 0 || raw.labVersion.length > 32) {
-    errors.push('Field "labVersion" must be a non-empty string.');
+  if (typeof raw.labVersion !== 'string' || parseLabVersion(raw.labVersion) === null) {
+    errors.push('Field "labVersion" must be a version MAJOR.MINOR.PATCH (for example "2.4.0").');
+  } else if (compareLabVersions(parseLabVersion(raw.labVersion)!, parseLabVersion(LAB_VERSION)!) > 0) {
+    // A record cannot have been made by a lab newer than the verifier that checks it.
+    errors.push(`Field "labVersion" ${raw.labVersion} is newer than this verifier (${LAB_VERSION}).`);
   }
 
   const revSteps = raw.reversibilityCheckSteps;

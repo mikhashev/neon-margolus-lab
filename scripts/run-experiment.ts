@@ -18,6 +18,7 @@ import { applyPreset } from '../src/core/presets.ts';
 import { runReversibilitySelfTest } from '../src/core/reversibilityTest.ts';
 import { BASE_RULE, resolveRuleName, validateRule } from '../src/core/rules.ts';
 import { parseAndValidateImport } from '../src/core/serialization.ts';
+import { LAB_VERSION } from '../src/core/version.ts';
 import {
   buildSubmissionFromEngine,
   computeStateHash,
@@ -628,9 +629,9 @@ function readLabVersion(): string {
   try {
     const pkgPath = path.resolve(process.cwd(), 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-    return pkg.version ?? '1.6.0';
+    return pkg.version ?? LAB_VERSION;
   } catch {
-    return '1.6.0';
+    return LAB_VERSION;
   }
 }
 

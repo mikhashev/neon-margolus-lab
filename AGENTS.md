@@ -22,7 +22,7 @@ These rules apply uniformly to all human contributors and autonomous AI agents i
   1. `public/agent-protocol.json` (including `scope` & `usesCurrentField` on every operation)
   2. `public/llms.txt`
   3. `public/benchmarks/tasks.json` (if task contracts change) and `public/formal-spec.json` (`npm run verify:lean:write` if `lean-core/` or version changes)
-  4. `README.md`, `index.html`, and `package.json`
+  4. `README.md`, `index.html`, `package.json`, and `src/core/version.ts` (the version constant that `AgentProtocol.ts` re-exports and the verifier checks a record's `labVersion` against)
   5. `tests/i18n-and-agent-protocol.test.ts` (enforces automated version parity across specs and docs)
 
 ## 5. Mandatory Verification Gate
