@@ -1137,51 +1137,6 @@ export function replayCommandLog(
           stepRes = { ok: true, op, data: info };
           break;
         }
-        case 'testReversibility': {
-          const steps = cmd.steps ?? 1000;
-          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 20000) {
-            throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 1 and 20000.');
-          }
-          stepRes = { ok: true, op, data: runReversibilitySelfTest(engine, steps, 'en') };
-          break;
-        }
-        case 'analyzeRule': {
-          if (cmd.rule !== undefined) {
-            const ruleVal = validateRule(cmd.rule);
-            if (!ruleVal.validStructure) {
-              throw new ReplayProtocolError(
-                'E_RULE_INVALID',
-                ruleVal.errors[0] ?? 'Field "rule" must be an array of 16 integers 0..15.',
-              );
-            }
-          }
-          const targetRule = (cmd.rule as number[] | undefined) ?? Array.from(engine.rule);
-          stepRes = { ok: true, op, data: analyzeRule(targetRule) };
-          break;
-        }
-        case 'measureObservables': {
-          stepRes = { ok: true, op, data: measureFieldObservables(engine) };
-          break;
-        }
-        case 'measureTrajectory': {
-          const steps = cmd.steps ?? 50;
-          const sampleEvery = cmd.sampleEvery ?? 1;
-          const restore = cmd.restore ?? true;
-          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 1 || steps > 2000) {
-            throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 1 and 2000.');
-          }
-          if (typeof sampleEvery !== 'number' || !Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
-            throw new ReplayProtocolError(
-              'E_INVALID_SAMPLE_EVERY',
-              `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
-            );
-          }
-          if (typeof restore !== 'boolean') {
-            throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "restore" must be a boolean.');
-          }
-          stepRes = { ok: true, op, data: measureTrajectory(engine, steps, sampleEvery, restore) };
-          break;
-        }
         case 'setView': {
           if (cmd.camera !== undefined && cmd.camera !== 'flat' && cmd.camera !== '3d') {
             throw new ReplayProtocolError(

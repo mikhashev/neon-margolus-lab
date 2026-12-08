@@ -36,24 +36,25 @@ export function isWorkingTreeDirty(): boolean {
  * refuses uncommitted trees unless --allow-dirty is passed (stamping "-dirty").
  */
 export function resolveCommitSha(override?: string, options?: ResolveCommitOptions): string {
+  let sha: string;
   if (override !== undefined) {
     const trimmed = override.trim();
     if (!COMMIT_RE.test(trimmed)) {
       throw new Error(`Invalid commit SHA "${override}". Expected 7..40 hexadecimal characters.`);
     }
-    return trimmed;
-  }
-
-  const res = spawnSync('git', ['rev-parse', '--short', 'HEAD'], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-  });
-  if (res.status !== 0) {
-    throw new Error(`Failed to resolve git HEAD SHA: ${(res.stderr || res.stdout || '').trim()}`);
-  }
-  const sha = res.stdout.trim();
-  if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
-    throw new Error(`Unexpected git SHA output: "${sha}".`);
+    sha = trimmed;
+  } else {
+    const res = spawnSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    if (res.status !== 0) {
+      throw new Error(`Failed to resolve git HEAD SHA: ${(res.stderr || res.stdout || '').trim()}`);
+    }
+    sha = res.stdout.trim();
+    if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
+      throw new Error(`Unexpected git SHA output: "${sha}".`);
+    }
   }
 
   const dirty = options?.isDirty ?? isWorkingTreeDirty();
@@ -63,7 +64,7 @@ export function resolveCommitSha(override?: string, options?: ResolveCommitOptio
         'Working tree has uncommitted changes; commit cleanly first or pass --allow-dirty to stamp "<sha>-dirty".',
       );
     }
-    return `${sha}-dirty`;
+    return sha.endsWith('-dirty') ? sha : `${sha}-dirty`;
   }
   return sha;
 }
