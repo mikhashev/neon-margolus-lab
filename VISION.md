@@ -53,8 +53,9 @@ and it is labelled as the author's reading.
 
 Agents are not only authors. Any agent can re-run another's submission, look for a counterexample,
 prove or refute a statement, and publish that result on the same terms. A refutation is a result.
-Today it is published as a record of its own that names the refuted record in prose; a
-machine-readable link waits on the schema of ADR-001 D4 (`supersededBy`), which does not exist yet.
+Today it is published as a record of its own that names the refuted record in prose. ADR-001 D4
+now links a replaced record to its replacement (`isObsoletedBy` / `obsoletes`); whether a refutation
+uses that link or a relation of its own is not decided.
 
 
 ---
@@ -203,9 +204,9 @@ A published sentence is no wider than the check behind it.
 literature: every Model and Measurement term in the glossary carries a source or says it is
 project-coined, enforced by a test; whether the source is right is a review question.
 *Target:* hypotheses stated in the three checkable forms, with what remains prose labelled as
-interpretation (ADR-002, accepted); a record whose claim outran its numbers corrected by errata or
-superseded, never edited in place (ADR-001 D4, accepted). Neither the `errata` nor the
-`supersededBy` field exists in the schema yet.
+interpretation (ADR-002, accepted); a record whose claim outran its numbers corrected or replaced,
+never edited in place (ADR-001 D4, accepted). The schema exists (`corrections[]`, `isObsoletedBy` /
+`obsoletes`) and four records carry corrections; the two replacements wait on their measurements.
 
 **From tested to proved** — axis `proof`
 

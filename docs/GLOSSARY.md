@@ -260,6 +260,18 @@ meanings.
 - **Meaning:** Proposed index name for the benchmark outcome the submitter wrote, kept apart from `outcome` once the verifier computes `outcome` from the task's clauses (ADR-001 D3 step 2). Not in the code yet.
 - **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D3).
 
+### correction
+
+- **Met in:** code, protocol, screen, rules
+- **Meaning:** A change to a published record's `title` or `hypothesis` made when the corrected statement follows from data the record already holds. The record keeps its `id` and hashes, so the replay still passes; the entry in `corrections[]` names the date, the field, the earlier wording (`oldText`) and the reason, and the catalogue shows the record as `corrected` with the earlier wording in the tooltip. Maintainers add it; a new submission carrying one is refused. The name was chosen over `errata` (Mike, team chat #201).
+- **Defined in:** [ADR-001](decisions/001-what-the-verified-badge-certifies.md) (D4); code at [src/core/submission.ts](../src/core/submission.ts) (`validateCorrections`); the word is Crossref's Crossmark update type `correction`, [Participating in Crossmark](https://www.crossref.org/documentation/crossmark/participating-in-crossmark).
+
+### isObsoletedBy / obsoletes
+
+- **Met in:** code, protocol, screen, rules
+- **Meaning:** The two ends of the link between a published record and the record that replaces it, used when the corrected statement needs measurements of its own. The old record carries `isObsoletedBy` (`{ id, date, reason }`), the new one `obsoletes` (the old `id`); the catalogue check refuses a link that does not point back. The catalogue shows `replaced` and `replaces an earlier record`. Two records of one experiment may disagree once the disagreement is on the record. Whether a refutation of a universal statement uses this link is not decided.
+- **Defined in:** [ADR-001](decisions/001-what-the-verified-badge-certifies.md) (D4); code at [src/core/submission.ts](../src/core/submission.ts) (`validateObsoletionLinks`, `checkObsoletionPairs`); the words are DataCite relation types `Obsoletes` ("A replaces B") and `IsObsoletedBy` ("A is replaced by B"), DataCite Metadata Schema 4.5, [relationType](https://datacite-metadata-schema.readthedocs.io/en/4.5/appendices/appendix-1/relationType/).
+
 ## Agent protocol
 
 ### operation

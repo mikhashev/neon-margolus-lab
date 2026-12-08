@@ -309,6 +309,12 @@ export function evaluateFormalProofStatus(
 
 export interface VerifySubmissionOptions {
   requireHypothesis?: boolean;
+  /**
+   * ADR-001 D4: `corrections` and `isObsoletedBy` are added by maintainers to a record that is
+   * already published. Only the catalogue check passes `true`; a new submission carrying them is
+   * refused.
+   */
+  allowCorrections?: boolean;
   requirePhysics?: boolean;
   maxCellSteps?: number;
   formalSpec?: FormalSpecReference;
@@ -333,6 +339,37 @@ export interface ExperimentSubmissionV1 {
   runPassport?: SubmissionRunPassport;
   benchmarkRun?: SubmissionBenchmarkRun;
   formalProof?: SubmissionFormalProof;
+  corrections?: SubmissionCorrection[];
+  isObsoletedBy?: SubmissionObsoletion;
+  obsoletes?: string;
+}
+
+/** Fields of a published record whose wording a correction may change (ADR-001 D4). */
+export type SubmissionCorrectedField = 'title' | 'hypothesis';
+
+/**
+ * A correction of a published record's wording, made when the corrected statement follows from
+ * data the record already holds (ADR-001 D4). The hashes are untouched, so the replay still passes;
+ * `oldText` keeps the earlier wording on the record. Name after Crossref's update type `correction`.
+ */
+export interface SubmissionCorrection {
+  /** UTC date of the correction, `YYYY-MM-DD`. */
+  date: string;
+  field: SubmissionCorrectedField;
+  oldText: string;
+  reason: string;
+}
+
+/**
+ * Set on a published record replaced by a later one whose corrected statement needed measurements
+ * of its own (ADR-001 D4). Named after DataCite's relation type `IsObsoletedBy`; the replacing
+ * record carries `obsoletes` with this record's `id`.
+ */
+export interface SubmissionObsoletion {
+  id: string;
+  /** UTC date, `YYYY-MM-DD`. */
+  date: string;
+  reason: string;
 }
 
 export interface BuildSubmissionInput {
@@ -408,10 +445,139 @@ export interface CommunityIndexEntry {
   benchmarkSummary?: CommunityBenchmarkSummary;
   formalProof?: SubmissionFormalProof;
   formalProofStatus?: FormalProofVerificationStatus;
+  corrections?: SubmissionCorrection[];
+  isObsoletedBy?: SubmissionObsoletion;
+  obsoletes?: string;
 }
 
 const DOI_REGEX = /^10\.\d{4,9}\/\S+$/;
 const OPENALEX_ID_REGEX = /^W\d+$/;
+
+const CORRECTION_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_CORRECTIONS = 20;
+const MIN_CORRECTION_REASON_LENGTH = 15;
+const MAX_CORRECTION_REASON_LENGTH = 500;
+const CORRECTION_KEYS = new Set(['date', 'field', 'oldText', 'reason']);
+const OBSOLETION_KEYS = new Set(['id', 'date', 'reason']);
+
+function isValidCorrectionDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !CORRECTION_DATE_REGEX.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function validateCorrectionReason(value: unknown, label: string, errors: string[]): void {
+  if (
+    typeof value !== 'string' ||
+    value.trim().length < MIN_CORRECTION_REASON_LENGTH ||
+    value.length > MAX_CORRECTION_REASON_LENGTH
+  ) {
+    errors.push(
+      `${label}.reason must be a string of ${MIN_CORRECTION_REASON_LENGTH}..${MAX_CORRECTION_REASON_LENGTH} characters.`,
+    );
+  }
+}
+
+/**
+ * Validates `corrections` (ADR-001 D4): each entry names the date, the corrected field, the
+ * earlier wording and the reason. Dates are not before the submission date and do not go back
+ * in array order; `oldText` must differ from the field's current wording.
+ */
+export function validateCorrections(
+  raw: Record<string, unknown>,
+  errors: string[],
+): SubmissionCorrection[] | undefined {
+  const rawList = raw.corrections;
+  if (rawList === undefined) return undefined;
+  if (!Array.isArray(rawList) || rawList.length < 1 || rawList.length > MAX_CORRECTIONS) {
+    errors.push(`Field "corrections" must be an array of 1..${MAX_CORRECTIONS} entries.`);
+    return undefined;
+  }
+  const submittedDay =
+    typeof raw.submittedAt === 'string' && !Number.isNaN(Date.parse(raw.submittedAt))
+      ? new Date(raw.submittedAt).toISOString().slice(0, 10)
+      : null;
+  const out: SubmissionCorrection[] = [];
+  let previousDate: string | null = null;
+  rawList.forEach((item, idx) => {
+    const label = `corrections[${idx}]`;
+    if (!isPlainObject(item)) {
+      errors.push(`${label} must be a JSON object.`);
+      return;
+    }
+    const unknownKeys = Object.keys(item).filter((key) => !CORRECTION_KEYS.has(key));
+    if (unknownKeys.length > 0) {
+      errors.push(`${label} has unknown field(s): ${unknownKeys.join(', ')}.`);
+    }
+    const errStart = errors.length;
+    if (!isValidCorrectionDate(item.date)) {
+      errors.push(`${label}.date must be a calendar date "YYYY-MM-DD".`);
+    } else {
+      if (submittedDay !== null && item.date < submittedDay) {
+        errors.push(`${label}.date ${item.date} is before the submission date ${submittedDay}.`);
+      }
+      if (previousDate !== null && item.date < previousDate) {
+        errors.push(`${label}.date ${item.date} goes back from the previous correction (${previousDate}).`);
+      }
+      previousDate = item.date;
+    }
+    if (item.field !== 'title' && item.field !== 'hypothesis') {
+      errors.push(`${label}.field must be "title" or "hypothesis".`);
+    }
+    const maxOld = item.field === 'title' ? 120 : 2000;
+    if (typeof item.oldText !== 'string' || item.oldText.trim().length < 1 || item.oldText.length > maxOld) {
+      errors.push(`${label}.oldText must be a non-empty string of at most ${maxOld} characters.`);
+    } else if (
+      (item.field === 'title' || item.field === 'hypothesis') &&
+      typeof raw[item.field] === 'string' &&
+      (raw[item.field] as string).trim() === item.oldText.trim()
+    ) {
+      errors.push(`${label}.oldText equals the current ${item.field}; a correction must change the wording.`);
+    }
+    validateCorrectionReason(item.reason, label, errors);
+    if (errors.length === errStart) {
+      out.push({
+        date: item.date as string,
+        field: item.field as SubmissionCorrectedField,
+        oldText: item.oldText as string,
+        reason: item.reason as string,
+      });
+    }
+  });
+  return out.length === rawList.length ? out : undefined;
+}
+
+/** Validates `isObsoletedBy` and `obsoletes` (ADR-001 D4, DataCite relation types). */
+export function validateObsoletionLinks(raw: Record<string, unknown>, errors: string[]): void {
+  const ownId = typeof raw.id === 'string' ? raw.id : null;
+  if (raw.isObsoletedBy !== undefined) {
+    const link = raw.isObsoletedBy;
+    if (!isPlainObject(link)) {
+      errors.push('Field "isObsoletedBy" must be a JSON object { id, date, reason }.');
+    } else {
+      const unknownKeys = Object.keys(link).filter((key) => !OBSOLETION_KEYS.has(key));
+      if (unknownKeys.length > 0) {
+        errors.push(`isObsoletedBy has unknown field(s): ${unknownKeys.join(', ')}.`);
+      }
+      if (typeof link.id !== 'string' || !ID_REGEX.test(link.id)) {
+        errors.push('isObsoletedBy.id must be a submission id.');
+      } else if (link.id === ownId) {
+        errors.push('isObsoletedBy.id must name another record.');
+      }
+      if (!isValidCorrectionDate(link.date)) {
+        errors.push('isObsoletedBy.date must be a calendar date "YYYY-MM-DD".');
+      }
+      validateCorrectionReason(link.reason, 'isObsoletedBy', errors);
+    }
+  }
+  if (raw.obsoletes !== undefined) {
+    if (typeof raw.obsoletes !== 'string' || !ID_REGEX.test(raw.obsoletes)) {
+      errors.push('Field "obsoletes" must be a submission id.');
+    } else if (raw.obsoletes === ownId) {
+      errors.push('Field "obsoletes" must name another record.');
+    }
+  }
+}
 
 export function validateReferences(
   rawRefs: unknown,
@@ -2018,6 +2184,16 @@ export function verifySubmission(
   if (raw.references !== undefined) {
     validateReferences(raw.references, errors);
   }
+  if (raw.corrections !== undefined || raw.isObsoletedBy !== undefined) {
+    if (!options?.allowCorrections) {
+      errors.push(
+        'Fields "corrections" and "isObsoletedBy" are added by maintainers to a published record (ADR-001 D4); a new submission cannot carry them.',
+      );
+    } else {
+      validateCorrections(raw, errors);
+    }
+  }
+  validateObsoletionLinks(raw, errors);
   if (raw.runPassport !== undefined) {
     validateRunPassport(raw.runPassport, errors);
   }
@@ -2415,6 +2591,34 @@ export function extractSubmissionJsonFromMarkdown(markdown: string): string | nu
 /**
  * Projects a verified submission into the lightweight Community Lab Database index record.
  */
+/**
+ * ADR-001 D4: a replaced record and its replacement point at each other, so the disagreement
+ * between two records of one experiment is on the record from both sides.
+ */
+export function checkObsoletionPairs(entries: readonly CommunityIndexEntry[]): string[] {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const errors: string[] = [];
+  for (const entry of entries) {
+    if (entry.isObsoletedBy) {
+      const replacement = byId.get(entry.isObsoletedBy.id);
+      if (!replacement) {
+        errors.push(`${entry.id}: isObsoletedBy names "${entry.isObsoletedBy.id}", which is not in the catalogue.`);
+      } else if (replacement.obsoletes !== entry.id) {
+        errors.push(`${entry.id}: isObsoletedBy names "${replacement.id}", whose "obsoletes" does not point back.`);
+      }
+    }
+    if (entry.obsoletes) {
+      const replaced = byId.get(entry.obsoletes);
+      if (!replaced) {
+        errors.push(`${entry.id}: obsoletes "${entry.obsoletes}", which is not in the catalogue.`);
+      } else if (replaced.isObsoletedBy?.id !== entry.id) {
+        errors.push(`${entry.id}: obsoletes "${replaced.id}", whose "isObsoletedBy" does not point back.`);
+      }
+    }
+  }
+  return errors;
+}
+
 export function toCommunityIndexEntry(
   submission: ExperimentSubmissionV1,
   relativePath: string,
@@ -2492,5 +2696,10 @@ export function toCommunityIndexEntry(
     ...(submission.formalProof ? { formalProof: submission.formalProof } : {}),
     ...(formalProofStatus ? { formalProofStatus } : {}),
     ...(benchmarkSummary ? { benchmarkSummary } : {}),
+    ...(submission.corrections && submission.corrections.length > 0
+      ? { corrections: submission.corrections }
+      : {}),
+    ...(submission.isObsoletedBy ? { isObsoletedBy: submission.isObsoletedBy } : {}),
+    ...(submission.obsoletes ? { obsoletes: submission.obsoletes } : {}),
   };
 }

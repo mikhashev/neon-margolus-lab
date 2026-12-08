@@ -321,7 +321,8 @@ describe('Community submission builder, verifier, and catalog integrity', () => 
       const fullPath = path.resolve(process.cwd(), 'public', entry.path);
       expect(fs.existsSync(fullPath)).toBe(true);
       const raw = JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
-      const res = verifySubmission(raw);
+      // Published records may carry maintainers' corrections (ADR-001 D4).
+      const res = verifySubmission(raw, { allowCorrections: true });
       expect(res.valid, `${entry.path}: ${res.errors.join('; ')}`).toBe(true);
       expect(res.submission?.id).toBe(entry.id);
       expect(res.submission?.claimed.stateHash).toBe(entry.stateHash);

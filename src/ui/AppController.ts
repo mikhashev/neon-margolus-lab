@@ -1550,6 +1550,38 @@ export class AppController {
       hypBadge.title = i18n.t('snap.hypothesisNotAssessedTitle');
       metaEl.appendChild(hypBadge);
 
+      // ADR-001 D4: a corrected or replaced record says so next to its title, and keeps the
+      // earlier wording readable in the tooltip.
+      if (entry.corrections && entry.corrections.length > 0) {
+        const corrBadge = document.createElement('span');
+        corrBadge.className = 'community-badge tier-legacy';
+        corrBadge.textContent = i18n.t('snap.corrected');
+        corrBadge.title = i18n.t('snap.correctedTitle', {
+          items: entry.corrections
+            .map((c) => `${c.date} · ${c.field}: "${c.oldText}" — ${c.reason}`)
+            .join('\n'),
+        });
+        metaEl.appendChild(corrBadge);
+      }
+      if (entry.isObsoletedBy) {
+        const obsBadge = document.createElement('span');
+        obsBadge.className = 'community-badge tier-legacy';
+        obsBadge.textContent = i18n.t('snap.obsoleted');
+        obsBadge.title = i18n.t('snap.obsoletedTitle', {
+          id: entry.isObsoletedBy.id,
+          date: entry.isObsoletedBy.date,
+          reason: entry.isObsoletedBy.reason,
+        });
+        metaEl.appendChild(obsBadge);
+      }
+      if (entry.obsoletes) {
+        const replacesBadge = document.createElement('span');
+        replacesBadge.className = 'community-badge tier-legacy';
+        replacesBadge.textContent = i18n.t('snap.obsoletes');
+        replacesBadge.title = i18n.t('snap.obsoletesTitle', { id: entry.obsoletes });
+        metaEl.appendChild(replacesBadge);
+      }
+
       const infoEl = document.createElement('span');
       const modelNote =
         entry.runPassport?.model && entry.runPassport.model.trim().length > 0

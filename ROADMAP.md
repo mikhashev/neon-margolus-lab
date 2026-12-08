@@ -69,10 +69,10 @@ Deterministic `stateHash`, CI replay, anonymous HTTP relay verification, and pub
    - Added `trackConnectedComponents` (`trackComponents` op / `--track-steps` CLI flag) matching equal-mass toroidal clusters across `deltaSteps` and added a live **Statistical Physics** readout card in the web UI.
 3. **Published Community Studies (`public/experiments/community/`):** *(Done, subject to ADR-001 D4 follow-up)*
    - **Elastic Collision & Momentum Audit:** [`2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json`](./public/experiments/community/2026-12-07-bbm-ca-elastic-collision-gate-audit-step-4001259e.json)
-   - **Density-Dependent Diffusion Caging:** [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json) *(prose overclaims beyond what the numbers certify; queued for `errata` under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
-   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(strict five-rule ordering claimed in prose requires new averaged measurements and awaits a superseding record via `supersededBy` under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
+   - **BBM-CA Mode-2 Density Relaxation at rho = 0.25** (first published as "Diffusion Caging Benchmark Across Density"): [`2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json`](./public/experiments/community/2026-12-07-bbm-ca-diffusion-caging-benchmark-across-8a027382.json) *(title and hypothesis corrected under ADR-001 D4: the record holds one density, and the FHP sentence is withdrawn; see its `corrections`)*
+   - **Loschmidt Echo Five-Rule Hierarchy (Critters):** [`2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json`](./public/experiments/community/2026-12-07-loschmidt-echo-five-rule-hierarchy-critt-975dd778.json) *(strict five-rule ordering claimed in prose requires new averaged measurements and awaits a replacement record (`obsoletes` / `isObsoletedBy`) under ADR-001 D4 / `PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`)*
 
-*Known gaps:* Six published studies requiring correction under [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4 — four get `errata`, two (the entropy record and the five-rule Loschmidt echo record) are superseded (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`); `errata` / `supersededBy` schema ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) is not yet built.
+*Known gaps:* Six published studies requiring correction under [`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4 — four carry `corrections`, two (the entropy record and the five-rule Loschmidt echo record) are to be replaced (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`); the `corrections` / `isObsoletedBy` / `obsoletes` schema ([`ADR-001`](./docs/decisions/001-what-the-verified-badge-certifies.md) D4) is built, and the two replacement records wait on their measurements.
 
 ---
 
@@ -134,7 +134,7 @@ Turn hypothesis assessment and benchmark grading from submitter prose into mecha
    - Tracked by `NEW-LEAN-THEOREMS-HAVE-NO-REVIEWED-PATH`.
    - Manually approved Lean PR workflow (no `pull_request_target`, never via anonymous relay) enforcing a theorem-module path allowlist and comment/string-stripping forbidden-token check (`sorry`, `axiom`, `opaque`, `unsafe`, `extern`, `implemented_by`, `native_decide`, `partial`, `elab`, `macro`) with negative tests before `lake build`, followed by `scripts/verify-lean.ts`.
 4. **Catalog Corrections & Refutation Links (`ADR-001` D4):**
-   - Add `errata` and `supersededBy` schema support so overclaimed records (`PUBLISHED-HYPOTHESES-OUTRUN-THEIR-DATA`) and counterexample refutations link cleanly without silent in-place edits.
+   - `corrections[]` and the `isObsoletedBy` / `obsoletes` link are in the schema, validator, catalogue check and UI; four records carry corrections. Open: the two replacement records (measurements from Zcode), and whether counterexample refutations use the same link or a relation of their own.
 
 ---
 

@@ -205,43 +205,49 @@ The criterion for which of the two paths a record takes is **whether fixing the 
 measurements the record does not contain** (Zcode #47), not "own numbers versus the world" as the
 first draft had it.
 
-- **Errata**, when the corrected statement follows from data the record already holds. The record is
-  re-published with the corrected wording plus an `errata` entry naming the old text, the reason,
-  the date and, for a superseding record, its `id`. Hashes are untouched, so the re-run still passes.
-  Zcode (#47) measured on copies of all nine catalogue entries: an added `errata` field leaves the
+**Names (Mike, team chat #201).** The first wording of this decision said `errata` and
+`supersededBy`. The schema takes the words of the metadata standards instead: a **correction**
+(Crossref Crossmark update type `correction`) and the DataCite relation types `Obsoletes` /
+`IsObsoletedBy` for a replacement. The paragraphs below use the new names; the decision itself is
+unchanged.
+
+- **Correction**, when the corrected statement follows from data the record already holds. The record is
+  re-published with the corrected wording plus an entry in `corrections[]` naming the old text, the
+  reason and the date. Hashes are untouched, so the re-run still passes.
+  Zcode (#47) measured on copies of all nine catalogue entries: an added field leaves the
   record `valid: true`, and a rewritten `hypothesis` or `title` likewise, with the `id` unchanged.
   Identity is `id` (date + slug of the title + 8 characters of `stateHash`), and the slug is built
-  only at creation, so the slug in the `id` stays stale and the errata has to be visible next to the
-  title.
-- **A superseding record**, when the corrected statement needs measurements of its own. It goes
-  through the ordinary pipeline with a link to the old record, and the old record gets an errata
-  pointing at the new one. Two records of the same experiment are allowed to disagree once the
+  only at creation, so the slug in the `id` stays stale and the correction has to be visible next to
+  the title.
+- **A replacement record**, when the corrected statement needs measurements of its own. It goes
+  through the ordinary pipeline carrying `obsoletes` (the old `id`), and the old record gets
+  `isObsoletedBy` (`{ id, date, reason }`) pointing at the new one. Two records of the same experiment are allowed to disagree once the
   disagreement is on the record.
 
 Assignments for the six records that need it:
 
 | Record | Path | Why |
 |---|---|---|
-| Issue #5, Parseval as evidence of dispersion | errata | the corrected statement follows from the record's own fields; the dispersion evidence is `fundamentalKx1/Ky1`, already there |
-| `…90-degree-rotation-collision-order-4-…` | errata | the wrong claim sits in the title; the record's own data show no collision |
-| `…single-particle-period-scales-with-torus-…` | errata | the hypothesis says 2000 reverse steps, the artefact records `reversibilityCheckSteps: 100`; both are in the record |
-| `…diffusion-caging-…` | errata | the FHP sentence is a literary claim, the measurement is fine |
-| `…conservative-cluster-entropy-decreases-…` | **superseding** | the corrected claim needs a series the record does not carry (see below) |
-| `…loschmidt-echo-five-rule-hierarchy-…` | **superseding** | the corrected ordering needs new measurements, which Zcode has (#27, #47) |
+| Issue #5, Parseval as evidence of dispersion | correction | the corrected statement follows from the record's own fields; the dispersion evidence is `fundamentalKx1/Ky1`, already there |
+| `…90-degree-rotation-collision-order-4-…` | correction | the wrong claim sits in the title; the record's own data show no collision |
+| `…single-particle-period-scales-with-torus-…` | correction | the hypothesis says 2000 reverse steps, the artefact records `reversibilityCheckSteps: 100`; both are in the record |
+| `…diffusion-caging-…` | correction | the FHP sentence is a literary claim, the measurement is fine |
+| `…conservative-cluster-entropy-decreases-…` | **replacement** | the corrected claim needs a series the record does not carry (see below) |
+| `…loschmidt-echo-five-rule-hierarchy-…` | **replacement** | the corrected ordering needs new measurements, which Zcode has (#27, #47) |
 
 **The class Johnny found, made explicit (#49 item 3).** My own read of the entropy record confirms
 it: `claimed.physics` is **empty** (0 keys), `claimed.blockEntropyBits = 0.384703` is the only
 recorded number, and there is no `series`/`trace`/`hist` array anywhere in the JSON (PowerShell
 `ConvertFrom-Json`, `ConvertTo-Json -Depth 8`, regex over the whole object: `False`). The corrected
-number `0.413568` lives only in the prose hypothesis and in `index.json`. So an errata on that record
+number `0.413568` lives only in the prose hypothesis and in `index.json`. So a correction on that record
 would be a wording fix about a number the artefact does not hold, and no verifier could ever say
-that the new text corresponds to the data. Rule: **errata is available only where the artefact
-carries the number it corrects**; otherwise the record is superseded, or the series is added first.
+that the new text corresponds to the data. Rule: **a correction is available only where the artefact
+carries the number it corrects**; otherwise the record is replaced, or the series is added first.
 
-**Two limits that come with `errata`.** It is a schema change, so it cannot land quietly: the field
+**Two limits that come with `corrections`.** It is a schema change, so it cannot land quietly: the field
 needs validation, an entry in `agent-protocol.json`, a line in `llms.txt` (`§4`) and a word in the
 glossary (`§7`), with at least `date`, `reason`, the old text and, when it points at a replacement,
-the replacement's `id` (Zcode #47 item 3). And `supersededBy` has to be visible in `index.json` and
+the replacement's `id` (Zcode #47 item 3). And `isObsoletedBy` has to be visible in `index.json` and
 in the UI, or the reader keeps seeing the old line with the old badge (CC #44 item 5).
 
 ## Rationale

@@ -12,6 +12,7 @@ import {
   type FormalProofVerificationStatus,
   type FormalSpecReference,
   type SubmissionVerificationTier,
+  checkObsoletionPairs,
   classifySubmissionVerification,
   estimateSubmissionCellSteps,
   extractSubmissionJsonFromMarkdown,
@@ -138,6 +139,7 @@ function collectAndVerifyCommunityFiles(): {
       maxCellSteps: MAX_CI_CELL_STEPS,
       formalSpec,
       benchmarkTasks,
+      allowCorrections: true,
     });
     if (!res.valid || !res.submission) {
       errors.push(`${file}: ${res.errors.join(' | ')}`);
@@ -163,6 +165,8 @@ function collectAndVerifyCommunityFiles(): {
       }),
     );
   }
+
+  errors.push(...checkObsoletionPairs(entries));
 
   entries.sort((a, b) => {
     const tDiff = Date.parse(b.submittedAt) - Date.parse(a.submittedAt);

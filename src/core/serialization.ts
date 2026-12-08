@@ -136,7 +136,8 @@ export function parseAndValidateImport(
   );
 
   if (obj.kind === 'neon-margolus-submission') {
-    const verification = verifySubmission(obj);
+    // Loading a published record into the simulator: maintainers' corrections are part of it.
+    const verification = verifySubmission(obj, { allowCorrections: true });
     if (!verification.valid || !verification.engine || !verification.submission) {
       throw new ImportValidationError(
         'E_INVALID_SUBMISSION',
