@@ -114,10 +114,14 @@ export interface EnsemblePlanSpec {
   clauses: ConditionClause[];
 }
 
-/** Where the members of an ensemble plan come from. Exactly one of the two keys is present. */
+/**
+ * Where the members of an ensemble plan come from. Exactly one of the two keys is present.
+ * A task is named with its version: the plan a record is judged by is the plan of that version,
+ * and a plan that changes makes a new record (ADR-002 D6).
+ */
 export type EnsemblePlanRef =
   | { members: EnsemblePlanMember[] }
-  | { task: { taskId: string; taskVersion?: string } };
+  | { task: { taskId: string; taskVersion: string } };
 
 export interface CheckableHypothesisEnsemble {
   form: 'ensemble';
@@ -138,7 +142,7 @@ export interface ResolvedEnsemblePlan {
   members: EnsemblePlanMember[];
   memberClauses: ConditionClause[];
   clauses: ConditionClause[];
-  source: { kind: 'inline' } | { kind: 'task'; taskId: string; taskVersion?: string };
+  source: { kind: 'inline' } | { kind: 'task'; taskId: string; taskVersion: string };
 }
 
 export interface ConditionEvaluationMember {
@@ -299,6 +303,37 @@ function findForbiddenVerdictKey(value: unknown): string | null {
   return null;
 }
 
+/**
+ * Clauses without the commands they carry: a `runOp` command is a payload the verifier runs on a
+ * clone, never a submitted verdict, so its fields are not searched for verdict keys.
+ */
+function withoutCommandPayloads(clauses: unknown): unknown {
+  if (!Array.isArray(clauses)) return clauses;
+  return clauses.map((clause) =>
+    isPlainRecord(clause) && isPlainRecord(clause.source) && clause.source.kind === 'runOp'
+      ? { ...clause, source: { ...clause.source, command: {} } }
+      : clause,
+  );
+}
+
+/**
+ * The hypothesis without the commands it carries: the scripts of a plan's members and the `runOp`
+ * commands of its clauses. Everything else is searched for a submitted verdict.
+ */
+function hypothesisWithoutCommands(raw: Record<string, unknown>): Record<string, unknown> {
+  const plan = isPlainRecord(raw.plan) ? raw.plan : undefined;
+  const members =
+    plan && Array.isArray(plan.members)
+      ? plan.members.map((member) => (isPlainRecord(member) ? { ...member, commandLog: [] } : member))
+      : undefined;
+  return {
+    ...raw,
+    ...(plan && members ? { plan: { ...plan, members } } : {}),
+    ...(raw.memberClauses !== undefined ? { memberClauses: withoutCommandPayloads(raw.memberClauses) } : {}),
+    ...(raw.clauses !== undefined ? { clauses: withoutCommandPayloads(raw.clauses) } : {}),
+  };
+}
+
 function parsePathSegments(pathStr: string): string[] | null {
   if (typeof pathStr !== 'string' || pathStr.trim().length === 0 || pathStr.length > 160) {
     return null;
@@ -450,7 +485,8 @@ export function validateConditionClauses(
 ): ConditionValidationResult {
   const errors: string[] = [];
   if (options?.forbidVerdictKeys) {
-    const hit = findForbiddenVerdictKey(rawClauses);
+    // A command is a payload the verifier runs, and its result is its own measurement.
+    const hit = findForbiddenVerdictKey(withoutCommandPayloads(rawClauses));
     if (hit) {
       return {
         ok: false,
@@ -740,6 +776,7 @@ function validateEnsemblePlanClauses(
   label: string,
   isMemberClauses: boolean,
   errors: string[],
+  members?: EnsemblePlanMember[],
 ): ConditionClause[] {
   const check = validateConditionClauses(rawClauses, {
     allowMembers: !isMemberClauses,
@@ -750,21 +787,106 @@ function validateEnsemblePlanClauses(
     errors.push(...check.errors.map((e) => `${label}: ${e}`));
     return [];
   }
+  if (!isMemberClauses) validatePlanClausesAboutMembers(check.clauses, members ?? [], label, errors);
   return check.clauses;
 }
 
-/** Validates the three parts of a plan (`members`, `memberClauses`, `clauses`) under one label. */
+/**
+ * A `share` or `count` of members, against a fixed value no observed value can fail. A share lies
+ * in [0, 1] and a count in [0, members it counts]; `le`, `ge` and `eq` move by the tolerance the
+ * clause is evaluated with, `lt` and `gt` do not. A clause over a group with no member never holds,
+ * which the evaluation reports, so it is not refused here.
+ */
+function unfalsifiableMembersThreshold(clause: ConditionClause, membersInScope: number): string | null {
+  const source = clause.source;
+  if (source.kind !== 'aggregate' || source.over.kind !== 'members') return null;
+  if ((source.fn !== 'share' && source.fn !== 'count') || clause.op === undefined) return null;
+  if (typeof clause.value !== 'number' || membersInScope === 0) return null;
+  const upper = source.fn === 'share' ? 1 : membersInScope;
+  const threshold = clause.value;
+  const tolerance = clause.tolerance ?? getMinConditionTolerance(source, clause.path);
+  const neverFails =
+    (clause.op === 'ge' && threshold - tolerance <= 0) ||
+    (clause.op === 'gt' && threshold < 0) ||
+    (clause.op === 'le' && threshold + tolerance >= upper) ||
+    (clause.op === 'lt' && threshold > upper) ||
+    (clause.op === 'eq' && threshold - tolerance <= 0 && threshold + tolerance >= upper);
+  if (!neverFails) return null;
+  const range = source.fn === 'share' ? 'a share lies in [0, 1]' : `a count of members lies in [0, ${membersInScope}]`;
+  return `a ${source.fn} of members "${clause.op} ${threshold}" cannot fail for any observation: ${range} (ADR-002 D1)`;
+}
+
+/**
+ * The clauses of an ensemble plan speak only about its members, and at least one of them judges
+ * (ADR-002 D1): the verdict of an ensemble is an aggregate over the members, so a clause on one run
+ * would let an ensemble hold that no member passed.
+ */
+function validatePlanClausesAboutMembers(
+  clauses: ConditionClause[],
+  members: EnsemblePlanMember[],
+  label: string,
+  errors: string[],
+): void {
+  let judging = 0;
+  for (let i = 0; i < clauses.length; i += 1) {
+    const clause = clauses[i];
+    if (!clause.bindOnly) judging += 1;
+    const isMembersAggregate = clause.source.kind === 'aggregate' && clause.source.over.kind === 'members';
+    if (!isMembersAggregate) {
+      errors.push(
+        `${label}[${i}]: the clauses of an ensemble aggregate its members (source { kind: "aggregate", over: { kind: "members" } }); source kind "${clause.source.kind}" names one run, which is the replay form (ADR-002 D1)`,
+      );
+      continue;
+    }
+    if (clause.bindOnly || clause.source.kind !== 'aggregate' || clause.source.over.kind !== 'members') continue;
+    const group = clause.source.over.group;
+    const membersInScope = members.filter((member) => group === undefined || member.group === group).length;
+    const unfalsifiable = unfalsifiableMembersThreshold(clause, membersInScope);
+    if (unfalsifiable) errors.push(`${label}[${i}]: ${unfalsifiable}`);
+  }
+  if (clauses.length > 0 && judging === 0) {
+    errors.push(`${label}: at least one clause of an ensemble plan judges the members; a clause with "bindOnly" only records a value`);
+  }
+}
+
+/** Validates the three parts of a plan (`members`, `memberClauses`, `clauses`), each under its own label. */
 function validateEnsemblePlanSpec(
   spec: unknown,
-  label: string,
+  labels: { members: string; memberClauses: string; clauses: string },
   errors: string[],
 ): { members: EnsemblePlanMember[]; memberClauses: ConditionClause[]; clauses: ConditionClause[] } {
   const rec = isPlainRecord(spec) ? spec : {};
-  return {
-    members: validateEnsemblePlanMembers(rec.members, `${label}.members`, errors),
-    memberClauses: validateEnsemblePlanClauses(rec.memberClauses, `${label}.memberClauses`, true, errors),
-    clauses: validateEnsemblePlanClauses(rec.clauses, `${label}.clauses`, false, errors),
-  };
+  const members = validateEnsemblePlanMembers(rec.members, labels.members, errors);
+  const memberClauses = validateEnsemblePlanClauses(rec.memberClauses, labels.memberClauses, true, errors);
+  const clauses = validateEnsemblePlanClauses(rec.clauses, labels.clauses, false, errors, members);
+  const plan = { members, memberClauses, clauses };
+  validateMemberVerdictsToShare(plan, labels, errors);
+  return plan;
+}
+
+/**
+ * A share or a count of the members that hold takes each member's verdict from its `memberClauses`,
+ * so those have to judge: with clauses that only record values every member holds, by default.
+ */
+function validateMemberVerdictsToShare(
+  plan: { memberClauses: ConditionClause[]; clauses: ConditionClause[] },
+  labels: { members: string; memberClauses: string; clauses: string },
+  errors: string[],
+): void {
+  const countsHoldingMembers = plan.clauses.some(
+    (clause) =>
+      !clause.bindOnly &&
+      clause.source.kind === 'aggregate' &&
+      clause.source.over.kind === 'members' &&
+      (clause.source.fn === 'share' || clause.source.fn === 'count') &&
+      clause.source.over.predicate === undefined,
+  );
+  const judged = plan.memberClauses.some((clause) => !clause.bindOnly);
+  if (countsHoldingMembers && !judged) {
+    errors.push(
+      `${labels.memberClauses}: a plan that shares or counts the members that hold needs a clause that judges each member; "bindOnly" only records a value`,
+    );
+  }
 }
 
 export interface CheckableHypothesisValidationOptions {
@@ -804,15 +926,18 @@ function validateEnsembleHypothesis(
       !isPlainRecord(taskRef) ||
       typeof taskRef.taskId !== 'string' ||
       !BENCHMARK_TASK_ID_REGEX.test(taskRef.taskId) ||
-      (taskRef.taskVersion !== undefined &&
-        (typeof taskRef.taskVersion !== 'string' || taskRef.taskVersion.length === 0 || taskRef.taskVersion.length > 32))
+      typeof taskRef.taskVersion !== 'string' ||
+      taskRef.taskVersion.length === 0 ||
+      taskRef.taskVersion.length > 32
     ) {
-      errors.push('Field "checkableHypothesis.plan.task" must be { taskId, taskVersion? }.');
+      errors.push(
+        'Field "checkableHypothesis.plan.task" must be { taskId, taskVersion }: a record is judged by the plan of the task version it names, and a plan that changes makes a new record (ADR-002 D6).',
+      );
       return fail();
     }
-    const taskRefTyped: { taskId: string; taskVersion?: string } = {
+    const taskRefTyped: { taskId: string; taskVersion: string } = {
       taskId: taskRef.taskId,
-      ...(taskRef.taskVersion !== undefined ? { taskVersion: taskRef.taskVersion } : {}),
+      taskVersion: taskRef.taskVersion,
     };
     if (options?.resolveTask === false) {
       return { ok: true, errors: [], hypothesis: { form: 'ensemble', plan: { task: taskRefTyped } } };
@@ -822,7 +947,11 @@ function validateEnsembleHypothesis(
       errors.push(`Plan task "${taskRef.taskId}" is not in the benchmark task list this verifier was given.`);
       return fail();
     }
-    if (taskRef.taskVersion !== undefined && task.taskVersion !== undefined && task.taskVersion !== taskRef.taskVersion) {
+    if (task.taskVersion === undefined) {
+      errors.push(`Task "${taskRef.taskId}" carries no "taskVersion"; its plan cannot be named by version.`);
+      return fail();
+    }
+    if (task.taskVersion !== taskRef.taskVersion) {
       errors.push(`Plan task "${taskRef.taskId}" has version "${task.taskVersion}", not "${taskRef.taskVersion}".`);
       return fail();
     }
@@ -830,7 +959,15 @@ function validateEnsembleHypothesis(
       errors.push(`Task "${taskRef.taskId}" carries no "ensemblePlan".`);
       return fail();
     }
-    const spec = validateEnsemblePlanSpec(task.ensemblePlan, `ensemblePlan of task "${taskRef.taskId}"`, errors);
+    const spec = validateEnsemblePlanSpec(
+      task.ensemblePlan,
+      {
+        members: `ensemblePlan of task "${taskRef.taskId}".members`,
+        memberClauses: `ensemblePlan of task "${taskRef.taskId}".memberClauses`,
+        clauses: `ensemblePlan of task "${taskRef.taskId}".clauses`,
+      },
+      errors,
+    );
     if (errors.length > 0) return fail();
     return {
       ok: true,
@@ -841,20 +978,26 @@ function validateEnsembleHypothesis(
       },
       ensemblePlan: {
         ...spec,
-        source: { kind: 'task', taskId: taskRefTyped.taskId, ...(task.taskVersion !== undefined ? { taskVersion: task.taskVersion } : {}) },
+        source: { kind: 'task', taskId: taskRefTyped.taskId, taskVersion: taskRefTyped.taskVersion },
       },
     };
   }
 
-  const members = validateEnsemblePlanMembers(planRaw.members, 'checkableHypothesis.plan.members', errors);
-  const memberClauses = validateEnsemblePlanClauses(raw.memberClauses, 'checkableHypothesis.memberClauses', true, errors);
-  const clauses = validateEnsemblePlanClauses(raw.clauses, 'checkableHypothesis.clauses', false, errors);
+  const plan = validateEnsemblePlanSpec(
+    { members: planRaw.members, memberClauses: raw.memberClauses, clauses: raw.clauses },
+    {
+      members: 'checkableHypothesis.plan.members',
+      memberClauses: 'checkableHypothesis.memberClauses',
+      clauses: 'checkableHypothesis.clauses',
+    },
+    errors,
+  );
   if (errors.length > 0) return fail();
   return {
     ok: true,
     errors: [],
-    hypothesis: { form: 'ensemble', plan: { members }, memberClauses, clauses },
-    ensemblePlan: { members, memberClauses, clauses, source: { kind: 'inline' } },
+    hypothesis: { form: 'ensemble', plan: { members: plan.members }, memberClauses: plan.memberClauses, clauses: plan.clauses },
+    ensemblePlan: { ...plan, source: { kind: 'inline' } },
   };
 }
 
@@ -866,7 +1009,7 @@ export function validateCheckableHypothesis(
   raw: unknown,
   options?: CheckableHypothesisValidationOptions,
 ): CheckableHypothesisValidation {
-  const verdictKey = findForbiddenVerdictKey(raw);
+  const verdictKey = isPlainRecord(raw) ? findForbiddenVerdictKey(hypothesisWithoutCommands(raw)) : findForbiddenVerdictKey(raw);
   if (verdictKey) {
     return {
       ok: false,
@@ -926,7 +1069,9 @@ export function estimateEnsemblePlanCellSteps(plan: ResolvedEnsemblePlan): numbe
     const finalDims = trackCommandLogDimensions(dims.width, dims.height, member.commandLog);
     for (const clause of plan.memberClauses) {
       if (clause.source.kind === 'runOp') {
-        total += estimateSingleCommandCellSteps(finalDims.width, finalDims.height, clause.source.command);
+        // `state: "initial"` measures the member before its script ran, on the lattice it started with
+        const scope = clause.source.state === 'initial' ? dims : finalDims;
+        total += estimateSingleCommandCellSteps(scope.width, scope.height, clause.source.command);
       }
     }
   }

@@ -5,8 +5,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { applyPreset } from '../src/core/presets.ts';
+import { validateConditionClauses } from '../src/core/conditions.ts';
 import { BASE_RULE } from '../src/core/rules.ts';
-import { parseAndValidateImport } from '../src/core/serialization.ts';
+import { exportSnapshot, parseAndValidateImport } from '../src/core/serialization.ts';
 import {
   type BenchmarkTaskConditionSpec,
   type CheckableHypothesisEnsemble,
@@ -314,7 +315,7 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
       { taskId: 'ens-fixture-v1', taskVersion: '1.0.0', ensemblePlan: spec },
       { taskId: 'ens-no-plan-v1', taskVersion: '1.0.0' },
     ];
-    const taskSubmission = buildEnsemble({ task: { taskId: 'ens-fixture-v1' } }, [], [], tasks);
+    const taskSubmission = buildEnsemble({ task: { taskId: 'ens-fixture-v1', taskVersion: '1.0.0' } }, [], [], tasks);
 
     const res = verifySubmission(taskSubmission, { benchmarkTasks: tasks });
     expect(res.valid).toBe(true);
@@ -327,15 +328,18 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     const inline = verifySubmission(threeMemberSubmission(), { benchmarkTasks: tasks });
     expect(inline.ensemble!.preregistered).toBe(false);
 
-    // No task list, a task without a plan, a wrong version, a plan that also carries its own clauses
+    // No task list, a task without a plan, a wrong version, a missing version, a task that has no
+    // version, a plan that also carries its own clauses
     const noTasks = verifySubmission(taskSubmission);
     expect(noTasks.valid).toBe(false);
     expect(noTasks.errors.join(' ')).toContain('is not in the benchmark task list');
 
-    // The builder refuses these three, so they are written by hand
+    // The builder refuses these, so they are written by hand
     const noPlanSub = structuredClone(taskSubmission);
-    noPlanSub.checkableHypothesis.plan = { task: { taskId: 'ens-no-plan-v1' } };
-    expect(() => buildEnsemble({ task: { taskId: 'ens-no-plan-v1' } }, [], [], tasks)).toThrow('carries no "ensemblePlan"');
+    noPlanSub.checkableHypothesis.plan = { task: { taskId: 'ens-no-plan-v1', taskVersion: '1.0.0' } };
+    expect(() => buildEnsemble({ task: { taskId: 'ens-no-plan-v1', taskVersion: '1.0.0' } }, [], [], tasks)).toThrow(
+      'carries no "ensemblePlan"',
+    );
     const noPlan = verifySubmission(noPlanSub, { benchmarkTasks: tasks });
     expect(noPlan.valid).toBe(false);
     expect(noPlan.errors.join(' ')).toContain('carries no "ensemblePlan"');
@@ -346,10 +350,24 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(wrongVersion.valid).toBe(false);
     expect(wrongVersion.errors.join(' ')).toContain('has version "1.0.0", not "9.9.9"');
 
+    // A plan is fixed by the version of its task: a record that names no version would be judged
+    // by whatever plan the task carries when it is re-verified (ADR-002 D6)
+    const noVersionSub = structuredClone(taskSubmission);
+    noVersionSub.checkableHypothesis.plan = { task: { taskId: 'ens-fixture-v1' } } as unknown as typeof noVersionSub.checkableHypothesis.plan;
+    const noVersion = verifySubmission(noVersionSub, { benchmarkTasks: tasks });
+    expect(noVersion.valid).toBe(false);
+    expect(noVersion.errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+    expect(noVersion.errors.join(' ')).toContain('must be { taskId, taskVersion }');
+    const versionlessTask = verifySubmission(taskSubmission, {
+      benchmarkTasks: [{ taskId: 'ens-fixture-v1', ensemblePlan: spec }],
+    });
+    expect(versionlessTask.valid).toBe(false);
+    expect(versionlessTask.errors.join(' ')).toContain('carries no "taskVersion"');
+
     const fixedTwice = { ...structuredClone(taskSubmission) };
     fixedTwice.checkableHypothesis = {
       form: 'ensemble',
-      plan: { task: { taskId: 'ens-fixture-v1' } },
+      plan: { task: { taskId: 'ens-fixture-v1', taskVersion: '1.0.0' } },
       clauses: structuredClone(SHARE_AT_LEAST(0.5)),
     };
     const twice = verifySubmission(fixedTwice, { benchmarkTasks: tasks });
@@ -420,6 +438,192 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(res.errors[0]).toContain('E_INVALID_COUNT');
   });
 
+  it('is judged only by clauses about its members, so it cannot hold with no member judged', () => {
+    const base = threeMemberSubmission();
+    const refusedBy = (clauses: unknown, memberClauses: unknown = base.checkableHypothesis.memberClauses): string => {
+      const sub = structuredClone(base) as unknown as Record<string, unknown>;
+      sub.checkableHypothesis = { form: 'ensemble', plan: { members: inlineMembers(base) }, memberClauses, clauses };
+      const res = verifySubmission(sub);
+      expect(res.valid).toBe(false);
+      expect(res.errorCode).toBe('E_INVALID_CONDITION_SCHEMA');
+      expect(res.memberResults).toBeUndefined();
+      return res.errors.join(' ');
+    };
+    const members = (fn: string, extra: Record<string, unknown> = { kind: 'members' }): ConditionClause => ({
+      source: { kind: 'aggregate', fn, over: extra } as ConditionClause['source'],
+      op: 'ge',
+      value: 0,
+    });
+
+    // A clause on one run let an ensemble hold with no member passing (found in review)
+    expect(refusedBy([{ source: { kind: 'claimed' }, path: 'liveCells', op: 'ge', value: 0 }])).toContain(
+      'the clauses of an ensemble aggregate its members',
+    );
+    expect(
+      refusedBy([{ source: { kind: 'commandLog', op: 'measureLoschmidtEcho' }, path: 'finalHammingDistance', op: 'eq', value: 1 }]),
+    ).toContain('names one run, which is the replay form');
+    expect(refusedBy([{ source: { kind: 'runOp', command: { op: 'measureObservables' } }, path: 'liveCells', op: 'ge', value: 0 }])).toContain(
+      'names one run, which is the replay form',
+    );
+
+    // Thresholds no observation can fail
+    const unfalsifiable: ConditionClause[] = [
+      members('count'),
+      { ...members('count'), op: 'gt', value: -1 },
+      members('share'),
+      { ...members('share'), op: 'le', value: 1 },
+      { ...members('share'), op: 'lt', value: 1.5 },
+      // A count is bounded by the members it counts: three here, one of group "random"
+      { ...members('count'), op: 'le', value: 3 },
+      { ...members('count'), op: 'lt', value: 4 },
+      { ...members('count', { kind: 'members', group: 'random' }), op: 'le', value: 1 },
+      { ...members('count', { kind: 'members', group: 'random' }), op: 'lt', value: 2 },
+    ];
+    for (const clause of unfalsifiable) {
+      expect(refusedBy([clause]), JSON.stringify(clause)).toContain('cannot fail for any observation');
+    }
+    // The same behind a tolerance wide enough to cover the range. Such a tolerance also sits above
+    // the relative tolerance cap that follows this branch (team chat #213), so either check may speak.
+    for (const clause of [
+      { ...members('share'), value: 0.05, tolerance: 0.05 },
+      { ...members('share'), op: 'le', value: 0.95, tolerance: 0.05 },
+      { ...members('share'), op: 'eq', value: 0.5, tolerance: 0.5 },
+      { ...members('share'), op: 'eq', value: 0.9, tolerance: 0.9 },
+      { ...members('count'), op: 'eq', value: 1.5, tolerance: 1.5 },
+    ] as ConditionClause[]) {
+      expect(refusedBy([clause]), JSON.stringify(clause)).toMatch(/cannot fail for any observation|tolerance/);
+    }
+    // ...while the same comparators one step inside the range still judge: two of the three members hold
+    for (const [clause, verdict] of [
+      [{ ...members('count'), op: 'lt', value: 3 }, 'holds'],
+      [{ ...members('count'), op: 'le', value: 2 }, 'holds'],
+      [{ ...members('count'), op: 'le', value: 1 }, 'fails'],
+      [{ ...members('count', { kind: 'members', group: 'random' }), op: 'le', value: 0 }, 'holds'],
+      [{ ...members('count', { kind: 'members', group: 'single' }), op: 'le', value: 1 }, 'fails'],
+    ] as const) {
+      const judged = verifySubmission(threeMemberSubmission([clause]));
+      expect(judged.valid, JSON.stringify(clause)).toBe(true);
+      expect(judged.hypothesisVerdict, JSON.stringify(clause)).toBe(verdict);
+    }
+    // ...while a share of 5% with a tolerance of 0.5% still fails on a plan nobody passes
+    const fivePercent = verifySubmission(
+      buildEnsemble({ members: [echoMember('random-a', 'random', 'seed-c')] }, [structuredClone(ONE_LIVE_CELL)], [
+        { source: { kind: 'aggregate', fn: 'share', over: { kind: 'members' } }, op: 'ge', value: 0.05, tolerance: 0.005 },
+      ]),
+    );
+    expect(fivePercent.valid).toBe(true);
+    expect(fivePercent.hypothesisVerdict).toBe('fails');
+
+    // Nothing judges: every clause of the plan only records a value
+    expect(
+      refusedBy([{ id: 'bound', bindOnly: true, source: { kind: 'aggregate', fn: 'mean', over: { kind: 'members', metric: 'one' } } }]),
+    ).toContain('at least one clause of an ensemble plan judges the members');
+
+    // A share of the members that hold takes each member's verdict from its memberClauses
+    const recordOnly: ConditionClause[] = [
+      { id: 'one', bindOnly: true, source: { kind: 'runOp', command: { op: 'measureObservables' } }, path: 'liveCells' },
+    ];
+    expect(refusedBy(structuredClone(SHARE_AT_LEAST(0.6)), recordOnly)).toContain('needs a clause that judges each member');
+    const byMean = verifySubmission(
+      buildEnsemble({ members: structuredClone(THREE_MEMBERS) }, recordOnly, [
+        { source: { kind: 'aggregate', fn: 'mean', over: { kind: 'members', metric: 'one' } }, op: 'ge', value: 1 },
+      ]),
+    );
+    expect(byMean.valid).toBe(true);
+    expect(byMean.hypothesisVerdict).toBe('holds');
+
+    // The plan of a task is held to the same rule: the builder refuses to package such a record
+    const tasks: BenchmarkTaskConditionSpec[] = [
+      {
+        taskId: 'ens-one-run-v1',
+        taskVersion: '1.0.0',
+        ensemblePlan: {
+          members: structuredClone(THREE_MEMBERS),
+          memberClauses: [structuredClone(ONE_LIVE_CELL)],
+          clauses: [{ source: { kind: 'claimed' }, path: 'liveCells', op: 'ge', value: 0 }],
+        },
+      },
+    ];
+    expect(() => buildEnsemble({ task: { taskId: 'ens-one-run-v1', taskVersion: '1.0.0' } }, [], [], tasks)).toThrow(
+      'the clauses of an ensemble aggregate its members',
+    );
+  });
+
+  it("costs a member's initial-state measurement on the lattice it starts with", () => {
+    const script = [{ command: { op: 'setField', size: 64, preset: 'single', density: 0, seed: 'shrink' } }];
+    const sub = (state: 'initial' | 'final') =>
+      buildEnsemble(
+        {
+          members: [
+            {
+              memberId: 'shrinking',
+              initialState: { mode: 'preset', width: 512, height: 512, preset: 'single', seed: 'shrink', density: 0, rule: [...BASE_RULE], steps: 0 },
+              commandLog: script,
+            },
+          ],
+        },
+        [{ id: 'trajectory', bindOnly: true, source: { kind: 'runOp', state, command: { op: 'measureTrajectory', steps: 2000 } }, path: 'maxLiveCells' }],
+        [
+          {
+            source: { kind: 'aggregate', fn: 'count', over: { kind: 'members', metric: 'trajectory', predicate: { op: 'ge', value: 1 } } },
+            op: 'ge',
+            value: 1,
+          },
+        ],
+      );
+    const planCost = (state: 'initial' | 'final'): number => {
+      const built = sub(state);
+      return estimateSubmissionCellSteps(built)! - estimateSubmissionCellSteps({ ...built, checkableHypothesis: undefined })!;
+    };
+    // `final` measures the 64x64 the script left; `initial` measures the 512x512 the member started with
+    expect(planCost('initial') - planCost('final')).toBe((512 * 512 - 64 * 64) * 2000);
+
+    // The old estimate let this plan through; it is now refused before any member runs
+    const refused = verifySubmission(sub('initial'));
+    expect(refused.valid).toBe(false);
+    expect(refused.errorCode).toBe('E_COMPUTE_LIMIT');
+    expect(refused.computeClass).toBe('ensemble');
+    expect(refused.memberResults).toBeUndefined();
+    const measured = verifySubmission(sub('final'));
+    expect(measured.valid).toBe(true);
+    expect(measured.memberResults![0].values.trajectory).toBe(1);
+  });
+
+  it('treats the commands of a plan as payloads the verifier runs, not as submitted verdicts', () => {
+    const engine = new MargolusEngine({ width: 16, height: 16, rule: [...BASE_RULE] });
+    const params: SnapshotParams = { seed: 'payload', density: 0, preset: 'single', edited: false };
+    applyPreset(engine, 'single', params.seed, 0);
+    // Keys a condition may not carry are ordinary fields of a command's payload
+    const document = { ...exportSnapshot(engine, params), result: 'ok', status: 'done' };
+    const sub = buildEnsemble(
+      {
+        members: [
+          { ...echoMember('imports', 'single', 'seed-a'), commandLog: [{ command: { op: 'importJson', json: document } }] },
+          echoMember('single-b', 'single', 'seed-b'),
+        ],
+      },
+      [structuredClone(ONE_LIVE_CELL)],
+      structuredClone(SHARE_AT_LEAST(1)),
+    );
+    const res = verifySubmission(sub);
+    expect(res.valid).toBe(true);
+    expect(res.hypothesisVerdict).toBe('holds');
+    expect(res.memberResults!.map((m) => m.values.one)).toEqual([1, 1]);
+
+    // ...while a verdict key on a member or on a clause is still refused
+    const smuggled = structuredClone(sub) as unknown as Record<string, unknown>;
+    ((smuggled.checkableHypothesis as Record<string, unknown>).plan as { members: Array<Record<string, unknown>> }).members[0].holds = true;
+    expect(verifySubmission(smuggled).errorCode).toBe('E_HYPOTHESIS_VERDICT_FORBIDDEN');
+    const measure = { kind: 'runOp', command: { op: 'measureObservables' } };
+    expect(validateConditionClauses([{ source: measure, path: 'liveCells', op: 'eq', value: 1, holds: true }], { forbidVerdictKeys: true }).ok).toBe(false);
+    expect(
+      validateConditionClauses(
+        [{ source: { ...measure, command: { op: 'measureObservables', status: 'x' } }, path: 'liveCells', op: 'eq', value: 1 }],
+        { forbidVerdictKeys: true },
+      ).ok,
+    ).toBe(true);
+  });
+
   it('importing a submission into the lab neither counts nor runs the members', () => {
     const sub = buildEnsemble(
       { members: [steppingMember('m0', 128, 2000), steppingMember('m1', 128, 2000)] },
@@ -435,10 +639,14 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     const imported = parseAndValidateImport(JSON.stringify(sub));
     expect(imported.kind).toBe('snapshot');
 
-    // A plan that names a task imports without a task list: the task is not looked up
+    // A plan that names a task imports without a task list: the task is not looked up, but the plan
+    // is still named by the version of that task
     const taskSub = structuredClone(sub) as unknown as Record<string, unknown>;
-    taskSub.checkableHypothesis = { form: 'ensemble', plan: { task: { taskId: 'not-loaded-in-the-browser' } } };
+    taskSub.checkableHypothesis = { form: 'ensemble', plan: { task: { taskId: 'not-loaded-in-the-browser', taskVersion: '1.0.0' } } };
     expect(() => parseAndValidateImport(JSON.stringify(taskSub))).not.toThrow();
+    const unversionedSub = structuredClone(taskSub);
+    unversionedSub.checkableHypothesis = { form: 'ensemble', plan: { task: { taskId: 'not-loaded-in-the-browser' } } };
+    expect(() => parseAndValidateImport(JSON.stringify(unversionedSub))).toThrow(/taskVersion/);
     // ...while a caller that will judge it does look the task up
     expect(verifySubmission(taskSub).valid).toBe(false);
   });

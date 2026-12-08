@@ -468,7 +468,7 @@ export interface EnsembleSummary {
    * CI loads that list from `main`, so such a plan was there before the submission (ADR-002 D1).
    */
   preregistered: boolean;
-  planSource: { kind: 'inline' } | { kind: 'task'; taskId: string; taskVersion?: string };
+  planSource: { kind: 'inline' } | { kind: 'task'; taskId: string; taskVersion: string };
   /** Cell-steps the plan was estimated at before any member ran. */
   estimatedCellSteps: number;
 }
@@ -1362,8 +1362,7 @@ function describeEnsemblePlanRef(plan: EnsemblePlanRef): string {
   if ('members' in plan) {
     return `${plan.members.length} members; the plan is written in this submission, so it is not preregistered`;
   }
-  const version = plan.task.taskVersion !== undefined ? ` @ \`${sanitizeCodeSpan(plan.task.taskVersion)}\`` : '';
-  return `plan of task \`${sanitizeCodeSpan(plan.task.taskId)}\`${version}`;
+  return `plan of task \`${sanitizeCodeSpan(plan.task.taskId)}\` @ \`${sanitizeCodeSpan(plan.task.taskVersion)}\``;
 }
 
 /**
