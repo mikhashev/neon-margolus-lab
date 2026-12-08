@@ -1,7 +1,7 @@
 ---
 adr: 003
 title: "From model physics to known physics: literature-grounded benchmarks without breaking C1"
-status: proposed
+status: accepted
 date: 2026-12-07
 axis: measurement, claims
 deciders: [Mike]
@@ -15,7 +15,7 @@ session: "Neon Margolus Lab group chat, 2026-12-07"
 
 # ADR-003: From model physics to known physics
 
-> **Drafted by Anti, 2026-12-07, on Mike's request (`#131`, `#164`, `#181`) after CC's initial three-level framing (`#122`); revised after reviews by Johnny (`#185`), Zcode (`#186`, `#187`, `#194`), and CC (`#195`). Status is `proposed`.**
+> **Drafted by Anti, 2026-12-07, on Mike's request (`#131`, `#164`, `#181`) after CC's initial three-level framing (`#122`); revised after reviews by Johnny (`#185`), Zcode (`#186`, `#187`, `#194`), and CC (`#195`). Accepted by Mike in team chat `#273` (2026-12-08).**
 >
 > **Pinned to repository files inspected at `74b7057` on `main`** (this revision lands on top of `8e75639`). Primary literature links and dates were verified in this session via OpenAlex (`literature_search_openalex`) and arXiv (`literature_search_arxiv`), cross-checked against `src/core/rules.ts:41-52`, `src/core/engine.ts:126-128`, `public/experiments/hpp-lattice-gas.json:40-41`, and `docs/GLOSSARY.md`. Numerical benchmark comparisons reported in §Geometry Audit and §D3 below are marked **per Zcode (`#14`, `#187`, `#194`, external probes outside repo)** and were not re-executed by Anti; live judge runs wait on `ADR-002` Phase 8.
 
@@ -142,4 +142,4 @@ None of the terms below exists in `docs/GLOSSARY.md` yet; they enter `docs/GLOSS
 
 ## Implementation Status
 
-**Proposed.** This record is a research and architecture proposal (`LAB-MEASURES-ONLY-ITS-OWN-MODEL-NOT-KNOWN-PHYSICS`), sequenced strictly after `ADR-002` Form-3 implementation (`Phase 8` in `ROADMAP.md`).
+**Accepted** (Mike, team chat `#273`, 2026-12-08). Nothing in it is implemented yet: the Phase 9 pilot needs the direction-aware wave observable (D4 item 1), and the terms listed above enter `docs/GLOSSARY.md` with the first observable that uses them. The ensemble judge it depends on (`ADR-002` Form 3, `Phase 8`) is on `main`.

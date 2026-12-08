@@ -138,7 +138,7 @@ Turn hypothesis assessment and benchmark grading from submitter prose into mecha
 
 ---
 
-## Phase 9: From Model Physics to Known Physics *(Planned — Research)*
+## Phase 9: From Model Physics to Known Physics ([`ADR-003`](./docs/decisions/003-from-model-physics-to-known-physics.md), accepted) *(Planned — Research)*
 
 Bridge the discrete reversible workbench from internal model properties to quantitative comparison against established statistical-mechanics and lattice-gas literature (`VISION.md` C1, C8; team chat `#125`, `#131`; `LAB-MEASURES-ONLY-ITS-OWN-MODEL-NOT-KNOWN-PHYSICS`):
 
@@ -153,7 +153,7 @@ Bridge the discrete reversible workbench from internal model properties to quant
 
 Run the engine on hardware that shares no code with it: two Sipeed Tang Nano 20K boards (Gowin GW2AR-18) that stay connected to the lab's PC (Mike, team chat `#205`, `#209`; `VISION.md`, axes `proof` and `measurement`; board entry `ENGINE-IS-NEVER-RUN-ON-INDEPENDENT-HARDWARE`). No decision record yet: the goal is open with Mike (sounds for the game, a hardware check of the lab, or both), and so are who runs the hardware and where the RTL lives (not `src/core/`, which stays pure TypeScript).
 
-1. **Listen first (gate):** a probe outside the repository (`#207`) rendered `hpp_gas` density sums to sound at one step per 48 kHz sample. A whole-column sum is exactly periodic for any state (the column identity of `ADR-003`, proposed); a 16×16 sum keeps a wave along a grid axis undamped and loses a diagonal wave to noise at the binomial level within about 20 ms. If the sound is of no use, the sound half of this phase stops here.
+1. **Listen first (gate):** a probe outside the repository (`#207`) rendered `hpp_gas` density sums to sound at one step per 48 kHz sample. A whole-column sum is exactly periodic for any state (the column identity of `ADR-003`, accepted); a 16×16 sum keeps a wave along a grid axis undamped and loses a diagonal wave to noise at the binomial level within about 20 ms. If the sound is of no use, the sound half of this phase stops here.
 2. **Lab side:** a direction-aware wave observable (`ADR-003` D4 item 1, also needed by the Phase 9 pilot) and a deterministic sample stream from a region of the lattice; the name of the second is a glossary question before any code (`AGENTS.md` §7).
 3. **Board 1:** `hpp_gas` on a 64×64 torus in RTL, checked in Verilator and then on the board against `src/core/referenceEngine.ts`: multi-step trajectories on both phases with torus wrap, compared by state hash, plus forward-then-backward runs that must return the initial state (`AGENTS.md` §3). The state hash leaves the board over UART; per the hardware notes of 2026-10-20, transmit to the PC works and receive does not yet.
 4. **Sound from the board:** the on-board MAX98357A amplifier over I2S; the sample stream is compared with the TypeScript one by hash.
