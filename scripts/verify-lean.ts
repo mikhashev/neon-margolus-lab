@@ -385,10 +385,11 @@ export function planLeancheckerCalls(modules: string[]): string[][] {
  * `leanchecker` gets one module per call, and no call holds more than one replay task. Without
  * `--fresh`, `checkOlean` in the toolchain's `LeanChecker.lean` starts one `IO.asTask` per selected
  * module, and a module name selects every module it is a name-prefix of. A process that replays
- * several modules as parallel tasks can die with SIGSEGV: on Windows in 10 of 10 runs with five
- * modules on a four-thread pool (`LEAN_NUM_THREADS=4`; Zcode, team chat #18), at random on the
- * default pool, and on Linux CI in both runs before this change (b13d20f, 0adf317). Four modules
- * without the root crash too. The cause inside Lean is not established. `--fresh` replays on the
+ * several modules as parallel tasks can die with SIGSEGV. Observed on Windows in 14 of 15 runs with
+ * five modules on a four-thread pool (`LEAN_NUM_THREADS=4`; 10 of 10 Zcode, team chat #18; 4 of 5
+ * CC, #19), at random on the default pool, and on Linux CI in both runs before this change
+ * (b13d20f, 0adf317). Four modules without the root crashed too (1 of 3 runs). The cause inside
+ * Lean is not established. `--fresh` replays on the
  * main thread and selects exactly one module, so the root `NeonCore`, whose name prefixes the
  * others, is checked with it: all its constants, `Init` included, into an empty environment. That
  * one call costs about as much as all the others together (about 35 s of the step's 75 s in a Linux

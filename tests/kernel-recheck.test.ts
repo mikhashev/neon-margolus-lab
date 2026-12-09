@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ALLOWED_AXIOMS,
   buildNanodaConfig,
@@ -92,6 +92,89 @@ describe('kernel re-check with leanchecker', () => {
       ['leanchecker', 'NeonCore.Torus'],
     ]);
     expect(planLeancheckerCalls([])).toEqual([]);
+  });
+
+  // A stand-in for `lake`: node runs the script `env` in the library directory, so `lake env <tool>`
+  // becomes `node env <tool>`. It logs each call and answers as the checkers do. This pins the lines
+  // the step prints; that the real checkers answer this way is shown only by a run in CI.
+  const fakeLake = `const fs = require('node:fs');
+const [tool, ...rest] = process.argv.slice(2);
+fs.appendFileSync(__dirname + '/calls.log', [tool, ...rest].join(' ') + '\\n');
+const mode = process.env.FAKE_LAKE_MODE;
+if (tool === 'leanchecker') {
+  if (mode === 'segv' && rest.includes('--fresh')) { process.stderr.write('Segmentation fault\\n'); process.exit(139); }
+  if (mode === 'stderr') process.stderr.write('a note from leanchecker\\n');
+  process.exit(0);
+}
+if (tool === 'leanexport') { process.stdout.write('export\\n'); process.exit(0); }
+if (tool === 'nanoda_bin') {
+  process.stdout.write('Checked 60160 declarations with no typechecker errors, 1 pretty printer errors: [\\n    "Unable to print axioms",\\n]\\n');
+  process.exit(0);
+}
+process.exit(2);
+`;
+
+  function withFakeBuiltLibrary(run: (leanDir: string) => void): void {
+    const leanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-fake-lake-'));
+    try {
+      const lib = path.join(leanDir, '.lake', 'build', 'lib', 'lean');
+      fs.mkdirSync(path.join(lib, 'NeonCore'), { recursive: true });
+      for (const f of ['NeonCore.olean', 'NeonCore/Main.olean', 'NeonCore/Torus.olean']) {
+        fs.writeFileSync(path.join(lib, f), '');
+      }
+      fs.writeFileSync(path.join(leanDir, 'env'), fakeLake);
+      run(leanDir);
+    } finally {
+      fs.rmSync(leanDir, { recursive: true, force: true });
+    }
+  }
+
+  it('prints the lines a green run is read by: the leanchecker summary, the nanoda_bin count and its whole report', () => {
+    withFakeBuiltLibrary((leanDir) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        runKernelRecheck(process.execPath, leanDir, { ...process.env, FAKE_LAKE_MODE: 'stderr' });
+        expect(log.mock.calls.map((c) => c[0])).toEqual([
+          'leanchecker: 3 NeonCore module(s) replayed through the kernel without error, one per call (NeonCore with --fresh, NeonCore.Main, NeonCore.Torus).',
+          'nanoda_bin: checked 60160 exported declarations (NeonCore with Init) with no type-checker errors.',
+          'nanoda_bin said: Checked 60160 declarations with no typechecker errors, 1 pretty printer errors: [ "Unable to print axioms", ]',
+        ]);
+        // A checker that passed but wrote to stderr is named in the log, once per call.
+        expect(err.mock.calls.map((c) => c[0])).toEqual([
+          'lake env leanchecker --fresh NeonCore passed and wrote to stderr:\na note from leanchecker',
+          'lake env leanchecker NeonCore.Main passed and wrote to stderr:\na note from leanchecker',
+          'lake env leanchecker NeonCore.Torus passed and wrote to stderr:\na note from leanchecker',
+        ]);
+      } finally {
+        log.mockRestore();
+        err.mockRestore();
+      }
+      const calls = fs.readFileSync(path.join(leanDir, 'calls.log'), 'utf-8').trim().split('\n');
+      expect(calls.slice(0, 4)).toEqual([
+        'leanchecker --fresh NeonCore',
+        'leanchecker NeonCore.Main',
+        'leanchecker NeonCore.Torus',
+        'leanexport NeonCore',
+      ]);
+      expect(calls[4]).toMatch(/^nanoda_bin .*nanoda\.json$/);
+      expect(calls).toHaveLength(5);
+    });
+  });
+
+  it('stops at a checker that dies, naming its exit status and stderr, and prints no summary', () => {
+    withFakeBuiltLibrary((leanDir) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        expect(() => runKernelRecheck(process.execPath, leanDir, { ...process.env, FAKE_LAKE_MODE: 'segv' })).toThrow(
+          /^lake env leanchecker --fresh NeonCore failed: exit status 139 \(128 \+ 11[^\n]*\nSegmentation fault$/,
+        );
+        expect(log).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
+      expect(fs.readFileSync(path.join(leanDir, 'calls.log'), 'utf-8')).toBe('leanchecker --fresh NeonCore\n');
+    });
   });
 
   it('refuses to report a re-check when no NeonCore module is built, before running any checker', () => {
