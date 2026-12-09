@@ -7,6 +7,7 @@ import { createPRNG } from '../src/core/prng.ts';
 import { referenceApplyPartition } from '../src/core/referenceEngine.ts';
 import { CANONICAL_RULES, resolveRuleName } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
+import { expectedBoardLine } from '../scripts/board-run.ts';
 
 // ADR-004 D4: the RTL engine in hardware/ must match src/core/referenceEngine.ts cell for cell,
 // forward and back, on both phases and across the torus wrap, before it runs on a board. Vectors
@@ -15,6 +16,8 @@ import type { Phase } from '../src/core/types.ts';
 const ROOT = process.cwd();
 const RTL = path.join(ROOT, 'hardware', 'rtl', 'margolus_torus.v');
 const TB = path.join(ROOT, 'hardware', 'sim', 'tb_margolus.v');
+const TOP = path.join(ROOT, 'hardware', 'rtl', 'nml_board_run.v');
+const TB_TOP = path.join(ROOT, 'hardware', 'sim', 'tb_board_run.v');
 const REQUIRE = process.env.NEON_REQUIRE_RTL === '1';
 
 /** PATH with the optional OSS CAD Suite bin directory (NEON_OSS_CAD_SUITE) in front. */
@@ -144,3 +147,64 @@ describe('RTL Margolus engine against referenceEngine (ADR-004)', () => {
     });
   }
 });
+
+// The board run itself (hardware/rtl/nml_board_run.v): the line its UART prints must be the one
+// scripts/board-run.ts computes with MargolusEngine. BAUD_DIV only speeds the simulation up.
+interface TopCase {
+  width: number;
+  height: number;
+  steps: number;
+}
+
+function runTop(sim: 'iverilog' | 'verilator', c: TopCase): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-top-'));
+  try {
+    const params = { W: c.width, H: c.height, N: c.steps, BAUD_DIV: 8 };
+    if (sim === 'iverilog') {
+      const p = Object.entries(params).flatMap(([k, v]) => ['-P', `tb_board_run.${k}=${v}`]);
+      const compile = spawnSync('iverilog', ['-g2005', '-o', 'top.vvp', ...p, RTL, TOP, TB_TOP], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+      if (compile.status !== 0) throw new Error(`iverilog failed:
+${compile.stdout}${compile.stderr}`);
+      const run = spawnSync('vvp', ['-n', 'top.vvp'], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+      return `${run.stdout}${run.stderr}`;
+    }
+    const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
+    const build = spawnSync(
+      'verilator',
+      ['--binary', '-Wno-fatal', '--top-module', 'tb_board_run', '-Mdir', 'obj', ...g, RTL, TOP, TB_TOP],
+      { cwd: dir, env: simEnv(), encoding: 'utf8' },
+    );
+    if (build.status !== 0) throw new Error(`verilator failed:
+${build.stdout}${build.stderr}`);
+    const run = spawnSync(path.join(dir, 'obj', 'Vtb_board_run'), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+    return `${run.stdout}${run.stderr}`;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const TOP_CASES: TopCase[] = [
+  { width: 16, height: 8, steps: 20 },
+  { width: 32, height: 32, steps: 1000 }, // the board's own parameters
+];
+
+describe('RTL board run against MargolusEngine (ADR-004)', () => {
+  for (const [name, available, sim] of [
+    ['Icarus Verilog', hasIverilog, 'iverilog'],
+    ['Verilator', hasVerilator, 'verilator'],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      for (const c of TOP_CASES) {
+        it(`prints the expected hashes for hpp_gas on ${c.width}x${c.height}, ${c.steps} steps forward and back`, () => {
+          const out = runTop(sim, c);
+          const line = out.match(/NML0 [0-9a-f]{16} [0-9a-f]{16} [0-9a-f]{16}/)?.[0];
+          const expected = expectedBoardLine({ width: c.width, height: c.height, steps: c.steps, seed: 0x2545f491, rule: 'hpp_gas' });
+          expect(line, out).toBe(expected);
+          const [, start, , back] = expected.split(' ');
+          expect(back).toBe(start);
+        }, 600_000);
+      }
+    });
+  }
+});
+

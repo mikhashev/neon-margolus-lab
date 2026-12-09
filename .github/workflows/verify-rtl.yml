@@ -14,6 +14,8 @@ on:
       - 'src/core/rules.ts'
       - 'src/core/block.ts'
       - 'tests/rtl-engine.test.ts'
+      - 'scripts/board-run.ts'
+      - 'src/core/engine.ts'
       - '.github/workflows/verify-rtl.yml'
   workflow_dispatch:
 

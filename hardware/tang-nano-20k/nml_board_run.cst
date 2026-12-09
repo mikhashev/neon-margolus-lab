@@ -1,0 +1,7 @@
+// Tang Nano 20K pins for nml_board_run, the same as the lab's flash UID reader of 2026-10-20
+// (verified there against the GW2AR-18 QN88 pin list and schematic 3923).
+IO_LOC "clk" 4;
+IO_PORT "clk" PULL_MODE=UP IO_TYPE=LVCMOS33;
+
+IO_LOC "uart_tx" 69;        // PIN69_SYS_TX -> BL616 -> host COM port
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33;

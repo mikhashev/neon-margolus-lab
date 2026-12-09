@@ -4,6 +4,9 @@ RTL for running the Margolus engine on FPGA boards (ROADMAP Phase 10, [ADR-004](
 
 - `rtl/margolus_torus.v`: a W×H torus that does one whole Margolus step per clock, forward with `rule` or backward with `inv_rule`, the same block layout and partition phases as `src/core/referenceEngine.ts`.
 - `sim/tb_margolus.v`: a self-checking testbench (plain Verilog-2001) that steps N times forward and N times back, comparing every state with vectors from `referenceEngine`.
+- `rtl/nml_board_run.v`: one board run. It draws a 32×32 start state from xorshift32 with a fixed seed, steps `hpp_gas` 1000 times forward and 1000 back, and prints `NML0 <start> <after forward> <after back>` over the board's UART, each the `computeStateHash` FNV-1a of the state. Nothing is received from the host. 64×64 does not fit the GW2AR-18 with this one-step-per-clock engine (about 134% of its LUT4).
+- `sim/tb_board_run.v`: decodes that UART line in simulation; the test compares it with `scripts/board-run.ts`.
+- `tang-nano-20k/`: pin file and `build.sh` (Yosys, nextpnr-himbaechel, gowin_pack; the bitstream goes to a directory you name, never into the repository).
 
 ## Check
 
@@ -17,4 +20,11 @@ Verilator needs a C++ compiler and `make` to build its model, so on Windows the 
 
 ## Boards
 
-Two Sipeed Tang Nano 20K (Gowin GW2AR-18). A bitstream is loaded into SRAM only; writing flash or changing a USB driver happens only on Mike's word (ADR-004 D2, `AGENTS.md` §2).
+Two Sipeed Tang Nano 20K (Gowin GW2AR-18). A bitstream is loaded into SRAM only; writing flash or changing a USB driver happens only on Mike's word (ADR-004 D2, `AGENTS.md` §2). The boards share one USB serial number, so each is named by its probe (`openFPGALoader --scan-usb`, then `--busdev-num`) and identified by its flash Unique ID.
+
+```sh
+hardware/tang-nano-20k/build.sh /tmp/nml-build
+openFPGALoader -m -b tangnano20k --busdev-num <bus>:<dev> /tmp/nml-build/nml_board_run.fs   # SRAM only
+# capture a few seconds of the board's UART into board.txt, then:
+node scripts/board-run.ts check board.txt
+```
