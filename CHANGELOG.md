@@ -2,9 +2,12 @@
 
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
+## [Unreleased]
+- Corrected the 2.5.0 note on `--no-timing`: it makes the report byte-identical, not every output; a submission written with `--emit-submission` still differs in `submittedAt` by design (Zcode, team chat #315). The 2.5.0 section below stays as released.
+
 ## [2.5.0] — 2026-12-08
 ### Hardening After Review, Glossary Names & Independent Lean Re-check
-- Exited the headless CLI with code `2` when the reversibility check fails, bounded `--steps` (`1,000,000`) and `--rev-steps` (`20,000`), refused `--rule` together with `--in`, and added `--no-timing` for a byte-identical report (`CLI-EXITS-ZERO-WHEN-REVERSIBILITY-FAILS`).
+- Exited the headless CLI with code `2` when the reversibility check fails, bounded `--steps` (`1,000,000`) and `--rev-steps` (`20,000`), refused `--rule` together with `--in`, and added `--no-timing` for byte-identical output (`CLI-EXITS-ZERO-WHEN-REVERSIBILITY-FAILS`).
 - Checked a record's `labVersion` as `MAJOR.MINOR.PATCH` no newer than the verifier, with one version constant in `src/core/version.ts` shared by the agent protocol and the relay (`LAB-VERSION-CHECK-CANNOT-FAIL`).
 - Refused a record `id` whose last 8 characters the formula does not give (ADR-002 D6); the one record published before the formula is exempt only with its own state and block digest (`RECORD-ID-SUFFIX-IS-NEVER-CHECKED-AGAINST-ITS-FORMULA`; review: Anti).
 - Refused the remaining Lean search tactics ending in `?` in layer 1 of the theorem gate, and re-checked the built Lean library in CI with `leanchecker` and `leanexport` into `nanoda_bin`, non-blocking until the first Linux runs (ROADMAP Phase 7, step 1).
