@@ -1,0 +1,53 @@
+name: Verify RTL Engine against referenceEngine
+
+# ADR-004 D4: the RTL engine in hardware/ must match src/core/referenceEngine.ts cell for cell,
+# forward and back, before it runs on a board. Icarus Verilog and Verilator run the same testbench.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - 'hardware/**'
+      - 'src/core/referenceEngine.ts'
+      - 'src/core/rules.ts'
+      - 'src/core/block.ts'
+      - 'tests/rtl-engine.test.ts'
+      - '.github/workflows/verify-rtl.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-rtl:
+    # Pinned to 24.04 so the simulator versions are known: Verilator 5.020, Icarus Verilog 12.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install simulators
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq iverilog verilator
+          iverilog -V 2>&1 | head -1
+          verilator --version
+
+      - name: RTL against referenceEngine (both simulators required)
+        env:
+          NEON_REQUIRE_RTL: '1'
+        run: npx vitest run tests/rtl-engine.test.ts

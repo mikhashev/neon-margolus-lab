@@ -1,0 +1,146 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createPRNG } from '../src/core/prng.ts';
+import { referenceApplyPartition } from '../src/core/referenceEngine.ts';
+import { CANONICAL_RULES, resolveRuleName } from '../src/core/rules.ts';
+import type { Phase } from '../src/core/types.ts';
+
+// ADR-004 D4: the RTL engine in hardware/ must match src/core/referenceEngine.ts cell for cell,
+// forward and back, on both phases and across the torus wrap, before it runs on a board. Vectors
+// are generated here from referenceEngine at test time, never committed. Icarus Verilog and
+// Verilator run the same testbench; a missing simulator skips, unless NEON_REQUIRE_RTL=1 (CI).
+const ROOT = process.cwd();
+const RTL = path.join(ROOT, 'hardware', 'rtl', 'margolus_torus.v');
+const TB = path.join(ROOT, 'hardware', 'sim', 'tb_margolus.v');
+const REQUIRE = process.env.NEON_REQUIRE_RTL === '1';
+
+/** PATH with the optional OSS CAD Suite bin directory (NEON_OSS_CAD_SUITE) in front. */
+function simEnv(): NodeJS.ProcessEnv {
+  const suite = process.env.NEON_OSS_CAD_SUITE;
+  if (!suite) return process.env;
+  const extra = [path.join(suite, 'bin'), path.join(suite, 'lib')].join(path.delimiter);
+  return { ...process.env, PATH: `${extra}${path.delimiter}${process.env.PATH ?? ''}` };
+}
+
+function hasTool(cmd: string, args: string[]): boolean {
+  const res = spawnSync(cmd, args, { env: simEnv(), encoding: 'utf8' });
+  return res.status === 0;
+}
+
+const hasIverilog = hasTool('iverilog', ['-V']);
+// Verilator needs a C++ compiler to build its model; --binary fails early without one.
+const hasVerilator = hasTool('verilator', ['--version']) && hasTool('g++', ['--version']);
+
+/** Hex of W*H bits, cell (x, y) = bit y*W + x, most significant nibble first. */
+function stateHex(cells: Uint8Array): string {
+  const nibbles = Math.ceil(cells.length / 4);
+  let out = '';
+  for (let j = nibbles - 1; j >= 0; j -= 1) {
+    let v = 0;
+    for (let b = 3; b >= 0; b -= 1) v = (v << 1) | (cells[4 * j + b] ?? 0);
+    out += v.toString(16);
+  }
+  return out;
+}
+
+function tableHex(table: readonly number[]): string {
+  let out = '';
+  for (let i = 15; i >= 0; i -= 1) out += table[i].toString(16);
+  return out;
+}
+
+interface Case {
+  rule: string;
+  width: number;
+  height: number;
+  steps: number;
+  phase0: Phase;
+  density: number;
+}
+
+/** Writes rules.hex and states.hex for one case into `dir` and returns the testbench parameters. */
+function writeVectors(c: Case, dir: string): Record<string, number> {
+  const table = [...resolveRuleName(c.rule)!.table];
+  const inverse = new Array<number>(16);
+  table.forEach((out, code) => {
+    inverse[out] = code;
+  });
+  const rand = createPRNG(`rtl-${c.rule}-${c.width}x${c.height}`);
+  let cells = new Uint8Array(c.width * c.height);
+  for (let i = 0; i < cells.length; i += 1) cells[i] = rand() < c.density ? 1 : 0;
+  const start = cells.slice();
+  const states = [stateHex(cells)];
+  let phase = c.phase0;
+  for (let k = 0; k < c.steps; k += 1) {
+    const next = new Uint8Array(cells.length);
+    referenceApplyPartition(cells, next, c.width, c.height, phase, table);
+    cells = next;
+    phase = (phase ^ 1) as Phase;
+    states.push(stateHex(cells));
+  }
+  // The reference run itself must return under the inverse table (the testbench checks the RTL does).
+  for (let k = 0; k < c.steps; k += 1) {
+    phase = (phase ^ 1) as Phase;
+    const prev = new Uint8Array(cells.length);
+    referenceApplyPartition(cells, prev, c.width, c.height, phase, inverse);
+    cells = prev;
+  }
+  expect(Array.from(cells)).toEqual(Array.from(start));
+  fs.writeFileSync(path.join(dir, 'rules.hex'), `${tableHex(table)}\n${tableHex(inverse)}\n`);
+  fs.writeFileSync(path.join(dir, 'states.hex'), `${states.join('\n')}\n`);
+  return { W: c.width, H: c.height, N: c.steps, P0: c.phase0 };
+}
+
+function runIverilog(dir: string, params: Record<string, number>): string {
+  const p = Object.entries(params).flatMap(([k, v]) => ['-P', `tb_margolus.${k}=${v}`]);
+  const compile = spawnSync('iverilog', ['-g2005', '-o', 'tb.vvp', ...p, RTL, TB], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+  if (compile.status !== 0) throw new Error(`iverilog failed:\n${compile.stdout}${compile.stderr}`);
+  const run = spawnSync('vvp', ['-n', 'tb.vvp'], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+  return `${run.stdout}${run.stderr}`;
+}
+
+function runVerilator(dir: string, params: Record<string, number>): string {
+  const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
+  const build = spawnSync(
+    'verilator',
+    ['--binary', '-Wno-fatal', '--top-module', 'tb_margolus', '-Mdir', 'obj', ...g, RTL, TB],
+    { cwd: dir, env: simEnv(), encoding: 'utf8' },
+  );
+  if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
+  const run = spawnSync(path.join(dir, 'obj', 'Vtb_margolus'), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+  return `${run.stdout}${run.stderr}`;
+}
+
+const CASES: Case[] = [
+  { rule: 'hpp_gas', width: 64, height: 64, steps: 24, phase0: 0, density: 0.3 },
+  ...CANONICAL_RULES.map((r) => ({ rule: r.id, width: 16, height: 8, steps: 12, phase0: 1 as Phase, density: 0.4 })),
+];
+
+describe('RTL Margolus engine against referenceEngine (ADR-004)', () => {
+  it('has a simulator, or is allowed to skip', () => {
+    if (REQUIRE) expect(hasIverilog || hasVerilator, 'NEON_REQUIRE_RTL=1 but no simulator found').toBe(true);
+  });
+
+  for (const [name, available, run] of [
+    ['Icarus Verilog', hasIverilog, runIverilog],
+    ['Verilator', hasVerilator, runVerilator],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      for (const c of CASES) {
+        it(`matches ${c.rule} on ${c.width}x${c.height} from phase ${c.phase0}, ${c.steps} steps forward and back`, () => {
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-'));
+          try {
+            const out = run(dir, writeVectors(c, dir));
+            expect(out).toContain(`RTL PASS ${2 * c.steps}`);
+            expect(out).not.toContain('RTL FAIL');
+          } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+          }
+        }, 300_000);
+      }
+    });
+  }
+});
