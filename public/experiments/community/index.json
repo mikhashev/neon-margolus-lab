@@ -913,7 +913,8 @@
           "seed": "phase4-diff",
           "diffusionCoefficientD": 0.625605,
           "rSquared": 0.998959,
-          "fittedDecayRate": 0.00603
+          "fittedDecayRate": 0.00603,
+          "amplitudeChangesSign": false
         }
       },
       "corrections": [

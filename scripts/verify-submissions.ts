@@ -3,6 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import {
   COMPUTE_CLASS_CELL_STEPS,
+  RELAXATION_DIFFUSION_SIGN_CHANGE_NOTE,
   SUBMISSION_SCHEMA_VERSION,
   type BenchmarkOutcome,
   type BenchmarkTaskConditionSpec,
@@ -227,6 +228,7 @@ function collectAndVerifyCommunityFiles(benchmarkTasks: readonly BenchmarkTaskCo
         hypothesisVerdict: res.hypothesisVerdict,
         preregistered: res.ensemble?.preregistered,
         memberResults: res.memberResults,
+        relaxationDiffusionAmplitudeChangesSign: res.relaxationDiffusionAmplitudeChangesSign,
         ...(res.ensemble
           ? {
               ensemble: {
@@ -382,6 +384,7 @@ function runVerifyIssue(args: CliArgs): number {
   let preregistered: boolean | undefined;
   let memberResults: EnsembleMemberResult[] | undefined;
   let ensemble: EnsembleSummary | undefined;
+  let relaxationDiffusionAmplitudeChangesSign: boolean | undefined;
   let computeClass: ComputeClass = 'submission';
   let estimatedCellSteps: number | undefined;
   let elapsedMs: number | undefined;
@@ -424,6 +427,7 @@ function runVerifyIssue(args: CliArgs): number {
         preregistered = res.ensemble?.preregistered;
         memberResults = res.memberResults;
         ensemble = res.ensemble;
+        relaxationDiffusionAmplitudeChangesSign = res.relaxationDiffusionAmplitudeChangesSign;
         if (res.estimatedCellSteps !== undefined) estimatedCellSteps = res.estimatedCellSteps;
       }
     } catch (err) {
@@ -538,7 +542,7 @@ function runVerifyIssue(args: CliArgs): number {
               .filter((pd) => pd !== undefined)
               .map(
                 (pd) =>
-                  `| Mode Relaxation Diffusion (${pd!.scope}) | \`D=${pd!.diffusionCoefficientD.toFixed(6)}\`, \`R^2=${pd!.rSquared.toFixed(6)}\` |`,
+                  `| Mode Relaxation Diffusion (${pd!.scope}) | \`D=${pd!.diffusionCoefficientD.toFixed(6)}\`, \`R^2=${pd!.rSquared.toFixed(6)}\`${relaxationDiffusionAmplitudeChangesSign === true ? `. **${RELAXATION_DIFFUSION_SIGN_CHANGE_NOTE}**` : ''} |`,
               ),
             ...(c.physics.loschmidtEcho
               ? [

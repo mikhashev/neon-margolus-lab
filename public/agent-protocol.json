@@ -394,7 +394,7 @@
       "op": "listCommunityExperiments",
       "scope": "catalog-io",
       "usesCurrentField": false,
-      "note": "Fetches experiments/community/index.json listing CI-verified community experiments with verificationTier, verifiedLayers, and tierCounts."
+      "note": "Fetches experiments/community/index.json listing CI-verified community experiments with verificationTier, verifiedLayers, and tierCounts. An entry whose physics holds the relaxation-diffusion probe (modeRelaxationDiffusion, or modeDiffusion in records before 2.5.0) lists the verifier's recomputed amplitudeChangesSign beside its D; the record itself does not carry it. When true, D is not a diffusion coefficient, and the CI report and the Issue card say so."
     },
     {
       "op": "measurePhysics",

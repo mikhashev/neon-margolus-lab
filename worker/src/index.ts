@@ -335,7 +335,10 @@ export async function handleRelayRequest(
   const issueBody = formatSubmissionIssueMarkdown(
     sub,
     'Submitted anonymously via HTTP relay (edge-verified before issue creation).',
-    { formalSpec: FORMAL_SPEC_REF },
+    {
+      formalSpec: FORMAL_SPEC_REF,
+      relaxationDiffusionAmplitudeChangesSign: verification.relaxationDiffusionAmplitudeChangesSign,
+    },
   );
 
   const issueLabels = ['experiment', 'community-submission', 'relay-submitted'];

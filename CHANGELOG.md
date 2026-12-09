@@ -5,6 +5,7 @@ All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** 
 ## [Unreleased]
 - Corrected the 2.5.0 note on `--no-timing`: it makes the report byte-identical, not every output; a submission written with `--emit-submission` still differs in `submittedAt` by design (Zcode, team chat #315). The 2.5.0 section below stays as released.
 - Made the CI re-check of the built Lean library with `leanchecker` and `nanoda_bin` blocking after its first passing Linux run (100 s, 60,160 declarations), with one `leanchecker` call per module: on toolchain `v4.36.0` a second import in one process can segfault (lean4 #16267, fixed in `v4.37.0-rc1`) (ROADMAP Phase 7, step 1).
+- Said where a record's `D` is shown that it is not a diffusion coefficient when the relaxation-diffusion probe's `amplitudeChangesSign` is `true`: the CI verification report, the Issue card (UI and relay) and the catalogue entry, which now lists the verifier's recomputed flag beside `D`. Records are unchanged and carry no flag (option C of team chat #310).
 
 ## [2.5.0] — 2026-12-08
 ### Hardening After Review, Glossary Names & Independent Lean Re-check

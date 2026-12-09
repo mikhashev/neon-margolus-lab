@@ -329,6 +329,35 @@ export interface SubmissionClaimedPhysics {
 /** The key under which a record's physics holds the relaxation-diffusion probe, new name first. */
 export type RelaxationDiffusionKey = 'modeRelaxationDiffusion' | 'modeDiffusion';
 
+/**
+ * Shown wherever a record's `D` is shown when the probe's `amplitudeChangesSign` is `true`: the
+ * verifier report, the Issue card and the catalogue entry (option C of team chat #310, Mike #61).
+ * The same sentence as the screen's `phys.diffSignChange`.
+ */
+export const RELAXATION_DIFFUSION_SIGN_CHANGE_NOTE =
+  'The amplitude changes sign: the wave inverts instead of relaxing, so D is not a diffusion coefficient for this rule.';
+
+/**
+ * What a physics extraction or re-check computed beside the claimed numbers. A record does not
+ * carry it: the flag is recomputed from the probe's parameters every time (records are never
+ * rewritten, and a claimed flag would be one more number to compare).
+ */
+interface ComputedPhysicsNotes {
+  relaxationDiffusionAmplitudeChangesSign?: boolean;
+}
+
+/** The relaxation-diffusion probe as the catalogue lists it: the claimed numbers plus the computed flag. */
+export interface IndexedRelaxationDiffusion extends SubmissionClaimedDiffusion {
+  /** Recomputed by the verifier, never claimed: `true` means `diffusionCoefficientD` is not a diffusion coefficient. */
+  amplitudeChangesSign?: boolean;
+}
+
+/** A record's claimed physics as the catalogue lists it. */
+export type CommunityIndexPhysics = Omit<SubmissionClaimedPhysics, 'modeRelaxationDiffusion' | 'modeDiffusion'> & {
+  modeRelaxationDiffusion?: IndexedRelaxationDiffusion;
+  modeDiffusion?: IndexedRelaxationDiffusion;
+};
+
 /** The probe result a record claims, under whichever of its two names the record uses. */
 export function claimedRelaxationDiffusion(
   physics: Partial<Record<RelaxationDiffusionKey, unknown>> | undefined,
@@ -546,6 +575,11 @@ export interface SubmissionVerificationResult {
   /** Ensemble form: every member's values and whether its clauses hold. */
   memberResults?: EnsembleMemberResult[];
   ensemble?: EnsembleSummary;
+  /**
+   * The recomputed relaxation-diffusion probe's `amplitudeChangesSign`, present when the record
+   * claims the probe: `true` means its `D` is not a diffusion coefficient.
+   */
+  relaxationDiffusionAmplitudeChangesSign?: boolean;
 }
 
 export interface CommunityIndexEntry {
@@ -579,7 +613,7 @@ export interface CommunityIndexEntry {
   verifiedLayers: VerifiedLayer[];
   referencesCount: number;
   references?: SubmissionReference[];
-  physics?: SubmissionClaimedPhysics;
+  physics?: CommunityIndexPhysics;
   runPassport?: SubmissionRunPassport;
   benchmarkSummary?: CommunityBenchmarkSummary;
   formalProof?: SubmissionFormalProof;
@@ -1063,6 +1097,7 @@ export function classifySubmissionVerification(sub: ExperimentSubmissionV1): {
 function extractClaimedPhysics(
   engine: MargolusEngine,
   opts?: SubmissionPhysicsOptions,
+  computed?: ComputedPhysicsNotes,
 ): SubmissionClaimedPhysics {
   const radialBinCount = opts?.radialBins ?? 8;
   if (!Number.isInteger(radialBinCount) || radialBinCount < 2 || radialBinCount > 128) {
@@ -1109,6 +1144,7 @@ function extractClaimedPhysics(
   const diffusionOptions = opts?.modeRelaxationDiffusion ?? opts?.modeDiffusion;
   if (diffusionOptions) {
     const diff = measureModeDiffusion(engine, diffusionOptions);
+    if (computed) computed.relaxationDiffusionAmplitudeChangesSign = diff.amplitudeChangesSign;
     result.modeRelaxationDiffusion = {
       scope: diff.scope,
       usesCurrentField: diff.usesCurrentField,
@@ -1524,7 +1560,11 @@ function describeEnsemblePlanRef(plan: EnsemblePlanRef): string {
 export function formatSubmissionIssueMarkdown(
   submission: ExperimentSubmissionV1,
   extraNote?: string,
-  options?: { formalSpec?: FormalSpecReference },
+  options?: {
+    formalSpec?: FormalSpecReference;
+    /** The probe's computed `amplitudeChangesSign`; `true` adds RELAXATION_DIFFUSION_SIGN_CHANGE_NOTE under `D`. */
+    relaxationDiffusionAmplitudeChangesSign?: boolean;
+  },
 ): string {
   const repro = submission.reproduction;
   const width = repro.mode === 'snapshot' ? repro.snapshot.width : repro.width;
@@ -1569,7 +1609,7 @@ export function formatSubmissionIssueMarkdown(
           ...([p.modeRelaxationDiffusion ?? p.modeDiffusion]
             .filter((pd): pd is SubmissionClaimedDiffusion => pd !== undefined)
             .map((pd) =>
-                `- **Mode Relaxation Diffusion (${pd.scope}, usesCurrentField=${String(pd.usesCurrentField)}):** \`mode=${pd.modeIndex}\`, \`rho=${pd.baseDensity}\`, \`D = ${pd.diffusionCoefficientD.toFixed(6)}\`, \`R^2 = ${pd.rSquared.toFixed(6)}\``,
+                `- **Mode Relaxation Diffusion (${pd.scope}, usesCurrentField=${String(pd.usesCurrentField)}):** \`mode=${pd.modeIndex}\`, \`rho=${pd.baseDensity}\`, \`D = ${pd.diffusionCoefficientD.toFixed(6)}\`, \`R^2 = ${pd.rSquared.toFixed(6)}\`${options?.relaxationDiffusionAmplitudeChangesSign === true ? `. **${RELAXATION_DIFFUSION_SIGN_CHANGE_NOTE}**` : ''}`,
             )),
           ...(p.loschmidtEcho
             ? [
@@ -1705,6 +1745,7 @@ export function buildSubmissionFromEngine(
   const obs = measureFieldObservables(probe);
   const rev = runReversibilitySelfTest(probe, revSteps, 'en');
 
+  const computedPhysicsNotes: ComputedPhysicsNotes = {};
   const claimed: SubmissionClaimedMetrics = {
     stepCount: probe.stepCount,
     nextPhase: probe.nextPhase,
@@ -1716,7 +1757,7 @@ export function buildSubmissionFromEngine(
     blockEntropyBits: obs.blockEntropyBits,
     activePerimeterEdges: obs.activePerimeterEdges,
     reversibilityPassed: rev.passed,
-    physics: extractClaimedPhysics(probe, input.physicsOptions),
+    physics: extractClaimedPhysics(probe, input.physicsOptions, computedPhysicsNotes),
   };
 
   const allowNonReversible = !analysis.isReversible;
@@ -1860,7 +1901,11 @@ export function buildSubmissionFromEngine(
   const reproductionUrl =
     reproduction.mode === 'preset' ? buildPresetUrl(reproduction) : null;
 
-  const issueMarkdown = formatSubmissionIssueMarkdown(submission);
+  const issueMarkdown = formatSubmissionIssueMarkdown(submission, undefined, {
+    ...(computedPhysicsNotes.relaxationDiffusionAmplitudeChangesSign !== undefined
+      ? { relaxationDiffusionAmplitudeChangesSign: computedPhysicsNotes.relaxationDiffusionAmplitudeChangesSign }
+      : {}),
+  });
 
   const issueBase = `https://github.com/${REPO_OWNER}/${REPO_NAME}/issues/new`;
   const fullIssueParams = new URLSearchParams({
@@ -1931,6 +1976,7 @@ function verifyClaimedPhysics(
   engine: MargolusEngine,
   pClaimed: Record<string, unknown>,
   errors: string[],
+  computed?: ComputedPhysicsNotes,
 ): SubmissionClaimedPhysics {
   let radialBinCount = 8;
   if (pClaimed.radialBinCount !== undefined) {
@@ -2106,6 +2152,7 @@ function verifyClaimedPhysics(
             trials: md.trials,
             seed: md.seed,
           });
+          if (computed) computed.relaxationDiffusionAmplitudeChangesSign = res.amplitudeChangesSign;
           recomputedPhysics[claimedDiffusion.key] = {
             scope: res.scope,
             usesCurrentField: res.usesCurrentField,
@@ -2734,6 +2781,7 @@ export function verifySubmission(
     );
   }
 
+  const computedPhysicsNotes: ComputedPhysicsNotes = {};
   if (claimedRaw.physics !== undefined || options?.requirePhysics) {
     if (!isPlainObject(claimedRaw.physics)) {
       errors.push('Field "claimed.physics" must be a JSON object.');
@@ -2742,6 +2790,7 @@ export function verifySubmission(
         engine,
         claimedRaw.physics as Record<string, unknown>,
         errors,
+        computedPhysicsNotes,
       );
     }
   }
@@ -2971,6 +3020,9 @@ export function verifySubmission(
     ...(validatedCheckableHypothesis ? { hypothesisForm: validatedCheckableHypothesis.form } : {}),
     ...(errors.length === 0 && memberResults !== undefined ? { memberResults } : {}),
     ...(ensemble !== undefined ? { ensemble } : {}),
+    ...(errors.length === 0 && computedPhysicsNotes.relaxationDiffusionAmplitudeChangesSign !== undefined
+      ? { relaxationDiffusionAmplitudeChangesSign: computedPhysicsNotes.relaxationDiffusionAmplitudeChangesSign }
+      : {}),
     ...(errors.length === 0 ? { submission: raw as unknown as ExperimentSubmissionV1 } : {}),
   };
 }
@@ -3075,6 +3127,16 @@ export function checkObsoletionPairs(entries: readonly CommunityIndexEntry[]): s
   return errors;
 }
 
+/** A record's claimed physics with the verifier's computed flag beside the probe's `D`. */
+function indexPhysics(
+  physics: SubmissionClaimedPhysics,
+  amplitudeChangesSign: boolean | undefined,
+): CommunityIndexPhysics {
+  const probe = claimedRelaxationDiffusion(physics);
+  if (!probe || amplitudeChangesSign === undefined) return physics;
+  return { ...physics, [probe.key]: { ...(probe.value as SubmissionClaimedDiffusion), amplitudeChangesSign } };
+}
+
 export function toCommunityIndexEntry(
   submission: ExperimentSubmissionV1,
   relativePath: string,
@@ -3086,6 +3148,8 @@ export function toCommunityIndexEntry(
     preregistered?: boolean;
     memberResults?: readonly EnsembleMemberResult[];
     ensemble?: { membersTotal: number; membersHold?: number };
+    /** The verifier's recomputed `amplitudeChangesSign`, listed beside the probe's `D`. */
+    relaxationDiffusionAmplitudeChangesSign?: boolean;
   },
 ): CommunityIndexEntry {
   const repro = submission.reproduction;
@@ -3157,7 +3221,9 @@ export function toCommunityIndexEntry(
     ...(submission.references && submission.references.length > 0
       ? { references: submission.references }
       : {}),
-    ...(submission.claimed.physics ? { physics: submission.claimed.physics } : {}),
+    ...(submission.claimed.physics
+      ? { physics: indexPhysics(submission.claimed.physics, options?.relaxationDiffusionAmplitudeChangesSign) }
+      : {}),
     ...(submission.runPassport ? { runPassport: submission.runPassport } : {}),
     ...(submission.formalProof ? { formalProof: submission.formalProof } : {}),
     ...(formalProofStatus ? { formalProofStatus } : {}),
