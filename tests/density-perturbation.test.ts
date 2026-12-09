@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { READ_ONLY_CONDITION_OPS, runReadOnlyReplayOp } from '../src/core/commandReplay.ts';
-import { measureDensityPerturbation, measureModeDiffusion } from '../src/core/physics.ts';
+import { measureDensityPerturbation, measureModeDiffusion, signChangeSteps } from '../src/core/physics.ts';
 import { applyPreset } from '../src/core/presets.ts';
 import { resolveRuleName } from '../src/core/rules.ts';
 
@@ -80,6 +80,8 @@ describe('measureDensityPerturbation', () => {
       );
     }
     expect(() => measureDensityPerturbation(engine, { modeIndices: [8, -8], steps: 10, trials: 1 })).not.toThrow();
+    // The same amplitude cap as the protocol and the replay (Zcode #85 item 4).
+    expect(() => measureDensityPerturbation(engine, { baseDensity: 0.5, amplitude: 0.46, steps: 10 })).toThrow(/amplitude/);
   });
 
   it('replays as a read-only measurement, with the same result and a coded refusal', () => {
@@ -94,5 +96,13 @@ describe('measureDensityPerturbation', () => {
     const refused = runReadOnlyReplayOp(engine, { op: 'measureDensityPerturbation', modeIndices: [17, 0] });
     expect(refused.ok).toBe(false);
     expect(refused.code).toBe('E_INVALID_MODE');
+  });
+
+  it('places each sign change between samples by linear interpolation', () => {
+    const sample = (step: number, meanAmplitude: number) => ({ step, meanAmplitude, normalizedAmplitude: meanAmplitude });
+    // +3 at step 0 and -1 at step 8 cross zero three quarters of the way, at step 6.
+    expect(signChangeSteps([sample(0, 3), sample(8, -1)])).toEqual([6]);
+    expect(signChangeSteps([sample(0, -1), sample(4, 1), sample(8, 1), sample(12, -3)])).toEqual([2, 9]);
+    expect(signChangeSteps([sample(0, 1), sample(4, 2)])).toEqual([]);
   });
 });

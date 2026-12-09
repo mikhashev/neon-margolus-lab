@@ -889,7 +889,7 @@ export function modeIndicesProblem(value: unknown, width: number, height: number
 }
 
 /** Step positions where `series` changes sign, linearly interpolated between samples. */
-function signChangeSteps(series: readonly ModeDiffusionSample[]): number[] {
+export function signChangeSteps(series: readonly ModeDiffusionSample[]): number[] {
   const out: number[] = [];
   for (let i = 1; i < series.length; i += 1) {
     const a = series[i - 1].meanAmplitude;
@@ -926,10 +926,11 @@ export function measureDensityPerturbation(
     typeof amplitude !== 'number' ||
     !Number.isFinite(amplitude) ||
     amplitude < 0.01 ||
+    amplitude > 0.45 ||
     baseDensity + amplitude > 1 ||
     baseDensity - amplitude < 0
   ) {
-    throw new Error('Field "amplitude" must be >= 0.01 and satisfy 0 <= baseDensity +/- amplitude <= 1.');
+    throw new Error('Field "amplitude" must be >= 0.01, <= 0.45, and satisfy 0 <= baseDensity +/- amplitude <= 1.');
   }
 
   const modeIndices = opts?.modeIndices ?? [1, 1];
