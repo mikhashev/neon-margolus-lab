@@ -8,6 +8,8 @@ import {
   describeExit,
   listBuiltNeonCoreModules,
   parseNanodaCheckedCount,
+  planLeancheckerCalls,
+  runKernelRecheck,
 } from '../scripts/verify-lean.ts';
 
 // Phase 7, step 1: leanchecker and nanoda_bin re-check the built library (scripts/verify-lean.ts
@@ -68,6 +70,37 @@ describe('kernel re-check with leanchecker', () => {
     expect(segv.startsWith('exit status 139 (128 + 11')).toBe(true);
     if (process.platform !== 'win32') {
       expect(segv).toBe('exit status 139 (128 + 11, SIGSEGV)');
+    }
+  });
+
+  it('plans one module per call, with --fresh for every module whose name prefixes another', () => {
+    // The live tree: only the root prefixes the others.
+    expect(planLeancheckerCalls(['NeonCore', 'NeonCore.Block', 'NeonCore.Main', 'NeonCore.Rules', 'NeonCore.Torus'])).toEqual([
+      ['leanchecker', '--fresh', 'NeonCore'],
+      ['leanchecker', 'NeonCore.Block'],
+      ['leanchecker', 'NeonCore.Main'],
+      ['leanchecker', 'NeonCore.Rules'],
+      ['leanchecker', 'NeonCore.Torus'],
+    ]);
+    // A mid-level module with a child gets --fresh too; a leaf never does, and a shared string
+    // prefix without the dot (NeonCore.T vs NeonCore.Torus) is not a module prefix.
+    expect(planLeancheckerCalls(['NeonCore', 'NeonCore.Sub', 'NeonCore.Sub.Deep', 'NeonCore.T', 'NeonCore.Torus'])).toEqual([
+      ['leanchecker', '--fresh', 'NeonCore'],
+      ['leanchecker', '--fresh', 'NeonCore.Sub'],
+      ['leanchecker', 'NeonCore.Sub.Deep'],
+      ['leanchecker', 'NeonCore.T'],
+      ['leanchecker', 'NeonCore.Torus'],
+    ]);
+    expect(planLeancheckerCalls([])).toEqual([]);
+  });
+
+  it('refuses to report a re-check when no NeonCore module is built, before running any checker', () => {
+    const leanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-unbuilt-'));
+    try {
+      // A lake command that cannot exist: reaching it would fail with "could not run" instead.
+      expect(() => runKernelRecheck(path.join(leanDir, 'no-such-lake'), leanDir, process.env)).toThrow(/--check-spec/);
+    } finally {
+      fs.rmSync(leanDir, { recursive: true, force: true });
     }
   });
 });

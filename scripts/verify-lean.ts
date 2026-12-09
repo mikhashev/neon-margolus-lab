@@ -352,13 +352,27 @@ function runLakeEnvChecker(
   if (result.error) {
     throw new Error(`${command} could not run: ${result.error.message}`);
   }
+  const stderr = (result.stderr ?? '').trim();
   if (result.status !== 0) {
-    const stderr = (result.stderr ?? '').trim();
     throw new Error(
       `${command} failed: ${describeExit(result.status, result.signal)}${stderr ? `\n${stderr.slice(0, 2000)}` : ', no stderr'}`,
     );
   }
+  if (stderr) {
+    console.error(`${command} passed and wrote to stderr:\n${stderr.slice(0, 2000)}`);
+  }
   return result.stdout ?? '';
+}
+
+/**
+ * The `leanchecker` calls for the built modules, one module per call. A module whose name prefixes
+ * another listed module gets `--fresh`, the only way to select it alone: without it, `leanchecker`
+ * replays every module under that prefix as parallel tasks (see `runKernelRecheck`).
+ */
+export function planLeancheckerCalls(modules: string[]): string[][] {
+  return modules.map((module) =>
+    modules.some((other) => other.startsWith(`${module}.`)) ? ['leanchecker', '--fresh', module] : ['leanchecker', module],
+  );
 }
 
 /**
@@ -368,26 +382,31 @@ function runLakeEnvChecker(
  * independent type checker written in Rust, checks every exported declaration. Run only after
  * `lake build --wfail` and the axiom audit have passed (Anti, team chat #276).
  *
- * `leanchecker` gets one module per call. A module name is also a prefix (`checkOlean` in the
- * toolchain's `LeanChecker.lean`): `leanchecker NeonCore` replays all five built modules in
- * parallel tasks of one process, and on Linux that run dies with SIGSEGV (exit status 139) after
- * about 20 s, with no output. Reproduced in ubuntu:24.04 with 4 CPUs and 16 GB on 0adf317; the four
- * modules other than `NeonCore` pass there in one call, and each alone in under a second. The cause
- * inside Lean is not established. `--fresh` selects exactly one module, so the root `NeonCore`,
- * whose name prefixes the others, is checked with it: all its constants, `Init` included, are
- * replayed into an empty environment.
+ * `leanchecker` gets one module per call, and no call holds more than one replay task. Without
+ * `--fresh`, `checkOlean` in the toolchain's `LeanChecker.lean` starts one `IO.asTask` per selected
+ * module, and a module name selects every module it is a name-prefix of. A process that replays
+ * several modules as parallel tasks can die with SIGSEGV: on Windows in 10 of 10 runs with five
+ * modules on a four-thread pool (`LEAN_NUM_THREADS=4`; Zcode, team chat #18), at random on the
+ * default pool, and on Linux CI in both runs before this change (b13d20f, 0adf317). Four modules
+ * without the root crash too. The cause inside Lean is not established. `--fresh` replays on the
+ * main thread and selects exactly one module, so the root `NeonCore`, whose name prefixes the
+ * others, is checked with it: all its constants, `Init` included, into an empty environment. That
+ * one call costs about as much as all the others together (about 35 s of the step's 75 s in a Linux
+ * container). `NeonCore.Main` is outside the root's imports, so only its own call checks it.
  */
 export function runKernelRecheck(lakeCmd: string, leanDir: string, envWithElan: NodeJS.ProcessEnv): void {
   const modules = listBuiltNeonCoreModules(leanDir);
   if (modules.length === 0) {
     throw new Error(`No built NeonCore modules under ${leanDir}/.lake/build/lib/lean; run --check-spec first.`);
   }
-  const checked: string[] = [];
-  for (const module of modules) {
-    const fresh = modules.some((other) => other.startsWith(`${module}.`));
-    runLakeEnvChecker(lakeCmd, ['leanchecker', ...(fresh ? ['--fresh'] : []), module], leanDir, envWithElan);
-    checked.push(fresh ? `${module} with --fresh` : module);
+  const calls = planLeancheckerCalls(modules);
+  for (const args of calls) {
+    runLakeEnvChecker(lakeCmd, args, leanDir, envWithElan);
   }
+  const checked = calls.map((args) => {
+    const module = args[args.length - 1];
+    return args.includes('--fresh') ? `${module} with --fresh` : module;
+  });
   console.log(`leanchecker: ${modules.length} NeonCore module(s) replayed through the kernel without error, one per call (${checked.join(', ')}).`);
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-kernel-recheck-'));
@@ -407,6 +426,8 @@ export function runKernelRecheck(lakeCmd: string, leanDir: string, envWithElan: 
       throw new Error(`nanoda_bin did not report a successful check:\n${stdout.slice(0, 2000)}`);
     }
     console.log(`nanoda_bin: checked ${checked} exported declarations (NeonCore with Init) with no type-checker errors.`);
+    // The whole report, so a note beside the count (such as its pretty printer errors) reaches the log.
+    console.log(`nanoda_bin said: ${stdout.trim().replace(/\s+/g, ' ').slice(0, 2000)}`);
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
