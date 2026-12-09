@@ -367,7 +367,8 @@ function runLakeEnvChecker(
 /**
  * The `leanchecker` calls for the built modules, one module per call. A module whose name prefixes
  * another listed module gets `--fresh`, the only way to select it alone: without it, `leanchecker`
- * replays every module under that prefix as parallel tasks (see `runKernelRecheck`).
+ * replays every module under that prefix in one process, each with an import of its own, which
+ * can segfault (see `runKernelRecheck`).
  */
 export function planLeancheckerCalls(modules: string[]): string[][] {
   return modules.map((module) =>
@@ -382,18 +383,21 @@ export function planLeancheckerCalls(modules: string[]): string[][] {
  * independent type checker written in Rust, checks every exported declaration. Run only after
  * `lake build --wfail` and the axiom audit have passed (Anti, team chat #276).
  *
- * `leanchecker` gets one module per call, and no call holds more than one replay task. Without
- * `--fresh`, `checkOlean` in the toolchain's `LeanChecker.lean` starts one `IO.asTask` per selected
- * module, and a module name selects every module it is a name-prefix of. A process that replays
- * several modules as parallel tasks can die with SIGSEGV. Observed on Windows in 14 of 15 runs with
- * five modules on a four-thread pool (`LEAN_NUM_THREADS=4`; 10 of 10 Zcode, team chat #18; 4 of 5
- * CC, #19), at random on the default pool, and on Linux CI in both runs before this change
- * (b13d20f, 0adf317). Four modules without the root crashed too (1 of 3 runs). The cause inside
- * Lean is not established. `--fresh` replays on the
- * main thread and selects exactly one module, so the root `NeonCore`, whose name prefixes the
- * others, is checked with it: all its constants, `Init` included, into an empty environment. That
- * one call costs about as much as all the others together (about 35 s of the step's 75 s in a Linux
- * container). `NeonCore.Main` is outside the root's imports, so only its own call checks it.
+ * `leanchecker` gets one module per call, so no process imports more than once. On the pinned
+ * toolchain v4.36.0 a second import in one process can segfault: `findOLean`'s root cache keeps a
+ * `Name` from an `.olean` region the first import freed (lean4 issue #16267; fixed by #16320 on
+ * master and in v4.37.0-rc1, not in v4.36.0). Without `--fresh`, `checkOlean` in the toolchain's
+ * `LeanChecker.lean` replays every module the given name prefixes, each through
+ * `replayFromImports` (an import of its own, then `freeRegions`), as parallel tasks; the crash
+ * needs no parallelism (two imports in sequence on the main thread crash in 10 of 10 runs; Zcode,
+ * team chat #44). The old single call crashed on Windows in 14 of 15 runs on a four-thread pool
+ * (`LEAN_NUM_THREADS=4`; 10 of 10 Zcode, #18; 4 of 5 CC, #19), at random on the default pool, and
+ * on Linux CI in both runs before this change (b13d20f, 0adf317). `--fresh` selects exactly one
+ * module and imports once, so the root `NeonCore`, whose name prefixes the others, is checked with
+ * it: all its constants, `Init` included, into an empty environment. That one call costs about as
+ * much as all the others together (about 35 s of the step's 75 s in a Linux container).
+ * `NeonCore.Main` is outside the root's imports, so only its own call checks it. The plan stays
+ * correct on a toolchain with the fix.
  */
 export function runKernelRecheck(lakeCmd: string, leanDir: string, envWithElan: NodeJS.ProcessEnv): void {
   const modules = listBuiltNeonCoreModules(leanDir);

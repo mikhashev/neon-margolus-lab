@@ -52,11 +52,9 @@ jobs:
         run: node scripts/verify-lean.ts --check-spec
 
       # Phase 7, step 1: leanchecker and nanoda_bin re-check the built library, only after the
-      # build with --wfail and the axiom audit above passed. Non-blocking until the first Linux runs
-      # show the binaries ship in this toolchain and how long the export takes (Anti, team chat
-      # #276); then this continue-on-error goes.
-      - name: Re-check the built library with leanchecker and nanoda (Phase 7, non-blocking)
-        continue-on-error: true
+      # build with --wfail and the axiom audit above passed. Blocking since its first Linux run
+      # passed (run 48287430010 on df4b887: 100 s, 60160 declarations; Mike, team chat #47).
+      - name: Re-check the built library with leanchecker and nanoda (Phase 7)
         timeout-minutes: 15
         run: node scripts/verify-lean.ts --kernel-recheck-only
 
