@@ -418,6 +418,19 @@
       "note": "Non-mutating rule-ensemble-probe (usesCurrentField: false): ignores the live lattice and initializes an independent synthetic ensemble to estimate diffusion coefficient D from Fourier cosine mode relaxation exp(-D*k^2*t) in background Web Worker. The result carries amplitudeChangesSign: true when normalizedAmplitude falls below -0.15 anywhere in the series (the mirror of the 0.15 fit cutoff), meaning the wave inverts instead of relaxing and D is not a diffusion coefficient (observed for hpp_gas)."
     },
     {
+      "op": "measureDensityPerturbation",
+      "scope": "rule-ensemble-probe",
+      "usesCurrentField": false,
+      "baseDensity": "0.05..0.95 (default 0.25)",
+      "amplitude": "0.01..0.45 (default as measureDiffusion)",
+      "modeIndices": "[m, n] integers, not both 0, |m|, |n| <= min(16, size/4) (default [1, 1])",
+      "steps": "integer 10..2000 (default 200)",
+      "sampleEvery": "integer 1..steps (default 1)",
+      "trials": "integer 1..16 (default 4)",
+      "seed": "non-empty string",
+      "note": "Non-mutating rule-ensemble-probe (usesCurrentField: false): the relaxation of an initial periodic density perturbation baseDensity + amplitude * cos(k . r) along the wave vector k = [2*pi*m/width, 2*pi*n/height] (d'Humieres & Lallemand 1987, Complex Systems 1, p. 613), run in background Web Worker. Returns waveVector (radians per cell), wavenumberK = |k|, the ensemble-mean series and oscillationPeriod: twice the mean step distance between successive sign changes of the mean amplitude, or null when the series changes sign fewer than twice."
+    },
+    {
       "op": "measureLoschmidtEcho",
       "scope": "current-field",
       "usesCurrentField": true,

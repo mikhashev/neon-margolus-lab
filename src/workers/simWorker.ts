@@ -2,8 +2,10 @@ import { MargolusEngine } from '../core/engine.ts';
 import { measureTrajectory } from '../core/observables.ts';
 import {
   type ComponentTrackingOptions,
+  type DensityPerturbationOptions,
   type LoschmidtEchoOptions,
   type ModeDiffusionOptions,
+  measureDensityPerturbation,
   measureLoschmidtEcho,
   measureModeDiffusion,
   measurePhysicsSnapshot,
@@ -12,6 +14,7 @@ import {
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import type {
   ComponentTrackingResult,
+  DensityPerturbationResult,
   Locale,
   LoschmidtEchoResult,
   ModeDiffusionResult,
@@ -72,6 +75,17 @@ export type SimWorkerRequest =
     }
   | {
       id: number;
+      kind: 'measureDensityPerturbation';
+      width: number;
+      height: number;
+      rule: number[];
+      cells: Uint8Array;
+      nextPhase: Phase;
+      stepCount: number;
+      options?: DensityPerturbationOptions;
+    }
+  | {
+      id: number;
       kind: 'measureLoschmidtEcho';
       width: number;
       height: number;
@@ -120,6 +134,12 @@ export type SimWorkerResponse =
       kind: 'measureDiffusion';
       ok: true;
       result: ModeDiffusionResult;
+    }
+  | {
+      id: number;
+      kind: 'measureDensityPerturbation';
+      ok: true;
+      result: DensityPerturbationResult;
     }
   | {
       id: number;
@@ -195,6 +215,17 @@ workerScope.onmessage = (ev: MessageEvent<SimWorkerRequest>) => {
       workerScope.postMessage({
         id: req.id,
         kind: 'measureDiffusion',
+        ok: true,
+        result,
+      } satisfies SimWorkerResponse);
+      return;
+    }
+
+    if (req.kind === 'measureDensityPerturbation') {
+      const result = measureDensityPerturbation(engine, req.options);
+      workerScope.postMessage({
+        id: req.id,
+        kind: 'measureDensityPerturbation',
         ok: true,
         result,
       } satisfies SimWorkerResponse);

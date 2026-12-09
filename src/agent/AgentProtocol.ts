@@ -1,3 +1,4 @@
+import { modeIndicesProblem } from '../core/physics.ts';
 import { CANONICAL_RULES, resolveRuleName, validateRule } from '../core/rules.ts';
 import { ImportValidationError } from '../core/serialization.ts';
 import {
@@ -22,6 +23,7 @@ import type {
   CanonicalRuleId,
   ComponentTrackingResult,
   FieldObservables,
+  DensityPerturbationResult,
   FieldSize,
   Locale,
   LoschmidtEchoResult,
@@ -131,6 +133,16 @@ export type AgentCommand =
       trials?: number;
       seed?: string;
     }
+  | {
+      op: 'measureDensityPerturbation';
+      baseDensity?: number;
+      amplitude?: number;
+      modeIndices?: [number, number];
+      steps?: number;
+      sampleEvery?: number;
+      trials?: number;
+      seed?: string;
+    }
   | { op: 'measureLoschmidtEcho'; steps?: number; sampleEvery?: number; x?: number; y?: number }
   | {
       op: 'trackComponents';
@@ -234,6 +246,15 @@ export interface AgentLabHost {
     trials?: number;
     seed?: string;
   }): ModeDiffusionResult | Promise<ModeDiffusionResult>;
+  measureDensityPerturbation(opts: {
+    baseDensity?: number;
+    amplitude?: number;
+    modeIndices?: [number, number];
+    steps?: number;
+    sampleEvery?: number;
+    trials?: number;
+    seed?: string;
+  }): DensityPerturbationResult | Promise<DensityPerturbationResult>;
   measureLoschmidtEcho(opts: {
     steps?: number;
     sampleEvery?: number;
@@ -305,6 +326,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     listCommunityExperiments: { scope: 'catalog-io' as AgentOperationScope, usesCurrentField: false },
     measurePhysics: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
     measureDiffusion: { scope: 'rule-ensemble-probe' as AgentOperationScope, usesCurrentField: false },
+    measureDensityPerturbation: { scope: 'rule-ensemble-probe' as AgentOperationScope, usesCurrentField: false },
     measureLoschmidtEcho: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
     trackComponents: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
   } as Record<string, { scope: AgentOperationScope; usesCurrentField: boolean }>,
@@ -353,6 +375,8 @@ export const AGENT_PROTOCOL_SCHEMA = {
       '{ connectivity?: 4 | 8 (default 4), radialBins?: integer 2..128 (default 16) } — returns 2D torus FFT structureFactor S(k), canonical block momentum & ruleDisplacementCurrent, and toroidal connected components',
     measureDiffusion:
       '{ baseDensity?: 0.05..0.95 (default 0.25), amplitude?: 0.01..0.45 (default max(0.01, min(0.12, min(0.45, baseDensity - 0.001, 1 - baseDensity - 0.001)))), modeIndex?: 1|2|4 (default 1), steps?: 10..2000 (default 120), sampleEvery?: 1..steps (default 2), trials?: 1..16 (default 4), seed?: non-empty string } — rule-ensemble-probe (usesCurrentField: false): fits Fourier mode relaxation exp(-D*k^2*t); amplitudeChangesSign: true when normalizedAmplitude falls below -0.15 anywhere in the series (D is then not a diffusion coefficient)',
+    measureDensityPerturbation:
+      '{ baseDensity?: 0.05..0.95 (default 0.25), amplitude?: 0.01..0.45 (default as measureDiffusion), modeIndices?: [m, n] integers, not both 0, |m|, |n| <= min(16, size/4) (default [1, 1]), steps?: 10..2000 (default 200), sampleEvery?: 1..steps (default 1), trials?: 1..16 (default 4), seed?: non-empty string } — rule-ensemble-probe (usesCurrentField: false): relaxation of an initial periodic density perturbation along the wave vector k = [2*pi*m/width, 2*pi*n/height]; returns waveVector (radians per cell), wavenumberK = |k|, the ensemble-mean series and oscillationPeriod (steps; null when the series changes sign fewer than twice)',
     measureLoschmidtEcho:
       '{ steps?: 1..2000 (default 100), sampleEvery?: 1..steps (default 1), x?: integer, y?: integer } — forward T steps -> 1-bit flip at (x,y) -> backward T steps Hamming divergence (requires reversible rule)',
     trackComponents:
@@ -429,6 +453,14 @@ function parseBoolParam(raw: string): boolean | null {
   if (raw === '1' || raw === 'true') return true;
   if (raw === '0' || raw === 'false') return false;
   return null;
+}
+
+/** `modeIndices` (default `[1, 1]`) checked against the current field size. */
+function validateModeIndices(raw: unknown, state: AgentStateSnapshot): [number, number] {
+  const value = raw ?? [1, 1];
+  const problem = modeIndicesProblem(value, state.width, state.height);
+  if (problem) throw new AgentProtocolError('E_INVALID_MODE', problem);
+  return [(value as number[])[0], (value as number[])[1]];
 }
 
 function normalizeNonEmptySeed(raw: unknown): string {
@@ -1478,6 +1510,73 @@ export class AgentBridge {
             seed,
           });
           return { ok: true, op, data: diff, state: this.host.getState() };
+        }
+        case 'measureDensityPerturbation': {
+          const baseDensity = cmd.baseDensity ?? 0.25;
+          if (
+            typeof baseDensity !== 'number' ||
+            !Number.isFinite(baseDensity) ||
+            baseDensity < 0.05 ||
+            baseDensity > 0.95
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_DENSITY',
+              'Field "baseDensity" must be a finite number between 0.05 and 0.95.',
+            );
+          }
+          if (cmd.amplitude !== undefined) {
+            if (
+              typeof cmd.amplitude !== 'number' ||
+              !Number.isFinite(cmd.amplitude) ||
+              cmd.amplitude < 0.01 ||
+              cmd.amplitude > 0.45 ||
+              baseDensity + cmd.amplitude > 1 ||
+              baseDensity - cmd.amplitude < 0
+            ) {
+              throw new AgentProtocolError(
+                'E_INVALID_DENSITY',
+                'Field "amplitude" must be >= 0.01, <= 0.45, and satisfy 0 <= baseDensity +/- amplitude <= 1.',
+              );
+            }
+          }
+          const modeIndices = validateModeIndices(cmd.modeIndices, this.host.getState());
+          const steps = cmd.steps ?? 200;
+          if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 10 || steps > 2000) {
+            throw new AgentProtocolError(
+              'E_INVALID_STEPS',
+              'Field "steps" must be an integer between 10 and 2000.',
+            );
+          }
+          const sampleEvery = cmd.sampleEvery ?? 1;
+          if (
+            typeof sampleEvery !== 'number' ||
+            !Number.isInteger(sampleEvery) ||
+            sampleEvery < 1 ||
+            sampleEvery > steps
+          ) {
+            throw new AgentProtocolError(
+              'E_INVALID_SAMPLE_EVERY',
+              `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+            );
+          }
+          const trials = cmd.trials ?? 4;
+          if (typeof trials !== 'number' || !Number.isInteger(trials) || trials < 1 || trials > 16) {
+            throw new AgentProtocolError(
+              'E_INVALID_TYPE',
+              'Field "trials" must be an integer between 1 and 16.',
+            );
+          }
+          const seed = cmd.seed !== undefined ? normalizeNonEmptySeed(cmd.seed) : undefined;
+          const wave = await this.host.measureDensityPerturbation({
+            baseDensity,
+            amplitude: cmd.amplitude,
+            modeIndices,
+            steps,
+            sampleEvery,
+            trials,
+            seed,
+          });
+          return { ok: true, op, data: wave, state: this.host.getState() };
         }
         case 'measureLoschmidtEcho': {
           const steps = cmd.steps ?? 100;

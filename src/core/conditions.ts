@@ -383,6 +383,7 @@ const ALLOWED_COMMAND_LOG_OPS = new Set<string>([
   'measureTrajectory',
   'measurePhysics',
   'measureDiffusion',
+  'measureDensityPerturbation',
   'measureLoschmidtEcho',
   'trackComponents',
 ]);

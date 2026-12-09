@@ -2,8 +2,10 @@ import type { MargolusEngine } from '../core/engine.ts';
 import { measureTrajectory } from '../core/observables.ts';
 import {
   type ComponentTrackingOptions,
+  type DensityPerturbationOptions,
   type LoschmidtEchoOptions,
   type ModeDiffusionOptions,
+  measureDensityPerturbation,
   measureLoschmidtEcho,
   measureModeDiffusion,
   measurePhysicsSnapshot,
@@ -12,6 +14,7 @@ import {
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
 import type {
   ComponentTrackingResult,
+  DensityPerturbationResult,
   Locale,
   LoschmidtEchoResult,
   ModeDiffusionResult,
@@ -134,6 +137,8 @@ function estimateRequestCellSteps(req: SimWorkerRequest): number {
       return 64 * cells;
     case 'measureDiffusion':
       return (req.options?.trials ?? 4) * (req.options?.steps ?? 120) * cells;
+    case 'measureDensityPerturbation':
+      return (req.options?.trials ?? 4) * (req.options?.steps ?? 200) * cells;
     case 'measureLoschmidtEcho':
       return 4 * (req.options?.steps ?? 100) * cells;
     case 'trackComponents':
@@ -431,6 +436,40 @@ export class SimWorkerClient {
     } catch (err) {
       if (isTerminalWorkerError(err)) throw toCallerError(err);
       return measureModeDiffusion(engine, options);
+    }
+  }
+
+  public async runDensityPerturbation(
+    engine: MargolusEngine,
+    options?: DensityPerturbationOptions,
+  ): Promise<DensityPerturbationResult> {
+    const worker = this.ensureWorker();
+    if (!worker) {
+      return measureDensityPerturbation(engine, options);
+    }
+
+    const cellsCopy = engine.cloneCells();
+    const req: SimWorkerRequest = {
+      id: this.nextRequestId(),
+      kind: 'measureDensityPerturbation',
+      width: engine.width,
+      height: engine.height,
+      rule: Array.from(engine.rule),
+      cells: cellsCopy,
+      nextPhase: engine.nextPhase,
+      stepCount: engine.stepCount,
+      options,
+    };
+
+    try {
+      const resp = await this.postToWorker(worker, req, [cellsCopy.buffer]);
+      if (resp.ok && resp.kind === 'measureDensityPerturbation') {
+        return resp.result;
+      }
+      throw new Error('Unexpected worker response for measureDensityPerturbation.');
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
+      return measureDensityPerturbation(engine, options);
     }
   }
 

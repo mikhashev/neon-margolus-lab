@@ -277,6 +277,39 @@ export interface ModeDiffusionResult {
   series: ModeDiffusionSample[];
 }
 
+/**
+ * The density-perturbation probe (`measureDensityPerturbation`): the relaxation of an initial
+ * periodic density perturbation `baseDensity + amplitude * cos(k . r)` along any lattice direction
+ * (d'Humières & Lallemand 1987, Complex Systems 1, p. 613). Run on an independent ensemble from the
+ * active rule table; the live field is not used.
+ */
+export interface DensityPerturbationResult {
+  scope: 'rule-ensemble-probe';
+  usesCurrentField: false;
+  width: number;
+  height: number;
+  baseDensity: number;
+  amplitude: number;
+  /** Integer harmonic numbers `[m, n]` on the torus. */
+  modeIndices: [number, number];
+  /** The wave vector `k = [2 pi m / width, 2 pi n / height]`, in radians per cell. */
+  waveVector: [number, number];
+  /** `|k|`, in radians per cell. */
+  wavenumberK: number;
+  steps: number;
+  sampleEvery: number;
+  trials: number;
+  seed: string;
+  initialModeAmplitude: number;
+  finalModeAmplitude: number;
+  /**
+   * Twice the mean step distance between successive sign changes of the ensemble-mean amplitude
+   * (linearly interpolated between samples); `null` when the series changes sign fewer than twice.
+   */
+  oscillationPeriod: number | null;
+  series: ModeDiffusionSample[];
+}
+
 export interface LoschmidtEchoSample {
   reverseStep: number;
   hammingDistance: number;

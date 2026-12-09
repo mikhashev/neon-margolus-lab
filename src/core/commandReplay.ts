@@ -5,8 +5,10 @@ import {
   measureTrajectory,
 } from './observables.ts';
 import {
+  measureDensityPerturbation,
   measureLoschmidtEcho,
   measureModeDiffusion,
+  modeIndicesProblem,
   measurePhysicsSnapshot,
   trackConnectedComponents,
 } from './physics.ts';
@@ -52,6 +54,7 @@ export const READ_ONLY_CONDITION_OPS = new Set<string>([
   'measureTrajectory',
   'measurePhysics',
   'measureDiffusion',
+  'measureDensityPerturbation',
   'measureLoschmidtEcho',
   'trackComponents',
 ]);
@@ -314,6 +317,20 @@ export function estimateSingleCommandCellSteps(
     }
     case 'measureDiffusion': {
       const steps = cmd.steps ?? 120;
+      const trials = cmd.trials ?? 4;
+      return typeof steps === 'number' &&
+        Number.isInteger(steps) &&
+        steps >= 10 &&
+        steps <= 2000 &&
+        typeof trials === 'number' &&
+        Number.isInteger(trials) &&
+        trials >= 1 &&
+        trials <= 16
+        ? area * steps * trials
+        : 0;
+    }
+    case 'measureDensityPerturbation': {
+      const steps = cmd.steps ?? 200;
       const trials = cmd.trials ?? 4;
       return typeof steps === 'number' &&
         Number.isInteger(steps) &&
@@ -719,6 +736,64 @@ function executeMeasurementOp(
           baseDensity,
           amplitude: cmd.amplitude as number | undefined,
           modeIndex,
+          steps,
+          sampleEvery,
+          trials,
+          seed,
+        }),
+      };
+    }
+    case 'measureDensityPerturbation': {
+      const baseDensity = cmd.baseDensity ?? 0.25;
+      if (typeof baseDensity !== 'number' || !Number.isFinite(baseDensity) || baseDensity < 0.05 || baseDensity > 0.95) {
+        throw new ReplayProtocolError(
+          'E_INVALID_DENSITY',
+          'Field "baseDensity" must be a finite number between 0.05 and 0.95.',
+        );
+      }
+      if (cmd.amplitude !== undefined) {
+        if (
+          typeof cmd.amplitude !== 'number' ||
+          !Number.isFinite(cmd.amplitude) ||
+          cmd.amplitude < 0.01 ||
+          cmd.amplitude > 0.45 ||
+          baseDensity + cmd.amplitude > 1 ||
+          baseDensity - cmd.amplitude < 0
+        ) {
+          throw new ReplayProtocolError(
+            'E_INVALID_DENSITY',
+            'Field "amplitude" must be >= 0.01, <= 0.45, and satisfy 0 <= baseDensity +/- amplitude <= 1.',
+          );
+        }
+      }
+      const modeIndices = cmd.modeIndices ?? [1, 1];
+      const modeProblem = modeIndicesProblem(modeIndices, engine.width, engine.height);
+      if (modeProblem) {
+        throw new ReplayProtocolError('E_INVALID_MODE', modeProblem);
+      }
+      const steps = cmd.steps ?? 200;
+      if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 10 || steps > 2000) {
+        throw new ReplayProtocolError('E_INVALID_STEPS', 'Field "steps" must be an integer between 10 and 2000.');
+      }
+      const sampleEvery = cmd.sampleEvery ?? 1;
+      if (typeof sampleEvery !== 'number' || !Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
+        throw new ReplayProtocolError(
+          'E_INVALID_SAMPLE_EVERY',
+          `Field "sampleEvery" must be an integer between 1 and ${steps}.`,
+        );
+      }
+      const trials = cmd.trials ?? 4;
+      if (typeof trials !== 'number' || !Number.isInteger(trials) || trials < 1 || trials > 16) {
+        throw new ReplayProtocolError('E_INVALID_TYPE', 'Field "trials" must be an integer between 1 and 16.');
+      }
+      const seed = cmd.seed !== undefined ? normalizeSeed(cmd.seed) : undefined;
+      return {
+        ok: true,
+        op,
+        data: measureDensityPerturbation(engine, {
+          baseDensity,
+          amplitude: cmd.amplitude as number | undefined,
+          modeIndices: modeIndices as [number, number],
           steps,
           sampleEvery,
           trials,

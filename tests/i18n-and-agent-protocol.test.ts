@@ -20,6 +20,7 @@ import {
 } from '../src/core/observables.ts';
 import {
   measureLoschmidtEcho,
+  measureDensityPerturbation,
   measureModeDiffusion,
   measurePhysicsSnapshot,
   trackConnectedComponents,
@@ -191,6 +192,7 @@ function createMockHost(relayUrl?: string): AgentLabHost {
     measurePhysics: (connectivity, radialBins) =>
       measurePhysicsSnapshot(engine, { connectivity, radialBins }),
     measureDiffusion: (opts) => measureModeDiffusion(engine, opts),
+    measureDensityPerturbation: (opts) => measureDensityPerturbation(engine, opts),
     measureLoschmidtEcho: (opts) => {
       if (!engine.inverseRule) {
         throw new AgentProtocolError(
@@ -301,7 +303,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBe(34);
+    expect(manifest.operations.length).toBe(35);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
     for (const code of [
       'E_INVALID_BATCH',
@@ -629,6 +631,14 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     const badMode = await bridge.execute({ op: 'measureDiffusion', modeIndex: 3 as 1 });
     expect(badMode.ok).toBe(false);
     expect(badMode.code).toBe('E_INVALID_MODE');
+
+    const waveRes = await bridge.execute({ op: 'measureDensityPerturbation', modeIndices: [1, 1], steps: 20, trials: 1 });
+    expect(waveRes.ok).toBe(true);
+    expect((waveRes.data as { modeIndices: number[] }).modeIndices).toEqual([1, 1]);
+    expect((waveRes.data as { waveVector: number[] }).waveVector[0]).toBeLessThan(1);
+    const badIndices = await bridge.execute({ op: 'measureDensityPerturbation', modeIndices: [0, 0] });
+    expect(badIndices.ok).toBe(false);
+    expect(badIndices.code).toBe('E_INVALID_MODE');
 
     const echoRes = await bridge.execute({
       op: 'measureLoschmidtEcho',

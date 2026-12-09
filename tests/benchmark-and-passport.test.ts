@@ -21,6 +21,7 @@ import {
 } from '../src/core/observables.ts';
 import {
   measureLoschmidtEcho,
+  measureDensityPerturbation,
   measureModeDiffusion,
   measurePhysicsSnapshot,
   trackConnectedComponents,
@@ -780,6 +781,7 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
       measurePhysics: (connectivity, radialBins) =>
         measurePhysicsSnapshot(hostEngine, { connectivity, radialBins }),
       measureDiffusion: (opts) => measureModeDiffusion(hostEngine, opts),
+      measureDensityPerturbation: (opts) => measureDensityPerturbation(hostEngine, opts),
       measureLoschmidtEcho: (opts) => measureLoschmidtEcho(hostEngine, opts),
       trackComponents: (opts) => trackConnectedComponents(hostEngine, opts),
       setView: (opts) => {

@@ -6,6 +6,7 @@ import type {
   ComponentTrackingResult,
   ConnectedComponentSummary,
   ConnectedComponentsResult,
+  DensityPerturbationResult,
   LoschmidtEchoResult,
   LoschmidtEchoSample,
   ModeDiffusionResult,
@@ -850,6 +851,184 @@ export function measureModeDiffusion(
     diffusionCoefficientD: round6(diffusionCoefficientD),
     rSquared: round6(rSquared),
     amplitudeChangesSign,
+    series,
+  };
+}
+
+export interface DensityPerturbationOptions {
+  baseDensity?: number;
+  amplitude?: number;
+  modeIndices?: [number, number];
+  steps?: number;
+  sampleEvery?: number;
+  trials?: number;
+  seed?: string;
+}
+
+/** Largest `|m|` and `|n|` the protocol accepts; the probe also keeps at least 4 cells per wavelength. */
+export const MAX_DENSITY_PERTURBATION_MODE_INDEX = 16;
+
+/**
+ * Why `modeIndices` is refused on a `width` x `height` torus, or `null` when it is two integers, not
+ * both 0, with at least 4 cells per wavelength along each axis and |m|, |n| <= 16.
+ */
+export function modeIndicesProblem(value: unknown, width: number, height: number): string | null {
+  const maxM = Math.min(MAX_DENSITY_PERTURBATION_MODE_INDEX, Math.floor(width / 4));
+  const maxN = Math.min(MAX_DENSITY_PERTURBATION_MODE_INDEX, Math.floor(height / 4));
+  const ok =
+    Array.isArray(value) &&
+    value.length === 2 &&
+    Number.isInteger(value[0]) &&
+    Number.isInteger(value[1]) &&
+    !(value[0] === 0 && value[1] === 0) &&
+    Math.abs(value[0]) <= maxM &&
+    Math.abs(value[1]) <= maxN;
+  return ok
+    ? null
+    : `Field "modeIndices" must be two integers [m, n], not both 0, with |m| <= ${maxM} and |n| <= ${maxN}.`;
+}
+
+/** Step positions where `series` changes sign, linearly interpolated between samples. */
+function signChangeSteps(series: readonly ModeDiffusionSample[]): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < series.length; i += 1) {
+    const a = series[i - 1].meanAmplitude;
+    const b = series[i].meanAmplitude;
+    if ((a > 0 && b <= 0) || (a < 0 && b >= 0)) {
+      if (a === b) continue;
+      out.push(series[i - 1].step + ((series[i].step - series[i - 1].step) * a) / (a - b));
+    }
+  }
+  return out;
+}
+
+/**
+ * The relaxation of an initial periodic density perturbation along the wave vector
+ * `k = (2 pi m / W, 2 pi n / H)`: each of `trials` fields is drawn with probability
+ * `baseDensity + amplitude * cos(k . r)`, stepped with the active rule, and projected on that cosine,
+ * `M(t) = (2 / (W*H)) * sum c(r) cos(k . r)`. Reports the ensemble-mean series and the period of its
+ * oscillation. Like `measureModeDiffusion` it ignores the caller's field and does not mutate it.
+ */
+export function measureDensityPerturbation(
+  engine: MargolusEngine,
+  opts?: DensityPerturbationOptions,
+): DensityPerturbationResult {
+  const { width, height } = engine;
+  const rule = Array.from(engine.rule);
+
+  const baseDensity = opts?.baseDensity ?? 0.25;
+  if (typeof baseDensity !== 'number' || !Number.isFinite(baseDensity) || baseDensity < 0.05 || baseDensity > 0.95) {
+    throw new Error('Field "baseDensity" must be a finite number between 0.05 and 0.95.');
+  }
+  const maxAllowedAmp = Math.min(0.45, baseDensity - 0.001, 1 - baseDensity - 0.001);
+  const amplitude = opts?.amplitude ?? round6(Math.max(0.01, Math.min(0.12, maxAllowedAmp)));
+  if (
+    typeof amplitude !== 'number' ||
+    !Number.isFinite(amplitude) ||
+    amplitude < 0.01 ||
+    baseDensity + amplitude > 1 ||
+    baseDensity - amplitude < 0
+  ) {
+    throw new Error('Field "amplitude" must be >= 0.01 and satisfy 0 <= baseDensity +/- amplitude <= 1.');
+  }
+
+  const modeIndices = opts?.modeIndices ?? [1, 1];
+  const modeProblem = modeIndicesProblem(modeIndices, width, height);
+  if (modeProblem) throw new Error(modeProblem);
+  const [m, n] = modeIndices;
+
+  const steps = opts?.steps ?? 200;
+  if (!Number.isInteger(steps) || steps < 10 || steps > 2000) {
+    throw new Error('Field "steps" must be an integer between 10 and 2000.');
+  }
+  const sampleEvery = opts?.sampleEvery ?? 1;
+  if (!Number.isInteger(sampleEvery) || sampleEvery < 1 || sampleEvery > steps) {
+    throw new Error(`Field "sampleEvery" must be an integer between 1 and ${steps}.`);
+  }
+  const trials = opts?.trials ?? 4;
+  if (!Number.isInteger(trials) || trials < 1 || trials > 16) {
+    throw new Error('Field "trials" must be an integer between 1 and 16.');
+  }
+  const seed = (opts?.seed ?? 'density-perturbation-1').trim();
+  if (seed.length === 0) {
+    throw new Error('Field "seed" must not be empty.');
+  }
+
+  const kx = (2 * Math.PI * m) / width;
+  const ky = (2 * Math.PI * n) / height;
+  const totalCells = width * height;
+  const cosK = new Float64Array(totalCells);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      cosK[y * width + x] = Math.cos(kx * x + ky * y);
+    }
+  }
+  const project = (cells: Uint8Array): number => {
+    let sum = 0;
+    for (let i = 0; i < totalCells; i += 1) {
+      if (cells[i] === 1) sum += cosK[i];
+    }
+    return (2 * sum) / totalCells;
+  };
+
+  const sampleSteps: number[] = [];
+  for (let s = 0; s <= steps; s += 1) {
+    if (s === 0 || s % sampleEvery === 0 || s === steps) sampleSteps.push(s);
+  }
+  const ampSums = new Float64Array(sampleSteps.length);
+
+  for (let trial = 0; trial < trials; trial += 1) {
+    const rand = createPRNG(`${seed}#${trial}`);
+    const probe = new MargolusEngine({ width, height, rule });
+    const initCells = new Uint8Array(totalCells);
+    for (let i = 0; i < totalCells; i += 1) {
+      if (rand() < baseDensity + amplitude * cosK[i]) initCells[i] = 1;
+    }
+    probe.loadState(initCells, 0, 0);
+    let samplePtr = 0;
+    ampSums[samplePtr] += project(probe.cells);
+    samplePtr += 1;
+    for (let s = 1; s <= steps; s += 1) {
+      probe.stepForward();
+      if (samplePtr < sampleSteps.length && s === sampleSteps[samplePtr]) {
+        ampSums[samplePtr] += project(probe.cells);
+        samplePtr += 1;
+      }
+    }
+  }
+
+  const initialModeAmplitude = ampSums[0] / trials;
+  const series: ModeDiffusionSample[] = sampleSteps.map((step, i) => {
+    const meanAmplitude = ampSums[i] / trials;
+    return {
+      step,
+      meanAmplitude: round6(meanAmplitude),
+      normalizedAmplitude: Math.abs(initialModeAmplitude) > 1e-12 ? round6(meanAmplitude / initialModeAmplitude) : 0,
+    };
+  });
+  const crossings = signChangeSteps(series);
+  const oscillationPeriod =
+    crossings.length >= 2
+      ? round6((2 * (crossings[crossings.length - 1] - crossings[0])) / (crossings.length - 1))
+      : null;
+
+  return {
+    scope: 'rule-ensemble-probe',
+    usesCurrentField: false,
+    width,
+    height,
+    baseDensity: round6(baseDensity),
+    amplitude: round6(amplitude),
+    modeIndices: [m, n],
+    waveVector: [round6(kx), round6(ky)],
+    wavenumberK: round6(Math.hypot(kx, ky)),
+    steps,
+    sampleEvery,
+    trials,
+    seed,
+    initialModeAmplitude: round6(initialModeAmplitude),
+    finalModeAmplitude: round6(ampSums[ampSums.length - 1] / trials),
+    oscillationPeriod,
     series,
   };
 }
