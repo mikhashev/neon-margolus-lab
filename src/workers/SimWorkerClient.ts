@@ -73,6 +73,72 @@ function stateUnchangedSince(engine: MargolusEngine, start: StartState): boolean
 interface PendingTask {
   resolve: (resp: SimWorkerResponse) => void;
   reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+/**
+ * The computation inside the worker threw. The same inputs would throw the same error on the main
+ * thread, so it is passed on with its code instead of being run again there.
+ */
+class WorkerComputationError extends Error {
+  constructor(
+    message: string,
+    public readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The worker gave no answer in time; it was stopped. Running the same work on the main thread would freeze the page. */
+class WorkerTimeoutError extends Error {}
+
+/** Worker failures that are passed to the caller rather than answered by a direct run. */
+function isTerminalWorkerError(err: unknown): err is WorkerComputationError | WorkerTimeoutError {
+  return err instanceof WorkerComputationError || err instanceof WorkerTimeoutError;
+}
+
+function toCallerError(err: WorkerComputationError | WorkerTimeoutError): Error {
+  if (err instanceof WorkerComputationError && err.code) {
+    return new AgentProtocolError(err.code, err.message);
+  }
+  return new Error(err.message);
+}
+
+/**
+ * A request is taken as hung when it runs longer than `baseMs` plus its cell-steps at
+ * `minCellStepsPerSecond`, a throughput far below any measured one (about 3.9e8 cell-steps/s in
+ * Node per Johnny, team chat #96), so slow machines are not cut off.
+ */
+export interface SimWorkerTimeouts {
+  baseMs: number;
+  minCellStepsPerSecond: number;
+}
+
+export const DEFAULT_SIM_WORKER_TIMEOUTS: SimWorkerTimeouts = {
+  baseMs: 30_000,
+  minCellStepsPerSecond: 10_000_000,
+};
+
+/** Crashes after which the session stops starting workers and runs every measurement directly. */
+const MAX_WORKER_CRASHES = 2;
+
+/** An upper estimate of the cell-steps a request runs, for its time limit. */
+function estimateRequestCellSteps(req: SimWorkerRequest): number {
+  const cells = req.width * req.height;
+  switch (req.kind) {
+    case 'testReversibility':
+      return 2 * req.steps * cells;
+    case 'measureTrajectory':
+      return req.steps * cells;
+    case 'measurePhysics':
+      return 64 * cells;
+    case 'measureDiffusion':
+      return (req.options?.trials ?? 4) * (req.options?.steps ?? 120) * cells;
+    case 'measureLoschmidtEcho':
+      return 4 * (req.options?.steps ?? 100) * cells;
+    case 'trackComponents':
+      return (req.options?.deltaSteps ?? 2) * cells + 64 * cells;
+  }
 }
 
 /**
@@ -83,8 +149,23 @@ interface PendingTask {
 export class SimWorkerClient {
   private worker: Worker | null = null;
   private workerFailed = false;
+  private workerCrashes = 0;
   private nextId = 1;
   private pending = new Map<number, PendingTask>();
+
+  constructor(private readonly timeouts: SimWorkerTimeouts = DEFAULT_SIM_WORKER_TIMEOUTS) {}
+
+  /** Stops the current worker and rejects what it still owed; the next request starts a new one. */
+  private stopWorker(errorFor: (id: number) => Error): void {
+    const owed = [...this.pending.entries()];
+    this.pending.clear();
+    this.worker?.terminate();
+    this.worker = null;
+    for (const [id, entry] of owed) {
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.reject(errorFor(id));
+    }
+  }
 
   public isWorkerActive(): boolean {
     return this.worker !== null && !this.workerFailed;
@@ -102,25 +183,26 @@ export class SimWorkerClient {
         type: 'module',
       });
       worker.onmessage = (ev: MessageEvent<SimWorkerResponse>) => {
+        if (worker !== this.worker) return;
         const resp = ev.data;
         const entry = this.pending.get(resp.id);
         if (!entry) return;
         this.pending.delete(resp.id);
+        if (entry.timer !== null) clearTimeout(entry.timer);
         if (!resp.ok) {
-          entry.reject(new Error(resp.error));
+          entry.reject(new WorkerComputationError(resp.error, resp.code));
           return;
         }
         entry.resolve(resp);
       };
       worker.onerror = (ev: ErrorEvent) => {
+        if (worker !== this.worker) return;
         const err = new Error(ev.message || 'Simulation Web Worker failed.');
-        for (const entry of this.pending.values()) {
-          entry.reject(err);
-        }
-        this.pending.clear();
-        this.worker?.terminate();
-        this.worker = null;
-        this.workerFailed = true;
+        this.stopWorker(() => err);
+        // One crash restarts the worker on the next request; a second one keeps the session on
+        // direct runs, so a worker that cannot run is not started over and over.
+        this.workerCrashes += 1;
+        if (this.workerCrashes >= MAX_WORKER_CRASHES) this.workerFailed = true;
       };
       this.worker = worker;
       return worker;
@@ -135,11 +217,26 @@ export class SimWorkerClient {
     req: SimWorkerRequest,
     transfers: Transferable[],
   ): Promise<SimWorkerResponse> {
+    const limitMs = Math.ceil(
+      this.timeouts.baseMs + (estimateRequestCellSteps(req) / this.timeouts.minCellStepsPerSecond) * 1000,
+    );
     return new Promise((resolve, reject) => {
-      this.pending.set(req.id, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (worker !== this.worker || !this.pending.has(req.id)) return;
+        const seconds = Math.round(limitMs / 1000);
+        this.stopWorker((id) =>
+          id === req.id
+            ? new WorkerTimeoutError(
+                `The simulation worker gave no answer to ${req.kind} within ${seconds} s and was stopped; the next request starts a new one. Run it again, or with fewer steps or a smaller field.`,
+              )
+            : new Error('The simulation worker was stopped because another request ran out of time.'),
+        );
+      }, limitMs);
+      this.pending.set(req.id, { resolve, reject, timer });
       try {
         worker.postMessage(req, transfers);
       } catch (err) {
+        clearTimeout(timer);
         this.pending.delete(req.id);
         reject(err instanceof Error ? err : new Error(String(err)));
       }
@@ -192,7 +289,8 @@ export class SimWorkerClient {
         return resp.result;
       }
       throw new Error('Unexpected worker response for testReversibility.');
-    } catch {
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
       return runReversibilitySelfTest(engine, steps, locale);
     }
   }
@@ -239,7 +337,8 @@ export class SimWorkerClient {
       if (!resp.ok || resp.kind !== 'measureTrajectory') {
         throw new Error('Unexpected worker response for measureTrajectory.');
       }
-    } catch {
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
       // The worker failed; the direct run starts from the engine as it is now, so it would
       // measure a start other than the one requested if the field changed meanwhile (Anti #281).
       if (!restore && !stateUnchangedSince(engine, start)) {
@@ -295,7 +394,8 @@ export class SimWorkerClient {
         return resp.result;
       }
       throw new Error('Unexpected worker response for measurePhysics.');
-    } catch {
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
       return measurePhysicsSnapshot(engine, { connectivity, radialBins });
     }
   }
@@ -328,7 +428,8 @@ export class SimWorkerClient {
         return resp.result;
       }
       throw new Error('Unexpected worker response for measureDiffusion.');
-    } catch {
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
       return measureModeDiffusion(engine, options);
     }
   }
@@ -361,7 +462,8 @@ export class SimWorkerClient {
         return resp.result;
       }
       throw new Error('Unexpected worker response for measureLoschmidtEcho.');
-    } catch {
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
       return measureLoschmidtEcho(engine, options);
     }
   }
@@ -394,17 +496,13 @@ export class SimWorkerClient {
         return resp.result;
       }
       throw new Error('Unexpected worker response for trackComponents.');
-    } catch {
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
       return trackConnectedComponents(engine, options);
     }
   }
 
   public dispose(): void {
-    for (const entry of this.pending.values()) {
-      entry.reject(new Error('Simulation worker disposed.'));
-    }
-    this.pending.clear();
-    this.worker?.terminate();
-    this.worker = null;
+    this.stopWorker(() => new Error('Simulation worker disposed.'));
   }
 }

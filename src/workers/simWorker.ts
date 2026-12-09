@@ -137,6 +137,8 @@ export type SimWorkerResponse =
       id: number;
       ok: false;
       error: string;
+      /** The structured code of the error the computation threw, when it carried one. */
+      code?: string;
     };
 
 interface WorkerScopeLike {
@@ -246,10 +248,12 @@ workerScope.onmessage = (ev: MessageEvent<SimWorkerRequest>) => {
       result,
     } satisfies SimWorkerResponse);
   } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
     workerScope.postMessage({
       id: req.id,
       ok: false,
       error: err instanceof Error ? err.message : String(err),
+      ...(typeof code === 'string' ? { code } : {}),
     } satisfies SimWorkerResponse);
   }
 };
