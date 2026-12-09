@@ -9,6 +9,7 @@ These rules apply uniformly to all human contributors and autonomous AI agents i
 ## 2. Architecture Boundaries
 - `src/core/` MUST remain pure TypeScript with **zero** imports from `three`, DOM APIs, or `window`.
 - Visual layers (`src/render/`) such as fading trails and colors MUST NOT alter binary cell state, partition phase, particle count, or reversibility.
+- `hardware/` holds RTL and its testbenches (ADR-004). Nothing under `src/` imports from it, and an RTL engine MUST match `src/core/referenceEngine.ts` bit for bit in simulation before it runs on a board. Writing a board's flash or changing a USB driver on the lab PC happens only on Mike's word.
 - Core engine errors and `AgentProtocol` API errors MUST be English and return structured error `code` strings without mutating state.
 
 ## 3. Scientific Rigor & Reversibility Integrity

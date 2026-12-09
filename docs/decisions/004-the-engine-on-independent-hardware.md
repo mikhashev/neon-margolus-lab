@@ -1,0 +1,58 @@
+---
+adr: 004
+title: "The engine on independent hardware: RTL in hardware/, checked bit for bit against referenceEngine"
+status: proposed
+date: 2026-12-10
+axis: proof, measurement
+deciders: [Mike]
+consulted: [CC]
+informed: [Anti, Johnny, Zcode, Ark]
+depends_on: [003]
+related: []
+supersedes: []
+session: "Neon Margolus Lab group chat, 2026-12-08 to 2026-12-10"
+---
+
+# ADR-004: The engine on independent hardware
+
+> **Drafted by CC, 2026-12-10, on Mike's word (team chat `#80`), from his decisions in `#205`, `#209`, `#273`, `#74` and `#78`.**
+
+## Context and Problem Statement
+
+Every number in the catalogue is computed by the TypeScript engine (`src/core/engine.ts`) on one PC. Two checks exist today: unit tests compare the optimized engine with `src/core/referenceEngine.ts`, and CI compares it with an oracle compiled from the Lean core (`tests/lean-differential.test.ts`). Both run on the same machine class, and the Lean oracle is written by the same team from the same rule tables.
+
+The lab has two Sipeed Tang Nano 20K boards (Gowin GW2AR-18) connected to its PC (Mike, `#205`, `#209`). A Margolus engine written in RTL shares no code with the TypeScript engine; run on an FPGA it is a third implementation on different hardware, and it can search and run far longer than the browser engine (ROADMAP Phase 10). Asked whether this gives more for verification than a second prover, Mike chose the hardware first (`#74`; CC `#75`).
+
+## Decisions
+
+### D1. The goal is both sound and a check of the engine
+
+Mike, `#273`. The sound half is gated on listening (ROADMAP Phase 10 item 1). The engine half is the subject of the rest of this record.
+
+### D2. CC runs the boards from the lab's PC
+
+Mike, `#78` (option 1a of CC `#77`). CC builds the bitstream, loads it into the board's SRAM, which a reset clears, and reads results from the board's serial port. Writing the bitstream to the board's flash, and changing a USB driver on the PC, happen only on Mike's word. Mike connects the boards and resets them when they hang.
+
+### D3. The RTL lives in this repository under `hardware/`
+
+Mike, `#78` (option 2a of CC `#77`). `src/core/` stays pure TypeScript (`AGENTS.md` §2); nothing under `src/` imports from `hardware/`. Test vectors are generated from `src/core/referenceEngine.ts` at test time, never committed by hand, so the RTL and the engine cannot drift apart silently.
+
+### D4. The criterion is bit-for-bit agreement with `referenceEngine`, first in simulation
+
+An RTL engine is accepted when it matches `src/core/referenceEngine.ts` cell for cell on multi-step trajectories on both partition phases, across the torus wrap, forward and then backward to the initial state (`AGENTS.md` §3). This is checked in simulation before any board run: Icarus Verilog locally and Verilator in CI, two simulators from the same testbench. On a board the same runs are compared by the state hash of `computeStateHash` (`src/core/submission.ts`), sent over the serial port. The design is clocked, so a difference between the two boards is a defect or a hardware fault, not physics.
+
+### D5. Honest labels
+
+A hardware result certifies that the board reproduces the engine; it does not certify any hypothesis (`ADR-001`). The sound is a sonification of a toy lattice gas, not a model of an instrument (ROADMAP Phase 10).
+
+### D6. Open-source toolchain, outside the repository
+
+OSS CAD Suite (Yosys, nextpnr-himbaechel with Apicula's Gowin database, `gowin_pack`, openFPGALoader, Icarus Verilog, Verilator), installed outside the clone. CI installs Verilator from the runner's package manager.
+
+## Consequences
+
+- A first RTL engine for `hpp_gas` on a 64×64 torus is small: one fully parallel step is 1024 block lookups, about 4 LUT4 per output bit, well inside the GW2AR-18's 20,736 LUT4 (datasheet table 2-1, per the board entry).
+- Earlier board work (the lab's hardware notes of 2026-10-20, outside this repository) is reused, not repeated: the same OSS CAD Suite build loaded a blinky into SRAM; both boards' factory flash was dumped twice with matching hashes; the boards are told apart only by their SPI flash Unique ID (both USB bridges report the same serial), read by a small SRAM-only bitstream; transmit from the FPGA to the PC over the bridge's UART works, receive was never tested. Rules carried over: `openFPGALoader --detect -f` and any flash access erase the loaded design, so they are not run during an experiment; the S1/S2 buttons are not used (pin 88 is also a configuration pin); boards go into the PC's rear ports without a hub.
+- Open on the board side (Observed 2026-12-10, CC): with both boards connected, `openFPGALoader --scan-usb` sees two FTDI devices `0403:6010` but cannot open them (`Entity not found`); Windows lists the JTAG interface of both under the vendor FTDI driver, so the WinUSB driver set on 2026-10-20 does not cover the ports they are in now. Loading needs WinUSB on interface 0 again, a driver change under D2, and with two boards each load must name its board by bus and device number.
+- The board run needs its initial state without the PC sending it (receive is unproven): an on-chip generator seeded by a constant, mirrored in TypeScript, and registers started by an explicit load, not by their state after configuration, so that simulation and board start alike.
+- Status stays `proposed` until Mike accepts it.
