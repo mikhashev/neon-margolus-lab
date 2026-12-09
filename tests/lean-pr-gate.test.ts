@@ -525,6 +525,8 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
       const leanCopy = path.join(tmpRoot, 'lean-core');
       try {
         fs.cpSync(path.join(repoRoot, 'lean-core'), leanCopy, { recursive: true });
+        const rootModule = path.join(leanCopy, 'NeonCore.lean');
+        const rootSource = fs.readFileSync(rootModule, 'utf-8');
         fs.writeFileSync(
           path.join(leanCopy, 'NeonCore', 'StopProbe.lean'),
           'theorem neonStopFalse : False := by\n  stop\n    exact trivial\n',
@@ -548,8 +550,12 @@ describe('Lean Theorem PR Pre-Build Gate (ADR-002 D5)', () => {
         expect(stderr).toContain('neonStopFalse');
         expect(stderr).toContain('sorryAx');
 
-        // The repository modules themselves pass the audit
-        expect(() => runLeanAxiomAudit(lakeBinPath, repoRoot, path.join(repoRoot, 'lean-core'), envWithElan, 'pipe')).not.toThrow();
+        // The repository modules themselves pass the audit. Checked in the copy with the probe
+        // taken out again, so a fresh clone, whose own lean-core is not built, runs it too.
+        fs.writeFileSync(rootModule, rootSource, 'utf-8');
+        fs.rmSync(path.join(leanCopy, 'NeonCore', 'StopProbe.lean'));
+        execFileSync(lakeBinPath, ['build', '--wfail', 'NeonCore'], { cwd: leanCopy, env: envWithElan, stdio: 'pipe' });
+        expect(() => runLeanAxiomAudit(lakeBinPath, repoRoot, leanCopy, envWithElan, 'pipe')).not.toThrow();
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }
