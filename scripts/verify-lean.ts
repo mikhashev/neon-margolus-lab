@@ -13,7 +13,7 @@
  */
 
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -283,15 +283,112 @@ export function parseNanodaCheckedCount(stdout: string): number | null {
 }
 
 /**
+ * Every module of the built `NeonCore` library, read from its `.olean` files under
+ * `.lake/build/lib/lean`: `NeonCore` and `NeonCore.*`, sorted. These are the modules
+ * `leanchecker NeonCore` selects by prefix; a module that was not built has no `.olean` and is
+ * not listed.
+ */
+export function listBuiltNeonCoreModules(leanDir: string): string[] {
+  const libDir = path.join(leanDir, '.lake', 'build', 'lib', 'lean');
+  const modules: string[] = [];
+  if (fs.existsSync(path.join(libDir, 'NeonCore.olean'))) {
+    modules.push('NeonCore');
+  }
+  const walk = (dir: string, prefix: string): void => {
+    if (!fs.existsSync(dir)) {
+      return;
+    }
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        walk(path.join(dir, entry.name), `${prefix}.${entry.name}`);
+      } else if (entry.name.endsWith('.olean')) {
+        modules.push(`${prefix}.${entry.name.slice(0, -'.olean'.length)}`);
+      }
+    }
+  };
+  walk(path.join(libDir, 'NeonCore'), 'NeonCore');
+  return modules.sort();
+}
+
+/**
+ * How a child process ended, in words a CI log can be read by: `exit status 0`, `killed by
+ * SIGKILL`, or `exit status 139 (128 + 11, SIGSEGV)`. A shell or `lake env` reports a child killed
+ * by signal N as status 128 + N, so such a status is decoded too.
+ */
+export function describeExit(status: number | null, signal: NodeJS.Signals | null): string {
+  if (signal !== null) {
+    return `killed by ${signal}`;
+  }
+  if (status === null) {
+    return 'no exit status';
+  }
+  if (status > 128 && status < 160) {
+    const signalNumber = status - 128;
+    const name = Object.entries(os.constants.signals).find(([, n]) => n === signalNumber)?.[0];
+    return `exit status ${status} (128 + ${signalNumber}${name ? `, ${name}` : ''})`;
+  }
+  return `exit status ${status}`;
+}
+
+/**
+ * Runs `lake env <args>` and returns its stdout; on failure throws with the exit status, the
+ * signal and the start of stderr, so a CI log says how the checker ended.
+ */
+function runLakeEnvChecker(
+  lakeCmd: string,
+  args: string[],
+  leanDir: string,
+  envWithElan: NodeJS.ProcessEnv,
+  stdout: 'pipe' | number = 'pipe',
+): string {
+  const result = spawnSync(lakeCmd, ['env', ...args], {
+    cwd: leanDir,
+    env: envWithElan,
+    encoding: 'utf-8',
+    stdio: ['ignore', stdout, 'pipe'],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const command = `lake env ${args.join(' ')}`;
+  if (result.error) {
+    throw new Error(`${command} could not run: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const stderr = (result.stderr ?? '').trim();
+    throw new Error(
+      `${command} failed: ${describeExit(result.status, result.signal)}${stderr ? `\n${stderr.slice(0, 2000)}` : ', no stderr'}`,
+    );
+  }
+  return result.stdout ?? '';
+}
+
+/**
  * Phase 7, step 1 (ROADMAP): re-checks the built library outside the Lean elaborator, with the
- * checkers the pinned toolchain ships. `leanchecker` replays the `NeonCore` environment through
- * the kernel again; `leanexport` writes it out (with `Init`), and `nanoda_bin`, an independent
- * type checker written in Rust, checks every exported declaration. Run only after `lake build
- * --wfail` and the axiom audit have passed (Anti, team chat #276).
+ * checkers the pinned toolchain ships. `leanchecker` replays each `NeonCore` module through the
+ * kernel again; `leanexport` writes the environment out (with `Init`), and `nanoda_bin`, an
+ * independent type checker written in Rust, checks every exported declaration. Run only after
+ * `lake build --wfail` and the axiom audit have passed (Anti, team chat #276).
+ *
+ * `leanchecker` gets one module per call. A module name is also a prefix (`checkOlean` in the
+ * toolchain's `LeanChecker.lean`): `leanchecker NeonCore` replays all five built modules in
+ * parallel tasks of one process, and on Linux that run dies with SIGSEGV (exit status 139) after
+ * about 20 s, with no output. Reproduced in ubuntu:24.04 with 4 CPUs and 16 GB on 0adf317; the four
+ * modules other than `NeonCore` pass there in one call, and each alone in under a second. The cause
+ * inside Lean is not established. `--fresh` selects exactly one module, so the root `NeonCore`,
+ * whose name prefixes the others, is checked with it: all its constants, `Init` included, are
+ * replayed into an empty environment.
  */
 export function runKernelRecheck(lakeCmd: string, leanDir: string, envWithElan: NodeJS.ProcessEnv): void {
-  execFileSync(lakeCmd, ['env', 'leanchecker', 'NeonCore'], { cwd: leanDir, env: envWithElan, stdio: 'inherit' });
-  console.log('leanchecker: NeonCore replayed through the kernel without error.');
+  const modules = listBuiltNeonCoreModules(leanDir);
+  if (modules.length === 0) {
+    throw new Error(`No built NeonCore modules under ${leanDir}/.lake/build/lib/lean; run --check-spec first.`);
+  }
+  const checked: string[] = [];
+  for (const module of modules) {
+    const fresh = modules.some((other) => other.startsWith(`${module}.`));
+    runLakeEnvChecker(lakeCmd, ['leanchecker', ...(fresh ? ['--fresh'] : []), module], leanDir, envWithElan);
+    checked.push(fresh ? `${module} with --fresh` : module);
+  }
+  console.log(`leanchecker: ${modules.length} NeonCore module(s) replayed through the kernel without error, one per call (${checked.join(', ')}).`);
 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-kernel-recheck-'));
   try {
@@ -299,22 +396,12 @@ export function runKernelRecheck(lakeCmd: string, leanDir: string, envWithElan: 
     const configPath = path.join(workDir, 'nanoda.json');
     const fd = fs.openSync(exportPath, 'w');
     try {
-      execFileSync(lakeCmd, ['env', 'leanexport', 'NeonCore'], {
-        cwd: leanDir,
-        env: envWithElan,
-        stdio: ['ignore', fd, 'inherit'],
-        maxBuffer: 1024 * 1024,
-      });
+      runLakeEnvChecker(lakeCmd, ['leanexport', 'NeonCore'], leanDir, envWithElan, fd);
     } finally {
       fs.closeSync(fd);
     }
     fs.writeFileSync(configPath, JSON.stringify(buildNanodaConfig(exportPath), null, 2));
-    const stdout = execFileSync(lakeCmd, ['env', 'nanoda_bin', configPath], {
-      cwd: leanDir,
-      env: envWithElan,
-      encoding: 'utf-8',
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const stdout = runLakeEnvChecker(lakeCmd, ['nanoda_bin', configPath], leanDir, envWithElan);
     const checked = parseNanodaCheckedCount(stdout);
     if (checked === null || checked === 0) {
       throw new Error(`nanoda_bin did not report a successful check:\n${stdout.slice(0, 2000)}`);
