@@ -7,7 +7,7 @@ import { createPRNG } from '../src/core/prng.ts';
 import { referenceApplyPartition } from '../src/core/referenceEngine.ts';
 import { CANONICAL_RULES, resolveRuleName } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
-import { expectedBoardLine } from '../scripts/board-run.ts';
+import { BOARD_SUITE, expectedBoardLine, expectedSuiteLines, suiteParams } from '../scripts/board-run.ts';
 
 // ADR-004 D4: the RTL engine in hardware/ must match src/core/referenceEngine.ts cell for cell,
 // forward and back, on both phases and across the torus wrap, before it runs on a board. Vectors
@@ -18,6 +18,8 @@ const RTL = path.join(ROOT, 'hardware', 'rtl', 'margolus_torus.v');
 const TB = path.join(ROOT, 'hardware', 'sim', 'tb_margolus.v');
 const TOP = path.join(ROOT, 'hardware', 'rtl', 'nml_board_run.v');
 const TB_TOP = path.join(ROOT, 'hardware', 'sim', 'tb_board_run.v');
+const SUITE = path.join(ROOT, 'hardware', 'rtl', 'nml_board_suite.v');
+const TB_SUITE = path.join(ROOT, 'hardware', 'sim', 'tb_board_suite.v');
 const REQUIRE = process.env.NEON_REQUIRE_RTL === '1';
 
 /** PATH with the optional OSS CAD Suite bin directory (NEON_OSS_CAD_SUITE) in front. */
@@ -210,6 +212,54 @@ describe('RTL board run against MargolusEngine (ADR-004)', () => {
           expect(back).toBe(start);
         }, 600_000);
       }
+    });
+  }
+});
+
+// The suite (hardware/rtl/nml_board_suite.v): the board's own runs with short step counts, so every
+// rule, both seeds and both start phases go through the same RTL in simulation.
+const SIM_SUITE = BOARD_SUITE.map((r) => ({ ...r, steps: r.steps > 5000 ? 21 : 13 }));
+
+function runSuite(sim: 'iverilog' | 'verilator'): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-suite-'));
+  try {
+    const params: Record<string, string> = { W: '16', H: '8', BAUD_DIV: '8', ...suiteParams(SIM_SUITE) };
+    if (sim === 'iverilog') {
+      const p = Object.entries(params).flatMap(([k, v]) => ['-P', `tb_board_suite.${k}=${v}`]);
+      const compile = spawnSync('iverilog', ['-g2005', '-o', 'suite.vvp', ...p, RTL, SUITE, TB_SUITE], {
+        cwd: dir,
+        env: simEnv(),
+        encoding: 'utf8',
+      });
+      if (compile.status !== 0) throw new Error(`iverilog failed:\n${compile.stdout}${compile.stderr}`);
+      const run = spawnSync('vvp', ['-n', 'suite.vvp'], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+      return `${run.stdout}${run.stderr}`;
+    }
+    const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
+    const build = spawnSync(
+      'verilator',
+      ['--binary', '-Wno-fatal', '--top-module', 'tb_board_suite', '-Mdir', 'obj', ...g, RTL, SUITE, TB_SUITE],
+      { cwd: dir, env: simEnv(), encoding: 'utf8' },
+    );
+    if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
+    const run = spawnSync(path.join(dir, 'obj', 'Vtb_board_suite'), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+    return `${run.stdout}${run.stderr}`;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('RTL board suite against MargolusEngine (ADR-004)', () => {
+  for (const [name, available, sim] of [
+    ['Icarus Verilog', hasIverilog, 'iverilog'],
+    ['Verilator', hasVerilator, 'verilator'],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      it('prints the expected line for every rule, seed and start phase', () => {
+        const out = runSuite(sim);
+        const lines = out.match(/NML1 [0-9a-f]{2} [0-9a-f]{16} [0-9a-f]{16} [0-9a-f]{16}/g) ?? [];
+        expect(lines, out).toEqual(expectedSuiteLines(SIM_SUITE, 16, 8));
+      }, 600_000);
     });
   }
 });

@@ -6,6 +6,8 @@ RTL for running the Margolus engine on FPGA boards (ROADMAP Phase 10, [ADR-004](
 - `sim/tb_margolus.v`: a self-checking testbench (plain Verilog-2001) that steps N times forward and N times back, comparing every state with vectors from `referenceEngine`.
 - `rtl/nml_board_run.v`: one board run. It draws a 32×32 start state from xorshift32 with a fixed seed, steps `hpp_gas` 1000 times forward and 1000 back, and prints `NML0 <start> <after forward> <after back>` over the board's UART, each the `computeStateHash` FNV-1a of the state. Nothing is received from the host. 64×64 does not fit the GW2AR-18 with this one-step-per-clock engine (about 134% of its LUT4).
 - `sim/tb_board_run.v`: decodes that UART line in simulation; the test compares it with `scripts/board-run.ts`.
+- `rtl/nml_board_suite.v` and `sim/tb_board_suite.v`: several runs in one bitstream, each with its own rule, seed, start phase and step count, printed as `NML1 <run> <start> <after forward> <after back>`; the runs and their expected lines come from `BOARD_SUITE` in `scripts/board-run.ts`. At 32×32 a table that changes between runs does not fit (148% of LUT4), so the board gets one bitstream per rule.
+- `runs/2026-12-10/`: the raw UART captures of the first board runs with the bitstream hashes; `tests/board-runs.test.ts` keeps them equal to what `MargolusEngine` computes.
 - `tang-nano-20k/`: pin file and `build.sh` (Yosys, nextpnr-himbaechel, gowin_pack; the bitstream goes to a directory you name, never into the repository).
 
 ## Check
