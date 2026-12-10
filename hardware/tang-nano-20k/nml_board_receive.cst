@@ -1,0 +1,12 @@
+// Tang Nano 20K pins for a top that also receives over the UART (nml_board_loopback, and the board
+// run request of hardware/board-run-request.md): nml_board_run.cst plus uart_rx on pin 70,
+// PIN70_SYS_RX in the board's schematic and `uart_rx 70` in Sipeed's uart/src/top.cst. The pull-up
+// keeps the input at the idle level, high, while the PC has the port closed (Zcode, team chat 145).
+IO_LOC "clk" 4;
+IO_PORT "clk" PULL_MODE=UP IO_TYPE=LVCMOS33;
+
+IO_LOC "uart_tx" 69;        // PIN69_SYS_TX -> BL616 -> host COM port
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33;
+
+IO_LOC "uart_rx" 70;        // host COM port -> BL616 -> PIN70_SYS_RX
+IO_PORT "uart_rx" PULL_MODE=UP IO_TYPE=LVCMOS33;

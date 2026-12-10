@@ -51,3 +51,14 @@ Board 2 at 256×256: after its 128×128 capture the board's UART went silent. Th
 ### 64×64 again, after the `set_phase` fix
 
 `margolus_scan.v` was changed so that a `start` in the same clock as `set_phase` steps from the new phase (Anti, team chat 123; `nml_board_scan.v` never does this). The 64×64 bitstream rebuilt from that tree has sha256 `b7171ea30c486d7e937a7b57e310bfa9a3a9501aae74b2e9e9e5b43c9a44873e` (4,737 LUT4, 22%; 81.84 MHz). `scan64-again-board1.txt` and `scan64-again-board2.txt` were taken with `capture.py --uid <the board's ID>`; both pass `suite-check` and carry the UID of their board. The 128×128 and 256×256 bitstreams were not rebuilt.
+
+## Receive over the UART (`hardware/rtl/nml_board_loopback.v`)
+
+Step 0 of `hardware/board-run-request.md`: the board sends back every byte it receives on pin 70. Built with `TOP=nml_board_loopback CST=nml_board_receive.cst hardware/tang-nano-20k/build.sh <dir>`, sha256 `d46f6d95754fb9ceaaee5bb5538157047fd5b34078254e42e5847c00992420de`, 16-byte queue. Run with `hardware/tang-nano-20k/loopback.py`, which first checks the board's UID with the UID reader; its log lines:
+
+| board | 4096 bytes in writes of 32, back to back | 4096 bytes one at a time, 2 ms apart |
+|---|---|---|
+| 1 | 4096 of 4096 back, none different | 4096 of 4096 back, none different |
+| 2 | 4096 of 4096 back, none different | 4096 of 4096 back, none different |
+
+Receive works on both boards. Larger writes do not: one write of 4096 bytes brought back 290 bytes, wrong from the 33rd on, on both boards alike; a bitstream with a 4096-byte queue (`CHPARAM="-set DEPTH 4096"`, sha256 `eac882141854f313…`) gave the same 290 bytes, so the FPGA did not drop them. Probed on board 1 with the 16-byte queue: single writes of 128, 96 and 127 bytes fail from the 33rd byte, writes of 64 or 65 bytes with 50 ms between them come back whole, 64-byte writes back to back fail from the 63rd byte, and 32-byte writes back to back come back whole. The bytes are lost on the way to the FPGA, in the PC's driver or the board's USB bridge (inferred; nothing logs that path, as with the silence above). The contract now has the PC write at most 32 bytes at a time, one request per write.

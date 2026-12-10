@@ -25,6 +25,8 @@ const SCAN = path.join(ROOT, 'hardware', 'rtl', 'margolus_scan.v');
 const TB_SCAN = path.join(ROOT, 'hardware', 'sim', 'tb_margolus_scan.v');
 const SCAN_TOP = path.join(ROOT, 'hardware', 'rtl', 'nml_board_scan.v');
 const TB_SCAN_TOP = path.join(ROOT, 'hardware', 'sim', 'tb_board_scan.v');
+const LOOPBACK = ['uart_rx.v', 'uart_tx.v', 'nml_board_loopback.v'].map((f) => path.join(ROOT, 'hardware', 'rtl', f));
+const TB_LOOPBACK = path.join(ROOT, 'hardware', 'sim', 'tb_board_loopback.v');
 const REQUIRE = process.env.NEON_REQUIRE_RTL === '1';
 
 /** PATH with the optional OSS CAD Suite bin directory (NEON_OSS_CAD_SUITE) in front. */
@@ -119,7 +121,7 @@ function writeVectors(c: Case, dir: string): Record<string, number> {
 
 /** An engine and the testbench that checks it against the vectors of writeVectors. */
 interface EngineBench {
-  rtl: string;
+  rtl: string | readonly string[];
   tb: string;
   top: string;
 }
@@ -129,7 +131,7 @@ const SCAN_BENCH: EngineBench = { rtl: SCAN, tb: TB_SCAN, top: 'tb_margolus_scan
 
 function runIverilog(dir: string, params: Record<string, number>, bench: EngineBench = TORUS_BENCH): string {
   const p = Object.entries(params).flatMap(([k, v]) => ['-P', `${bench.top}.${k}=${v}`]);
-  const compile = spawnSync('iverilog', ['-g2005', '-o', 'tb.vvp', ...p, bench.rtl, bench.tb], {
+  const compile = spawnSync('iverilog', ['-g2005', '-o', 'tb.vvp', ...p, ...[bench.rtl].flat(), bench.tb], {
     cwd: dir,
     env: simEnv(),
     encoding: 'utf8',
@@ -142,7 +144,7 @@ function runVerilator(dir: string, params: Record<string, number>, bench: Engine
   const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
   const build = spawnSync(
     'verilator',
-    ['--binary', '-Wno-fatal', '--top-module', bench.top, '-Mdir', 'obj', ...g, bench.rtl, bench.tb],
+    ['--binary', '-Wno-fatal', '--top-module', bench.top, '-Mdir', 'obj', ...g, ...[bench.rtl].flat(), bench.tb],
     { cwd: dir, env: simEnv(), encoding: 'utf8' },
   );
   if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
@@ -370,6 +372,33 @@ describe('RTL scan suite against MargolusEngine (ADR-004)', () => {
         const lines = out.match(/NML1 [0-9a-f]{2} [0-9a-f]{16} [0-9a-f]{16} [0-9a-f]{16}/g) ?? [];
         expect(lines, out).toEqual(expectedSuiteLines(BOARD_SUITE, 128, 128));
       }, 600_000);
+    });
+  }
+});
+
+// Step 0 of hardware/board-run-request.md: the board sends back every byte it receives. The
+// testbench sends at the board's bit time and 3% either side of it, back to back and with gaps,
+// with a glitch and a byte whose stop bit is low (Zcode, team chat 145, item D).
+const LOOPBACK_BENCH: EngineBench = { rtl: LOOPBACK, tb: TB_LOOPBACK, top: 'tb_board_loopback' };
+
+describe('RTL UART loopback (board run request, step 0)', () => {
+  for (const [name, available, run] of [
+    ['Icarus Verilog', hasIverilog, runIverilog],
+    ['Verilator', hasVerilator, runVerilator],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      for (const sendDiv of [31, 32, 33]) {
+        it(`returns every good byte and nothing else, PC bit time ${sendDiv} against the board's 32`, () => {
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-loopback-'));
+          try {
+            const out = run(dir, { BAUD_DIV: 32, SEND_DIV: sendDiv }, LOOPBACK_BENCH);
+            expect(out).toContain('RTL PASS 81');
+            expect(out).not.toContain('RTL FAIL');
+          } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+          }
+        }, 300_000);
+      }
     });
   }
 });

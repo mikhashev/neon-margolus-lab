@@ -9,8 +9,9 @@ RTL for running the Margolus engine on FPGA boards (ROADMAP Phase 10, [ADR-004](
 - `rtl/nml_board_suite.v` and `sim/tb_board_suite.v`: several runs in one bitstream, each with its own rule, seed, start phase and step count, printed as `NML1 <run> <start> <after forward> <after back>`; the runs and their expected lines come from `BOARD_SUITE` in `scripts/board-run.ts`. At 32×32 a table that changes between runs does not fit (148% of LUT4), so the board gets one bitstream per rule.
 - `rtl/margolus_scan.v` and `sim/tb_margolus_scan.v`: an engine that keeps the lattice in memory (block RAM from 128×128) and does each step as one scan over its row pairs, H/2 + 2 clocks a step; the rule is an input read when a step starts. The testbench loads a state through the row port and compares every state forward and back with `referenceEngine`, like `tb_margolus.v`.
 - `rtl/nml_board_scan.v` and `sim/tb_board_scan.v`: the suite on the scan engine, all runs of every rule from one bitstream; it fits the GW2AR-18 up to 256×256 (53% of LUT4, 16 of 46 block RAMs).
+- `rtl/uart_rx.v`, `rtl/uart_tx.v`, `rtl/nml_board_loopback.v` and `sim/tb_board_loopback.v`: the first step of receiving over the UART ([board-run-request.md](board-run-request.md), the contract of the **board run request**): an 8N1 receiver that ignores glitches shorter than half a bit and drops a byte with a low stop bit, and a top that sends back every byte it receives. The testbench sends back to back and with gaps, at the board's bit time and 3% either side of it.
 - `runs/2026-12-10/`: the raw UART captures of the board runs with the bitstream hashes; `tests/board-runs.test.ts` keeps them equal to what `MargolusEngine` computes.
-- `tang-nano-20k/`: pin file and `build.sh` (Yosys, nextpnr-himbaechel, gowin_pack; the bitstream goes to a directory you name, never into the repository).
+- `tang-nano-20k/`: pin files (`nml_board_receive.cst` adds the receive pin, 70, with a pull-up), `loopback.py` (the receive test of the contract's section 0) and `build.sh` (Yosys, nextpnr-himbaechel, gowin_pack; the bitstream goes to a directory you name, never into the repository).
 
 ## Check
 
