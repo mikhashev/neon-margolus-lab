@@ -4,9 +4,13 @@ import { describe, expect, it } from 'vitest';
 import {
   BOARD_SUITE,
   DEFAULT_BOARD_RUN,
+  crc16CcittFalse,
+  encodeBoardRunRequest,
   expectedBoardLine,
+  expectedRequestLine,
   expectedSuiteLines,
   resultLines,
+  suiteRequest,
 } from '../scripts/board-run.ts';
 
 // The board captures kept in hardware/runs (ADR-004 D4) must stay exactly what MargolusEngine
@@ -100,4 +104,51 @@ describe('expectedSuiteLines refuses runs that cannot show the step count', () =
   it('accepts the runs loaded on the boards', () => {
     expect(expectedSuiteLines()).toHaveLength(BOARD_SUITE.length);
   }, 120_000);
+});
+
+// The board run request of hardware/board-run-request.md. The reference frame is the one Zcode
+// derived from the contract on his own (team chat 145); the same bytes from this encoder show that
+// the contract reads one way only.
+describe('board run request', () => {
+  const HPP = suiteRequest({ rule: 'hpp_gas', seed: 0x2545f491, phase: 0, steps: 1001 });
+
+  it('uses CRC-16/CCITT-FALSE (check value 0x29b1 for "123456789")', () => {
+    expect(crc16CcittFalse(new TextEncoder().encode('123456789'))).toBe(0x29b1);
+  });
+
+  it('encodes the reference request byte for byte', () => {
+    expect(Buffer.from(encodeBoardRunRequest(HPP)).toString('hex')).toBe(
+      '4e4d4c52' + '01' + '80c4a2e961d5b3f7' + '80c4a2e961d5b3f7' + '91f44525' + '00' + 'e9030000' + '21c6',
+    );
+  });
+
+  it('answers with the hashes of the matching suite line, and the torus and run parameters', () => {
+    expect(expectedRequestLine(HPP, 64, 64)).toBe(
+      'NML2 64 64 f7b3d561e9a2c480 2545f491 0 000003e9 a48321899ebd7789 5d954bb1984d6eaa a48321899ebd7789',
+    );
+    const suiteLine = expectedSuiteLines([BOARD_SUITE[6]], 64, 64)[0];
+    expect(expectedRequestLine(suiteRequest(BOARD_SUITE[6]), 64, 64).split(' ').slice(-3)).toEqual(suiteLine.split(' ').slice(-3));
+  });
+
+  it('encodes every run of the board suite as 32 bytes with a matching check', () => {
+    for (const run of BOARD_SUITE) {
+      const frame = encodeBoardRunRequest(suiteRequest(run));
+      expect(frame.length).toBe(32);
+      expect(frame[30] | (frame[31] << 8)).toBe(crc16CcittFalse(frame.subarray(0, 30)));
+    }
+  });
+
+  it('refuses what the board refuses, and a rule with no inverse', () => {
+    expect(() => encodeBoardRunRequest({ ...HPP, seed: 0 })).toThrow(/seed/);
+    expect(() => encodeBoardRunRequest({ ...HPP, steps: 0 })).toThrow(/step count/);
+    expect(() => encodeBoardRunRequest({ ...HPP, steps: 2 ** 32 })).toThrow(/step count/);
+    expect(() => encodeBoardRunRequest({ ...HPP, phase: 2 as 0 })).toThrow(/phase/);
+    expect(() => encodeBoardRunRequest({ ...HPP, table: [0, ...HPP.table.slice(1, 15), 0] })).toThrow(/bijection/);
+  });
+
+  it('takes a rule by its table, so a rule without a name can be sent', () => {
+    const swapped = [...HPP.table];
+    [swapped[3], swapped[5]] = [swapped[5], swapped[3]];
+    expect(encodeBoardRunRequest({ ...HPP, table: swapped }).length).toBe(32);
+  });
 });

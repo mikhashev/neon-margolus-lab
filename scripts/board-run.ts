@@ -16,6 +16,12 @@
  *   node scripts/board-run.ts suite-params [--rule hpp_gas]   # parameters for Yosys `chparam`
  *   node scripts/board-run.ts suite-check <captured.txt> [--rule hpp_gas] [--width 32 --height 32]
  *
+ * A board run request (hardware/board-run-request.md) carries a run's rule table, inverse, seed,
+ * start phase and step count to a board over its UART; the board answers with one `NML2` line:
+ *
+ *   node scripts/board-run.ts request-bytes [--rule hpp_gas] [--width --height]   # one hex frame per run
+ *   node scripts/board-run.ts request-expect [--rule hpp_gas] [--width --height]  # the NML2 lines
+ *
  * With --rule only that rule's runs are taken, numbered from 0. At 32x32 on margolus_torus.v a
  * table that changes between runs does not fit the GW2AR-18 (148% of its LUT4, nextpnr 2026-12-10),
  * so that board gets one bitstream per rule, in which the table is a constant. The scan engine
@@ -24,7 +30,7 @@
  */
 import fs from 'node:fs';
 import { MargolusEngine } from '../src/core/engine.ts';
-import { resolveRuleName } from '../src/core/rules.ts';
+import { computeInverseRule, resolveRuleName } from '../src/core/rules.ts';
 import { computeStateHash } from '../src/core/submission.ts';
 
 export interface BoardRunOptions {
@@ -125,7 +131,11 @@ export function suiteRunStates(
   run: SuiteRun,
   width: number,
   height: number,
-): {
+): RunStates {
+  return runStates({ table: tableOf(run.rule), seed: run.seed, phase: run.phase, steps: run.steps }, width, height);
+}
+
+interface RunStates {
   start: string;
   forward: string;
   back: string;
@@ -133,8 +143,10 @@ export function suiteRunStates(
   cellsMinus1: Uint8Array;
   forwardCells: Uint8Array;
   cellsPlus1: Uint8Array;
-} {
-  const engine = new MargolusEngine({ width, height, rule: tableOf(run.rule) });
+}
+
+function runStates(run: BoardRunRequest, width: number, height: number): RunStates {
+  const engine = new MargolusEngine({ width, height, rule: [...run.table] });
   engine.loadState(boardStartCells(width, height, run.seed), run.phase, 0);
   const start = hashOf(engine);
   const startCells = engine.cells.slice();
@@ -169,28 +181,100 @@ export function expectedSuiteLines(
   height = BOARD_SUITE_SIZE.height,
 ): string[] {
   return runs.map((run, i) => {
-    const h = suiteRunStates(run, width, height);
-    if (sameCells(h.forwardCells, h.startCells)) {
-      throw new Error(
-        `Run ${i} (${run.rule}): the lattice after ${run.steps} steps equals the start lattice, so the run cannot show that the engine stepped.`,
-      );
-    }
-    if (sameCells(h.forwardCells, h.cellsMinus1) || sameCells(h.forwardCells, h.cellsPlus1)) {
-      throw new Error(
-        `Run ${i} (${run.rule}): the lattice after ${run.steps} steps equals the lattice one step short of it or one step past it.`,
-      );
-    }
-    if (h.back !== h.start) {
-      throw new Error(`Run ${i} (${run.rule}): ${run.steps} steps back do not return to the start.`);
-    }
+    const h = checkedStates(suiteRequest(run), width, height, `Run ${i} (${run.rule})`);
     return `NML1 ${i.toString(16).padStart(2, '0')} ${h.start} ${h.forward} ${h.back}`;
   });
+}
+
+/** The hashes of a run, refused unless they can show the step count (see expectedSuiteLines). */
+function checkedStates(run: BoardRunRequest, width: number, height: number, label: string): RunStates {
+  const h = runStates(run, width, height);
+  if (sameCells(h.forwardCells, h.startCells)) {
+    throw new Error(
+      `${label}: the lattice after ${run.steps} steps equals the start lattice, so the run cannot show that the engine stepped.`,
+    );
+  }
+  if (sameCells(h.forwardCells, h.cellsMinus1) || sameCells(h.forwardCells, h.cellsPlus1)) {
+    throw new Error(
+      `${label}: the lattice after ${run.steps} steps equals the lattice one step short of it or one step past it.`,
+    );
+  }
+  if (h.back !== h.start) {
+    throw new Error(`${label}: ${run.steps} steps back do not return to the start.`);
+  }
+  return h;
+}
+
+/**
+ * The run parameters of a board run request (docs/GLOSSARY.md, hardware/board-run-request.md). The
+ * rule is a table, not a name, so a rule without a name can be sent too.
+ */
+export interface BoardRunRequest {
+  table: readonly number[];
+  seed: number;
+  phase: 0 | 1;
+  steps: number;
+}
+
+export function suiteRequest(run: SuiteRun): BoardRunRequest {
+  return { table: tableOf(run.rule), seed: run.seed, phase: run.phase, steps: run.steps };
+}
+
+/** CRC-16/CCITT-FALSE: polynomial 0x1021, initial 0xFFFF, no reflection, no final XOR. */
+export function crc16CcittFalse(bytes: Uint8Array): number {
+  let crc = 0xffff;
+  for (const b of bytes) {
+    crc ^= b << 8;
+    for (let k = 0; k < 8; k += 1) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc;
+}
+
+/** A rule table as 8 bytes: byte j holds table[2j] in its low nibble and table[2j + 1] in its high one. */
+function tableBytes(table: readonly number[]): number[] {
+  return Array.from({ length: 8 }, (_, j) => (table[2 * j] & 15) | ((table[2 * j + 1] & 15) << 4));
+}
+
+/** A rule table as the 16 hex digits of its 64-bit value, table[15] first, as Verilog writes it. */
+export function tableHex(table: readonly number[]): string {
+  return [...table].reverse().map((v) => v.toString(16)).join('');
+}
+
+/**
+ * The 32 bytes of a board run request: `NMLR`, version 1, rule, inverse rule, seed, start phase,
+ * steps (multi-byte fields little-endian) and the CRC-16/CCITT-FALSE of bytes 0-29, low byte first.
+ * Refuses what the board would refuse, and a rule that is not a bijection, which has no inverse.
+ */
+export function encodeBoardRunRequest(run: BoardRunRequest): Uint8Array {
+  const inverse = computeInverseRule(run.table);
+  if (!inverse) throw new Error('The rule is not a bijection of the 16 block codes, so it has no inverse.');
+  if (run.phase !== 0 && run.phase !== 1) throw new Error(`The start phase must be 0 or 1, not ${run.phase}.`);
+  if (!Number.isInteger(run.seed) || run.seed <= 0 || run.seed > 0xffffffff) {
+    throw new Error(`The seed must be an integer from 1 to 0xffffffff, not ${run.seed}.`);
+  }
+  if (!Number.isInteger(run.steps) || run.steps < 1 || run.steps > 0xffffffff) {
+    throw new Error(`The step count must be an integer from 1 to 0xffffffff, not ${run.steps}.`);
+  }
+  const u32 = (v: number) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+  const frame = new Uint8Array(32);
+  frame.set([0x4e, 0x4d, 0x4c, 0x52, 1, ...tableBytes(run.table), ...tableBytes([...inverse]), ...u32(run.seed), run.phase, ...u32(run.steps)]);
+  const crc = crc16CcittFalse(frame.subarray(0, 30));
+  frame[30] = crc & 0xff;
+  frame[31] = crc >>> 8;
+  return frame;
+}
+
+/** The line a board answers a request with on a W x H torus, after the checks of expectedSuiteLines. */
+export function expectedRequestLine(run: BoardRunRequest, width: number, height: number): string {
+  const h = checkedStates(run, width, height, `Request (seed ${run.seed}, ${run.steps} steps)`);
+  const hex8 = (v: number) => (v >>> 0).toString(16).padStart(8, '0');
+  return `NML2 ${width} ${height} ${tableHex(run.table)} ${hex8(run.seed)} ${run.phase} ${hex8(run.steps)} ${h.start} ${h.forward} ${h.back}`;
 }
 
 /** Verilog literals for nml_board_suite's parameters; run 0 is the least significant field. */
 export function suiteParams(runs: readonly SuiteRun[] = BOARD_SUITE): Record<string, string> {
   const k = runs.length;
-  const nibbles = (table: readonly number[]) => [...table].reverse().map((v) => v.toString(16)).join('');
+  const nibbles = tableHex;
   const rev = [...runs].reverse();
   return {
     K: String(k),
@@ -278,6 +362,16 @@ function main(argv: string[]): number {
     );
     return 0;
   }
+  if (command === 'request-bytes') {
+    const a = suiteArgs(rest);
+    for (const run of a.runs) console.log(Buffer.from(encodeBoardRunRequest(suiteRequest(run))).toString('hex'));
+    return 0;
+  }
+  if (command === 'request-expect') {
+    const a = suiteArgs(rest);
+    for (const run of a.runs) console.log(expectedRequestLine(suiteRequest(run), a.width, a.height));
+    return 0;
+  }
   if (command === 'suite-check') {
     const [file, ...more] = rest;
     if (!file) throw new Error('suite-check needs the captured output file.');
@@ -299,7 +393,8 @@ function main(argv: string[]): number {
   }
   console.error(
     'usage: node scripts/board-run.ts expect|check <file> [--width --height --steps --seed --rule]\n' +
-      '       node scripts/board-run.ts suite-expect|suite-params|suite-check <file> [--rule <name>] [--width --height]',
+      '       node scripts/board-run.ts suite-expect|suite-params|suite-check <file> [--rule <name>] [--width --height]\n' +
+      '       node scripts/board-run.ts request-bytes|request-expect [--rule <name>] [--width --height]',
   );
   return 2;
 }
