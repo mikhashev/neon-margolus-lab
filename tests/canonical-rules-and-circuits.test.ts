@@ -67,7 +67,7 @@ describe('Phase 3: Canonical Margolus rule families & bundled BBM-CA circuits', 
     expect(resolveRuleName('nonexistent-rule')).toBeNull();
   });
 
-  it('HPP-GAS swaps every block column-pair and row-pair sum, so whole-lattice column and row profiles return after width and height steps', () => {
+  it('HPP-GAS swaps every block column-pair and row-pair sum, so whole-lattice column and row sums travel as two counter-propagating streams and return after width and height steps', () => {
     // ADR-003 (docs/decisions/003-from-model-physics-to-known-physics.md), item 2 and item 5:
     // the spurious table invariants, checked here on the table and on a torus.
     // Block layout: a = top-left, b = top-right, c = bottom-left, d = bottom-right.
@@ -104,22 +104,21 @@ describe('Phase 3: Canonical Margolus rule families & bundled BBM-CA circuits', 
       }
       return { columns, rows };
     };
-    const sorted = (v: number[]) => [...v].sort((p, q) => p - q);
+    const mod = (v: number, n: number) => ((v % n) + n) % n;
+    // ADR-003 item 2, from start phase 0: n(x, t) = n0(x - t) where x - t is even, n0(x + t) where it is odd.
+    // Sums that start on even lines move one line per step towards higher x (y), the others towards lower.
+    const transported = (n0: number[], t: number) =>
+      n0.map((_, x) => (mod(x - t, 2) === 0 ? n0[mod(x - t, n0.length)] : n0[mod(x + t, n0.length)]));
 
     const start = profiles();
     const lcm = 96; // lcm(32, 24)
     for (let t = 1; t <= lcm; t++) {
       engine.stepForward();
       const now = profiles();
-      // Every step only permutes the column sums and the row sums.
-      expect(sorted(now.columns)).toEqual(sorted(start.columns));
-      expect(sorted(now.rows)).toEqual(sorted(start.rows));
-      if (t === 1) {
-        expect(now.columns).not.toEqual(start.columns);
-        expect(now.rows).not.toEqual(start.rows);
-      }
-      if (t % width === 0) expect(now.columns, `columns at step ${t}`).toEqual(start.columns);
-      if (t % height === 0) expect(now.rows, `rows at step ${t}`).toEqual(start.rows);
+      expect(now.columns, `columns at step ${t}`).toEqual(transported(start.columns, t));
+      expect(now.rows, `rows at step ${t}`).toEqual(transported(start.rows, t));
+      if (t % width === 0) expect(now.columns, `columns back at step ${t}`).toEqual(start.columns);
+      if (t % height === 0) expect(now.rows, `rows back at step ${t}`).toEqual(start.rows);
     }
   });
 
