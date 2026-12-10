@@ -8,8 +8,12 @@
  *        [--string karplus|clavichord] [--layers attack,soundbox,knock]
  *        [--downbeat-delay <beats>] [--release-jitter <secs>] [--reed-output bore|bell]
  *        [--gas-size 64|128|256] [--hall [--hall-t60 <secs>]]
+ *        [--excitation gas|noise|gas-without-torus-tone]
  *
  * --hall puts the mix in a hall: scripts/reverb.ts, a feedback delay network after Smith's PASP.
+ * --excitation noise replaces the gas by pseudo-random noise of the same variance; gas-without-torus-tone
+ * subtracts the part of the gas that repeats at the torus size (withoutPeriodicPart), to hear what the
+ * gas and its tone each add (team chat 205-207).
  *
  * --downbeat-delay holds each bar's first beat a little longer: notes after it are delayed by that
  * fraction of a beat, falling to nothing at the bar's end, so the downbeat stands apart from the notes
@@ -36,7 +40,16 @@
  */
 import fs from 'node:fs';
 import { parseMidi, noteFrequency, type MidiFile, type MidiNote } from './midi.ts';
-import { REED, RATE, gasExcitation, reedBoreLoop, wav, type ReedBoreOptions } from './waveguide-probe.ts';
+import {
+  REED,
+  RATE,
+  gasExcitation,
+  noiseExcitation,
+  reedBoreLoop,
+  wav,
+  withoutPeriodicPart,
+  type ReedBoreOptions,
+} from './waveguide-probe.ts';
 import { ALL_LAYERS, addClavichordNote, type ClavichordLayers } from './clavichord.ts';
 import { HALL_DEFAULTS, inHall } from './reverb.ts';
 
@@ -176,7 +189,14 @@ function main(argv: string[]): number {
   });
   const notes = timed.filter((n) => n.start < limit).map((n) => ({ ...n, end: Math.min(n.end, limit) }));
   const reedTracks = new Set(value('--reed-tracks', '').split(',').filter(Boolean).map(Number));
-  const excitation = gasExcitation(EXCITATION_SECS * RATE, Number(value('--gas-size', '64')));
+  const gasSize = Number(value('--gas-size', '64'));
+  const kind = value('--excitation', 'gas');
+  const excitation =
+    kind === 'noise'
+      ? noiseExcitation(EXCITATION_SECS * RATE)
+      : kind === 'gas-without-torus-tone'
+        ? withoutPeriodicPart(gasExcitation(EXCITATION_SECS * RATE, gasSize), gasSize)
+        : gasExcitation(EXCITATION_SECS * RATE, gasSize);
   const string = value('--string', 'karplus') === 'clavichord' ? 'clavichord' : 'karplus';
   const named = value('--layers', 'attack,soundbox,knock').split(',');
   const layers = { attack: named.includes('attack'), soundbox: named.includes('soundbox'), knock: named.includes('knock') };

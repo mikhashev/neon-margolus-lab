@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { RATE, gasExcitation, noiseExcitation, pluckedString, reedBore, reedBoreLoop, wav } from '../scripts/waveguide-probe.ts';
+import {
+  RATE,
+  gasExcitation,
+  noiseExcitation,
+  periodicShare,
+  pluckedString,
+  reedBore,
+  reedBoreLoop,
+  wav,
+  withoutPeriodicPart,
+} from '../scripts/waveguide-probe.ts';
 
 const N = Math.round(0.5 * RATE);
 
@@ -114,6 +124,23 @@ describe('scripts/waveguide-probe.ts', () => {
     const bell = reedBoreLoop(mouth, 220, N, { output: 'bell' });
     expect(third(bell)).toBeGreaterThan(third(reedBoreLoop(mouth, 220, N)) + 3);
     expect(period(Array.from(bell)).lag).toBe(Math.round(RATE / 220));
+  });
+
+  it('finds the part of the gas that repeats at the torus size, and takes it out', () => {
+    const share = periodicShare(gas, 64);
+    expect(share).toBeGreaterThan(0.2); // 0.30 over 10 s of the 64x64 gas (team chat 211)
+    expect(periodicShare(noise, 64)).toBeLessThan(0.01);
+    const clean = withoutPeriodicPart(gas, 64);
+    expect(periodicShare(clean, 64)).toBeLessThan(1e-9);
+    const mean = clean.reduce((a, v) => a + v, 0) / clean.length;
+    expect(Math.abs(mean)).toBeLessThan(1e-9);
+    expect(clean.reduce((a, v) => a + (v - mean) ** 2, 0) / clean.length).toBeCloseTo(1, 9);
+  });
+
+  it('writes several WAVs at one shared scale when asked', () => {
+    const quiet = [0, 0.25, -0.25];
+    expect(wav(quiet, 0.5).readInt16LE(46)).toBe(Math.round(0.9 * 32767 * 0.5));
+    expect(wav(quiet).readInt16LE(46)).toBe(Math.round(0.9 * 32767));
   });
 
   it('is deterministic and writes 16-bit mono WAVs at the boards’ rate', () => {

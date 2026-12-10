@@ -62,6 +62,36 @@ export function gasExcitation(samples: number, size = 64): number[] {
   return standardise(counts);
 }
 
+/**
+ * The gas without its torus tone: the mean waveform over all periods of `period` samples (the part of
+ * the count that repeats exactly at the torus size) subtracted, then standardised again. Processing,
+ * not raw gas; made to hear what the tone adds (Golova via Mike, team chat 205-207).
+ */
+export function withoutPeriodicPart(x: readonly number[], period: number): number[] {
+  const sum = new Float64Array(period);
+  const count = new Float64Array(period);
+  x.forEach((v, i) => {
+    sum[i % period] += v;
+    count[i % period] += 1;
+  });
+  return standardise(x.map((v, i) => v - sum[i % period] / count[i % period]));
+}
+
+/** The share of the variance of `x` that repeats exactly every `period` samples. */
+export function periodicShare(x: readonly number[], period: number): number {
+  const mean = x.reduce((a, b) => a + b, 0) / x.length;
+  const variance = x.reduce((a, b) => a + (b - mean) ** 2, 0) / x.length;
+  const sum = new Float64Array(period);
+  const count = new Float64Array(period);
+  x.forEach((v, i) => {
+    sum[i % period] += v;
+    count[i % period] += 1;
+  });
+  let explained = 0;
+  for (let k = 0; k < period; k += 1) explained += count[k] * (sum[k] / count[k] - mean) ** 2;
+  return explained / x.length / variance;
+}
+
 export function noiseExcitation(samples: number, seed = 1): number[] {
   let s = seed >>> 0;
   const out: number[] = [];
@@ -155,9 +185,10 @@ export function reedBore(excitation: readonly number[], pitch: number, samples: 
   return Array.from(reedBoreLoop(mouth, pitch, samples));
 }
 
-export function wav(signal: readonly number[]): Buffer {
-  let peak = 0;
-  for (const v of signal) peak = Math.max(peak, Math.abs(v));
+/** 16-bit mono WAV at RATE, `scalePeak` (default: the signal's own peak) mapped to 0.9 of full scale. */
+export function wav(signal: readonly number[], scalePeak?: number): Buffer {
+  let peak = scalePeak ?? 0;
+  if (scalePeak === undefined) for (const v of signal) peak = Math.max(peak, Math.abs(v));
   peak ||= 1;
   const data = Buffer.alloc(signal.length * 2);
   signal.forEach((v, i) => data.writeInt16LE(Math.round((0.9 * 32767 * v) / peak), i * 2));
