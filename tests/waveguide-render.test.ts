@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { noteFrequency, parseMidi } from '../scripts/midi.ts';
 import { RATE, noiseExcitation } from '../scripts/waveguide-probe.ts';
-import { excitationOffset, reedVoice, render, stringVoice } from '../scripts/waveguide-render.ts';
+import { excitationOffset, reedVoice, render, shapeTiming, stringVoice } from '../scripts/waveguide-render.ts';
 
 /** A format-0 file: tempo 120 bpm (then 60 bpm from tick 960), C4 for a quarter, E4 by running status. */
 function smallMidi(): Uint8Array {
@@ -87,5 +87,32 @@ describe('scripts/waveguide-render.ts', () => {
     const mix = render(midi.notes, new Set(), excitation);
     expect(mix.length).toBe(Math.round(3 * RATE));
     expect(mix.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('shapeTiming', () => {
+  it('leaves every note where it was when both rules are off', () => {
+    const midi = parseMidi(smallMidi());
+    const t = shapeTiming(midi, { downbeatDelay: 0, releaseJitter: 0, seed: 1 });
+    expect(t.map((n) => [n.start, n.end])).toEqual(midi.notes.map((n) => [n.start, n.end]));
+  });
+
+  it('keeps the downbeat in place and delays the notes after it, less towards the bar’s end', () => {
+    const midi = parseMidi(smallMidi()); // no time signature: 4/4, 1920 ticks a bar
+    const t = shapeTiming(midi, { downbeatDelay: 0.1, releaseJitter: 0, seed: 1 });
+    expect(t[0].start).toBe(0); // tick 0, the downbeat
+    // tick 480 is a quarter into the bar: delayed by 0.1 beat x 0.75 = 36 ticks, at 120 bpm 0.0375 s
+    expect(t[1].start - midi.notes[1].start).toBeCloseTo(0.0375, 9);
+    // tick 960 is half-way: 24 ticks, now at 60 bpm (the tempo changes at 960) 0.05 s
+    expect(t[2].start - midi.notes[2].start).toBeCloseTo(0.05, 9);
+    for (let k = 1; k < t.length; k += 1) expect(t[k].start).toBeGreaterThan(t[k - 1].start);
+  });
+
+  it('moves note ends by no more than the release jitter, the same way every time', () => {
+    const midi = parseMidi(smallMidi());
+    const a = shapeTiming(midi, { downbeatDelay: 0, releaseJitter: 0.01, seed: 7 });
+    const b = shapeTiming(midi, { downbeatDelay: 0, releaseJitter: 0.01, seed: 7 });
+    expect(a).toEqual(b);
+    a.forEach((n, k) => expect(Math.abs(n.end - midi.notes[k].end)).toBeLessThanOrEqual(0.01 + 1e-12));
   });
 });

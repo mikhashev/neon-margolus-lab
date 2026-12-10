@@ -6,6 +6,14 @@
  *
  *   node scripts/waveguide-render.ts <file.mid> --out <file.wav> [--reed-tracks 1,2] [--secs <limit>]
  *        [--string karplus|clavichord] [--layers attack,soundbox,knock]
+ *        [--downbeat-delay <beats>] [--release-jitter <secs>]
+ *
+ * --downbeat-delay holds each bar's first beat a little longer: notes after it are delayed by that
+ * fraction of a beat, falling to nothing at the bar's end, so the downbeat stands apart from the notes
+ * that follow (a listener's remark, team chat 182). --release-jitter moves each note's end by up to
+ * that many seconds either way, from a fixed seed. Välimäki, Laurson & Erkut (2003) describe both
+ * ("a special rule modifies the end time of notes", "we slightly randomize the release times") but
+ * give no values; the values used are chosen by ear. Both are off by default.
  *
  * With --string clavichord the string tracks are played by scripts/clavichord.ts, after
  * Välimäki, Laurson & Erkut (2003), with its shared soundbox sample.
@@ -22,7 +30,7 @@
  * released over 50 ms. The mix is normalised to a peak of 0.9.
  */
 import fs from 'node:fs';
-import { parseMidi, noteFrequency, type MidiNote } from './midi.ts';
+import { parseMidi, noteFrequency, type MidiFile, type MidiNote } from './midi.ts';
 import { RATE, gasExcitation, wav } from './waveguide-probe.ts';
 import { ALL_LAYERS, addClavichordNote, soundboxSample, type ClavichordLayers } from './clavichord.ts';
 
@@ -78,6 +86,46 @@ export function reedVoice(note: MidiNote, excitation: readonly number[], offset:
   return out;
 }
 
+export interface TimingOptions {
+  /** fraction of a beat by which the notes after a downbeat are delayed */
+  downbeatDelay: number;
+  /** largest shift of a note's end, either way, in seconds */
+  releaseJitter: number;
+  seed: number;
+}
+
+/** The notes of a file with the downbeat delay and the release jitter applied (see the header). */
+export function shapeTiming(midi: MidiFile, o: TimingOptions): MidiNote[] {
+  const signatures = midi.timeSignatures.length ? midi.timeSignatures : [{ tick: 0, numerator: 4, denominator: 4 }];
+  const signatureAt = (tick: number) => {
+    let s = signatures[0];
+    for (const t of signatures) if (t.tick <= tick) s = t;
+    return s;
+  };
+  const warp = (tick: number): number => {
+    const s = signatureAt(tick);
+    const beat = (midi.division * 4) / s.denominator;
+    const bar = beat * s.numerator;
+    const into = (tick - s.tick) % bar;
+    return into === 0 ? tick : tick + o.downbeatDelay * beat * (1 - into / bar);
+  };
+  let state = (o.seed >>> 0) || 1;
+  const uniform = () => {
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state / 0xffffffff;
+  };
+  return midi.notes.map((n) => {
+    if (n.startTick === undefined || n.endTick === undefined) return n;
+    const start = midi.seconds(warp(n.startTick));
+    const end = midi.seconds(warp(n.endTick)) + o.releaseJitter * (2 * uniform() - 1);
+    return { ...n, start, end: Math.max(end, start + 0.02) };
+  });
+}
+
 export function render(
   notes: readonly MidiNote[],
   reedTracks: ReadonlySet<number>,
@@ -116,7 +164,12 @@ function main(argv: string[]): number {
   }
   const midi = parseMidi(new Uint8Array(fs.readFileSync(file)));
   const limit = Number(value('--secs', 'Infinity'));
-  const notes = midi.notes.filter((n) => n.start < limit).map((n) => ({ ...n, end: Math.min(n.end, limit) }));
+  const timed = shapeTiming(midi, {
+    downbeatDelay: Number(value('--downbeat-delay', '0')),
+    releaseJitter: Number(value('--release-jitter', '0')),
+    seed: 1,
+  });
+  const notes = timed.filter((n) => n.start < limit).map((n) => ({ ...n, end: Math.min(n.end, limit) }));
   const reedTracks = new Set(value('--reed-tracks', '').split(',').filter(Boolean).map(Number));
   const excitation = gasExcitation(EXCITATION_SECS * RATE);
   const string = value('--string', 'karplus') === 'clavichord' ? 'clavichord' : 'karplus';

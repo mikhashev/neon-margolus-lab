@@ -25,7 +25,14 @@
  *    standardised) instead of an inverse-filtered recording: EXCITATION_SECS, the window lengths and
  *    decays below are chosen by ear;
  *  - the soundbox sample is gas noise and two modes, 90 Hz and 340 Hz (the two modes the paper names
- *    in its measured spectrum, Figure 6), decaying by 60 dB in 5 s; its level SOUNDBOX_GAIN;
+ *    in its measured spectrum, Figure 6), decaying by 60 dB in 5 s; its level SOUNDBOX_GAIN and the
+ *    knock's KNOCK_GAIN were raised by about 17 dB after the layers were heard apart (team chat 183-184);
+ *  - the gas excitation is low-pass filtered, one pole, its cut-off rising with velocity from
+ *    EXCITATION_CUTOFF_LOW to EXCITATION_CUTOFF_HIGH: raw gas noise is white, and a white attack term
+ *    made the clicks of team chat 183 (Smith, Physical Audio Signal Processing, on Karplus-Strong:
+ *    "usually in practice the white noise is lowpass filtered", and the cut-off "gives an effective
+ *    dynamic level control"); it also fades in over EXCITATION_FADE_SECS, since a recorded excitation
+ *    starts from silence and a gas burst would start with a step;
  *  - gc, gi, go, the detuning of S2 and the size of the pitch glide (1% at full velocity, about the
  *    2 Hz at 197.5 Hz of Figure 3) are picked values;
  *  - the paper's loop-filter values were measured at 44.1 kHz and are used here at RATE unchanged.
@@ -36,8 +43,11 @@ import { noteFrequency } from './midi.ts';
 
 export const EXCITATION_SECS = 0.03;
 export const SOUNDBOX_SECS = 5;
-export const SOUNDBOX_GAIN = 0.05;
-export const KNOCK_GAIN = 0.15;
+export const SOUNDBOX_GAIN = 0.35;
+export const KNOCK_GAIN = 0.5;
+export const EXCITATION_FADE_SECS = 0.0015;
+export const EXCITATION_CUTOFF_LOW = 1200;
+export const EXCITATION_CUTOFF_HIGH = 5000;
 const COUPLING = 0.02;
 const INPUT_GAIN = 0.5;
 const OUTPUT_GAIN = 0.5;
@@ -151,8 +161,16 @@ export function clavichordNote(note: MidiNote, gas: readonly number[], offset: n
   const velocity = note.velocity / 127;
 
   const nExc = Math.round(EXCITATION_SECS * RATE);
+  const nFade = Math.round(EXCITATION_FADE_SECS * RATE);
+  const fadeIn = (i: number) => (i >= nFade ? 1 : 0.5 * (1 - Math.cos((Math.PI * i) / nFade)));
   const x = new Float64Array(total);
-  for (let i = 0; i < Math.min(nExc, total); i += 1) x[i] = velocity * gas[(offset + i) % gas.length] * rightHann(i, nExc);
+  const cutoff = EXCITATION_CUTOFF_LOW + (EXCITATION_CUTOFF_HIGH - EXCITATION_CUTOFF_LOW) * velocity;
+  const alpha = 1 - Math.exp((-2 * Math.PI * cutoff) / RATE);
+  let lp = 0;
+  for (let i = 0; i < Math.min(nExc, total); i += 1) {
+    lp += alpha * (gas[(offset + i) % gas.length] - lp);
+    x[i] = velocity * lp * rightHann(i, nExc) * fadeIn(i);
+  }
 
   const glideStart = glide ? 1 + 0.01 * velocity : 1;
   const glideLen = 0.1 * RATE;

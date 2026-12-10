@@ -12,6 +12,16 @@ export interface MidiNote {
   velocity: number;
   start: number;
   end: number;
+  /** ticks, kept by parseMidi for timing rules; voices use start and end only */
+  startTick?: number;
+  endTick?: number;
+}
+
+export interface TimeSignature {
+  tick: number;
+  numerator: number;
+  /** the denominator itself, e.g. 4 for 3/4 */
+  denominator: number;
 }
 
 export interface MidiFile {
@@ -19,6 +29,10 @@ export interface MidiFile {
   division: number;
   trackNames: string[];
   notes: MidiNote[];
+  /** time-signature events in tick order; empty when the file has none (4/4 is then assumed) */
+  timeSignatures: TimeSignature[];
+  /** seconds from ticks through the file's tempo map */
+  seconds: (tick: number) => number;
 }
 
 interface RawEvent {
@@ -70,6 +84,7 @@ export function parseMidi(bytes: Uint8Array): MidiFile {
 
   const events: RawEvent[] = [];
   const trackNames: string[] = [];
+  const timeSignatures: TimeSignature[] = [];
   for (let t = 0; t < tracks; t += 1) {
     while (p < bytes.length && tag() !== 'MTrk') p += u32();
     const length = u32();
@@ -92,6 +107,8 @@ export function parseMidi(bytes: Uint8Array): MidiFile {
         if (type === 0x51 && len === 3) {
           events.push({ tick, track: t, kind: 'tempo', channel: 0, pitch: 0, velocity: 0,
             tempo: (bytes[p] << 16) | (bytes[p + 1] << 8) | bytes[p + 2] });
+        } else if (type === 0x58 && len >= 2) {
+          timeSignatures.push({ tick, numerator: bytes[p], denominator: 2 ** bytes[p + 1] });
         } else if (type === 0x03) {
           trackNames[t] = String.fromCharCode(...bytes.subarray(p, p + len));
         }
@@ -142,12 +159,13 @@ export function parseMidi(bytes: Uint8Array): MidiFile {
       const on = open.get(key)?.shift();
       if (on) {
         notes.push({ track: on.track, channel: on.channel, pitch: on.pitch, velocity: on.velocity,
-          start: seconds(on.tick), end: seconds(e.tick) });
+          start: seconds(on.tick), end: seconds(e.tick), startTick: on.tick, endTick: e.tick });
       }
     }
   }
   notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
-  return { format, division, trackNames, notes };
+  timeSignatures.sort((a, b) => a.tick - b.tick);
+  return { format, division, trackNames, notes, timeSignatures, seconds };
 }
 
 /** Frequency in hertz of a MIDI note number, equal temperament, A4 = 440 Hz. */
