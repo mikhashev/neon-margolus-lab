@@ -13,6 +13,7 @@ All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** 
 - Added a second RTL engine, `hardware/rtl/margolus_scan.v`, that keeps the lattice in memory and does each step as one scan over its row pairs, with the rule as an input; it matches `referenceEngine` in simulation from 2×4 to 64×64, and `hardware/rtl/nml_board_scan.v` runs the whole suite, every rule, from one bitstream. On both boards every line equals `scripts/board-run.ts` at 64×64, 128×128 and 256×256 (ADR-004).
 - Made a `start` raised in the same clock as `set_phase` step `margolus_scan.v` from the new phase instead of the old one; no top level did this yet, and the testbench now does it on its first step (Anti, team chat 123). The rebuilt 64×64 bitstream matches on both boards again.
 - Added `hardware/tang-nano-20k/capture.py`, which captures a board run with the board's UID at its head and logs every board action on the PC, since the board's USB bridge keeps no log: one line per load, UID check and capture, with the bitstream's sha256, the bytes read and the result. A UART that stays silent, or answers without the UID line, stops the run before the bitstream loads and records the port as the OS lists it. The log rotates (5 files of 1 MB) and lives outside the clone (Mike, team chat 124).
+- The commit-message hook now also passes a named reference with a colon or a plural (`Fixes: #7`, `issues #7`).
 
 ## [2.5.0] — 2026-12-08
 ### Hardening After Review, Glossary Names & Independent Lean Re-check

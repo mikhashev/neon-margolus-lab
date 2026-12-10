@@ -22,7 +22,8 @@ sentence.
 issue 112 of the public repository, and the numbers this team writes are messages
 of its internal chat, so the link points at nothing (Mike, 2026-12-10). Write
 `team chat 112`. A reference to a real issue or pull request names it: `issue #7`,
-`PR #7`, or a closing keyword such as `Fixes #7`.
+`PR #7`, or a closing keyword such as `Fixes #7`; a colon and a plural pass too
+(`Fixes: #7`, `issues #7`).
 
 **Private data is refused** in the message as it is in the diff
 (`private_data_check.py`), and a body over `BODY_LINES` lines warns: the body says why
@@ -55,7 +56,7 @@ QUOTED_CHAT = re.compile(
 ISSUE_REF = re.compile(r"(?<![\w&/#])#\d+\b")
 # The words that make a `#N` a reference to a real issue or pull request.
 NAMED_REF = re.compile(
-    r"(?i)\b(issue|PR|pull request|fix(es|ed)?|close[sd]?|resolve[sd]?)\s+$"
+    r"(?i)\b(issues?|PRs?|pull requests?|fix(es|ed)?|close[sd]?|resolve[sd]?):?\s+$"
 )
 
 

@@ -54,6 +54,13 @@ class CommitMessage(unittest.TestCase):
                 "Closes #3; resolved #4.\n")
         self.assertEqual(msg.chat_numbers(text), [])
 
+    def test_named_reference_with_a_colon_or_a_plural_passes(self):
+        text = "fix: x\n\nFixes: #12\nCloses: #13\nSee issues #7 and PRs #8.\n"
+        self.assertEqual(msg.chat_numbers(text), [])
+
+    def test_a_keyword_earlier_in_the_line_does_not_cover_a_later_number(self):
+        self.assertEqual(len(msg.chat_numbers("fix: issue tracker, see #12\n")), 1)
+
     def test_hash_inside_a_word_entity_or_url_passes(self):
         self.assertEqual(msg.chat_numbers("fix: C# 7, &#38; and https://x.org/a#12 and a##3\n"), [])
 
