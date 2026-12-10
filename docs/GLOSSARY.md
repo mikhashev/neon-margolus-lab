@@ -132,6 +132,18 @@ meanings.
 - **Meaning:** The integer number of particles in a fixed region Ω of the lattice at one step, $N_\Omega(t) = \sum_{(x,y)\in\Omega} c(x,y)$, between 0 and $|\Omega|$, taken step after step as a series. It is a count, not a density: the local density is $N_\Omega/|\Omega|$ and, where wanted, is given as its own field. The function `measureLocalParticleCount` in `src/core/observables.ts` returns `counts` (after 0 to `steps` forward steps, the region a rectangle that wraps across the torus) and `area`, and puts the engine back unless `restore` is false; it is not an agent protocol operation yet (Mike, team chat 156). `scripts/audification.ts` plays it as a WAV from the boards' start state and prints the hash a board's stream will be checked against. The integer is what a board computes without floating point, what goes into its sound by **audification**, and what is compared bit for bit with TypeScript. The whole-lattice count is `liveCount` in `src/core/engine.ts`. Name chosen over `regionDensitySeries`, which called a count a density and whose phrase "region density" the lattice-gas literature does not use (Anti, team chat 137; CC, team chat 139; Mike, team chat 140).
 - **Defined in:** spatial averages of the occupation numbers over a region give the coarse-grained ("meso-averaged") fields of lattice-gas hydrodynamics, Frisch, d'Humières, Hasslacher, Lallemand, Pomeau & Rivet (1987), *Complex Systems* 1, 649–707 ([W1600883793](https://openalex.org/W1600883793)), p. 676, "meso-averaged fields by taking spatial averages" (read by Anti, team chat 137); the local particle count is the sum such an average divides by the region's size.
 
+### fold
+
+- **Met in:** code
+- **Meaning:** The average of a series at each phase of a fixed period: for a series S(t) of K whole periods of length N, F(φ) = (1/K) Σ_k S(φ + kN), φ = 0..N−1. The lab folds the **local particle count** at the torus size N, one phase bin per step of the period (`scripts/local-count-periodic-part.ts`; `withoutPeriodicPart` in `scripts/waveguide-probe.ts` subtracts it). The variance of the fold over φ is the share of the series' variance in the exact lines k·rate/N, up to a fold-noise bias of order 1/K.
+- **Defined in:** "epoch folding" in Leahy, Darbro, Elsner, Weisskopf, Sutherland, Kahn & Grindlay (1983), *Astrophysical Journal* 266, 160–170, [doi:10.1086/160766](https://doi.org/10.1086/160766) ([W1993155883](https://openalex.org/W1993155883)), read in the ADS scan: "Our basic approach to epoch folding considers a data set of total length (including gaps) of T seconds, folded into n pulse phase bins at trial periods" (p. 163) and "the counts in each bin of a light curve obtained by folding at a given pulse period" (p. 170). Leahy et al. fold photon counts into bins at trial periods; the lab folds a count at a known period.
+
+### periodic part
+
+- **Met in:** code
+- **Meaning:** The part of a series that repeats exactly with a given period, estimated by its **fold**; what is left after subtracting it is the non-periodic part. For the hpp_gas local particle count at the torus size it is what the column-pair and row-pair sum swap of ADR-003 (item 2) carries, heard as the **torus tone**. `scripts/local-count-periodic-part.ts` measures it against a first-order model in the column and row sums under the region.
+- **Defined in:** the procedure is time domain averaging, which extracts the periodic waveform of a signal: McFadden (1987), "A revised model for the extraction of periodic waveforms by time domain averaging", *Mechanical Systems and Signal Processing* 1(1), 83–95, [doi:10.1016/0888-3270(87)90085-9](https://doi.org/10.1016/0888-3270(87)90085-9) ([W2065200290](https://openalex.org/W2065200290)), title and bibliographic record only (the paper is closed and was not read); the folded light curve of Leahy et al. (1983), [doi:10.1086/160766](https://doi.org/10.1086/160766), p. 170, read. "Part" is the code's plain word for that waveform; the literature's words are "periodic waveform" and the folded light curve, and they mean the same thing.
+
 ### component tracking
 
 - **Met in:** code, protocol
@@ -403,6 +415,12 @@ meanings.
 - **Met in:** code
 - **Meaning:** The signal that drives a **digital waveguide**: the initial contents of a string's delay line (a pluck or strike), or the noise added to the blowing pressure of a bore. In this lab an excitation can come from the gas, the **local particle count** of a region taken step by step, or from a pseudo-random generator; the waveguide probe compares the two by ear. The gas is an excitation here, not a model of the instrument's air or string.
 - **Defined in:** J. O. Smith III, *Physical Audio Signal Processing*, [The Karplus-Strong Algorithm](https://ccrma.stanford.edu/~jos/pasp/Karplus_Strong_Algorithm.html), on delay-line initial conditions of random numbers: "This is a very energetic excitation"; noise added to a flute model's drive: Chafe (1993), "Adding pulsed noise to a flute physical model", *J. Acoust. Soc. Am.* 94(3), 1833, [doi:10.1121/1.407784](https://doi.org/10.1121/1.407784) (abstract). "Breath noise" was proposed as a term (team chat 158) and is not used until a source that uses it is read.
+
+### torus tone
+
+- **Met in:** code, rules
+- **Meaning:** The lines at rate / N and its harmonics (732.4 Hz at N = 64 and 46,875 Hz) in the **audification** or **excitation** taken from an hpp_gas lattice of N×N: the **periodic part** of the **local particle count**, carried round the torus by the column-pair and row-pair sum swap of `ADR-003` item 2 and held by `tests/canonical-rules-and-circuits.test.ts`. A property of the rule and the torus, not of the instrument; a larger lattice lowers its share, and `withoutPeriodicPart` removes it (team chat 203–264).
+- **Defined in:** Project-coined: the sources read name the invariant behind it, not its sound. HPP "momentum is conserved along each horizontal and vertical line", Frisch, d'Humières, Hasslacher, Lallemand, Pomeau & Rivet (1987), *Complex Systems* 1, 649–707 ([W1600883793](https://openalex.org/W1600883793)), p. 654, read; a spurious invariant in that sense. No source read names the audible lines it leaves in a local count.
 
 ## Process
 
