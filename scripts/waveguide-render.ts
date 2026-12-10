@@ -16,7 +16,7 @@
  * give no values; the values used are chosen by ear. Both are off by default.
  *
  * With --string clavichord the string tracks are played by scripts/clavichord.ts, after
- * Välimäki, Laurson & Erkut (2003), with its shared soundbox sample.
+ * Välimäki, Laurson & Erkut (2003), each note with its own soundbox response.
  *
  * Tracks listed in --reed-tracks are played by the bore with a reed, the rest by the string. The gas
  * excitation is one long series of the local particle count (16x16 region of a 64x64 hpp_gas lattice
@@ -32,7 +32,7 @@
 import fs from 'node:fs';
 import { parseMidi, noteFrequency, type MidiFile, type MidiNote } from './midi.ts';
 import { RATE, gasExcitation, wav } from './waveguide-probe.ts';
-import { ALL_LAYERS, addClavichordNote, soundboxSample, type ClavichordLayers } from './clavichord.ts';
+import { ALL_LAYERS, addClavichordNote, type ClavichordLayers } from './clavichord.ts';
 
 const RELEASE_SECS = 0.05;
 const EXCITATION_SECS = 10;
@@ -135,11 +135,10 @@ export function render(
 ): number[] {
   const end = notes.reduce((a, n) => Math.max(a, n.end), 0);
   const mix = new Float64Array(Math.round((end + (string === 'clavichord' ? 5 : 1)) * RATE));
-  const soundbox = string === 'clavichord' ? soundboxSample(excitation, 12_345) : null;
   notes.forEach((note, k) => {
     const reed = reedTracks.has(note.track);
-    if (!reed && soundbox) {
-      addClavichordNote(mix, note, excitation, excitationOffset(k, 2000, excitation.length), soundbox, layers);
+    if (!reed && string === 'clavichord') {
+      addClavichordNote(mix, note, excitation, excitationOffset(k, 2000, excitation.length), layers);
       return;
     }
     const need = reed ? Math.round((note.end - note.start + 0.1) * RATE) : Math.round(RATE / noteFrequency(note.pitch)) + 1;

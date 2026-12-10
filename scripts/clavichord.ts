@@ -24,9 +24,12 @@
  *  - every excitation, soundbox and knock signal is made from the gas (the local particle count,
  *    standardised) instead of an inverse-filtered recording: EXCITATION_SECS, the window lengths and
  *    decays below are chosen by ear;
- *  - the soundbox sample is gas noise and two modes, 90 Hz and 340 Hz (the two modes the paper names
- *    in its measured spectrum, Figure 6), decaying by 60 dB in 5 s; its level SOUNDBOX_GAIN and the
- *    knock's KNOCK_GAIN were raised by about 17 dB after the layers were heard apart (team chat 183-184);
+ *  - the soundbox response is low-passed gas noise decaying by 60 dB in 5 s, drawn from a fresh place
+ *    in the gas for every note; the paper triggers one recorded sample, but one synthetic sample with
+ *    two pure modes (90 Hz and 340 Hz, the modes named for Figure 6), started every quarter second,
+ *    added up into a steady 340 Hz hum (team chat 186), so the modes are gone and no two notes share a
+ *    response; its level SOUNDBOX_GAIN and the knock's KNOCK_GAIN were raised by about 17 dB after the
+ *    layers were heard apart (team chat 183-184);
  *  - the gas excitation is low-pass filtered, one pole, its cut-off rising with velocity from
  *    EXCITATION_CUTOFF_LOW to EXCITATION_CUTOFF_HIGH: raw gas noise is white, and a white attack term
  *    made the clicks of team chat 183 (Smith, Physical Audio Signal Processing, on Karplus-Strong:
@@ -110,7 +113,7 @@ export function stringModel(
   return y;
 }
 
-/** The soundbox sample: gas noise and the 90 Hz and 340 Hz modes, down 60 dB in SOUNDBOX_SECS. */
+/** A soundbox response: low-passed gas noise, down 60 dB in SOUNDBOX_SECS. */
 export function soundboxSample(gas: readonly number[], offset: number): Float64Array {
   const n = Math.round(SOUNDBOX_SECS * RATE);
   const tau = SOUNDBOX_SECS / Math.log(1000);
@@ -119,9 +122,8 @@ export function soundboxSample(gas: readonly number[], offset: number): Float64A
   for (let i = 0; i < n; i += 1) {
     const t = i / RATE;
     lp += 0.05 * (gas[(offset + i) % gas.length] - lp);
-    const modes = Math.sin(2 * Math.PI * 90 * t) + 0.7 * Math.sin(2 * Math.PI * 340 * t);
     const fade = Math.min(1, i / (0.003 * RATE));
-    out[i] = fade * Math.exp(-t / tau) * (lp + 0.3 * modes);
+    out[i] = fade * Math.exp(-t / tau) * lp;
   }
   return out;
 }
@@ -149,8 +151,7 @@ export interface ClavichordParts {
 }
 
 /**
- * The strings and the release knock of one note; the soundbox sample is added by the caller, once
- * per note, so all notes share it as in the paper.
+ * The strings and the release knock of one note; addClavichordNote adds its soundbox response.
  */
 export function clavichordNote(note: MidiNote, gas: readonly number[], offset: number, glide = true): ClavichordParts {
   const f = noteFrequency(note.pitch);
@@ -204,13 +205,12 @@ export interface ClavichordLayers {
 
 export const ALL_LAYERS: ClavichordLayers = { attack: true, soundbox: true, knock: true };
 
-/** A note's strings and the chosen layers (attack, knock, shared soundbox), mixed in at its start. */
+/** A note's strings and the chosen layers (attack, knock, its own soundbox response), mixed in at its start. */
 export function addClavichordNote(
   mix: Float64Array,
   note: MidiNote,
   gas: readonly number[],
   offset: number,
-  soundbox: Float64Array,
   layers: ClavichordLayers = ALL_LAYERS,
 ): void {
   const at = Math.round(note.start * RATE);
@@ -223,6 +223,7 @@ export function addClavichordNote(
     for (let i = 0; i < parts.knock.length && at + parts.knockAt + i < mix.length; i += 1) mix[at + parts.knockAt + i] += parts.knock[i];
   }
   if (layers.soundbox) {
+    const soundbox = soundboxSample(gas, offset + 31_337);
     for (let i = 0; i < soundbox.length && at + i < mix.length; i += 1) mix[at + i] += SOUNDBOX_GAIN * velocity * soundbox[i];
   }
 }
@@ -252,7 +253,7 @@ async function main(argv: string[]): Promise<number> {
   const short = { ...held, end: 0.15 };
   const one = (note: MidiNote, exc: readonly number[]) => {
     const mix = new Float64Array(n);
-    addClavichordNote(mix, note, exc, 1000, soundboxSample(exc, 12_345));
+    addClavichordNote(mix, note, exc, 1000);
     return Array.from(mix);
   };
   const files: [string, number[]][] = [
