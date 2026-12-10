@@ -68,9 +68,14 @@ module tb_margolus_scan;
             tick;
             start = 1'b0;
             clocks = 1;
-            while (busy) begin
+            // Bounded, so an engine whose busy never drops fails instead of hanging the simulator.
+            while (busy && clocks <= H / 2 + 2) begin
                 tick;
                 clocks = clocks + 1;
+            end
+            if (busy) begin
+                $display("RTL FAIL: a step did not finish within %0d clocks", clocks);
+                $finish;
             end
             if (clocks != H / 2 + 2) begin
                 failures = failures + 1;

@@ -40,6 +40,18 @@ function hasTool(cmd: string, args: string[]): boolean {
   return res.status === 0;
 }
 
+// A simulation that never finishes must fail its test, not hang it: spawnSync blocks the test's own
+// timeout, so each run carries a limit just under that timeout (Zcode, team chat 126).
+const ENGINE_RUN_MS = 240_000;
+const BOARD_RUN_MS = 540_000;
+
+/** Runs a compiled simulation in dir and returns its output, with a note if it was stopped. */
+function simulate(cmd: string, args: string[], dir: string, limitMs: number): string {
+  const run = spawnSync(cmd, args, { cwd: dir, env: simEnv(), encoding: 'utf8', timeout: limitMs, killSignal: 'SIGKILL' });
+  const stopped = run.error ? `\nsimulation stopped after ${limitMs} ms: ${run.error.message}` : '';
+  return `${run.stdout ?? ''}${run.stderr ?? ''}${stopped}`;
+}
+
 const hasIverilog = hasTool('iverilog', ['-V']);
 // Verilator needs a C++ compiler and make to build its model; --binary fails without them.
 const hasVerilator =
@@ -123,8 +135,7 @@ function runIverilog(dir: string, params: Record<string, number>, bench: EngineB
     encoding: 'utf8',
   });
   if (compile.status !== 0) throw new Error(`iverilog failed:\n${compile.stdout}${compile.stderr}`);
-  const run = spawnSync('vvp', ['-n', 'tb.vvp'], { cwd: dir, env: simEnv(), encoding: 'utf8' });
-  return `${run.stdout}${run.stderr}`;
+  return simulate('vvp', ['-n', 'tb.vvp'], dir, ENGINE_RUN_MS);
 }
 
 function runVerilator(dir: string, params: Record<string, number>, bench: EngineBench = TORUS_BENCH): string {
@@ -135,8 +146,7 @@ function runVerilator(dir: string, params: Record<string, number>, bench: Engine
     { cwd: dir, env: simEnv(), encoding: 'utf8' },
   );
   if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
-  const run = spawnSync(path.join(dir, 'obj', `V${bench.top}`), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
-  return `${run.stdout}${run.stderr}`;
+  return simulate(path.join(dir, 'obj', `V${bench.top}`), [], dir, ENGINE_RUN_MS);
 }
 
 const CASES: Case[] = [
@@ -223,8 +233,7 @@ function runTop(sim: 'iverilog' | 'verilator', c: TopCase): string {
       const compile = spawnSync('iverilog', ['-g2005', '-o', 'top.vvp', ...p, RTL, TOP, TB_TOP], { cwd: dir, env: simEnv(), encoding: 'utf8' });
       if (compile.status !== 0) throw new Error(`iverilog failed:
 ${compile.stdout}${compile.stderr}`);
-      const run = spawnSync('vvp', ['-n', 'top.vvp'], { cwd: dir, env: simEnv(), encoding: 'utf8' });
-      return `${run.stdout}${run.stderr}`;
+      return simulate('vvp', ['-n', 'top.vvp'], dir, BOARD_RUN_MS);
     }
     const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
     const build = spawnSync(
@@ -234,8 +243,7 @@ ${compile.stdout}${compile.stderr}`);
     );
     if (build.status !== 0) throw new Error(`verilator failed:
 ${build.stdout}${build.stderr}`);
-    const run = spawnSync(path.join(dir, 'obj', 'Vtb_board_run'), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
-    return `${run.stdout}${run.stderr}`;
+    return simulate(path.join(dir, 'obj', 'Vtb_board_run'), [], dir, BOARD_RUN_MS);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -302,8 +310,7 @@ function runSuite(
         encoding: 'utf8',
       });
       if (compile.status !== 0) throw new Error(`iverilog failed:\n${compile.stdout}${compile.stderr}`);
-      const run = spawnSync('vvp', ['-n', 'suite.vvp'], { cwd: dir, env: simEnv(), encoding: 'utf8' });
-      return `${run.stdout}${run.stderr}`;
+      return simulate('vvp', ['-n', 'suite.vvp'], dir, BOARD_RUN_MS);
     }
     const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
     const build = spawnSync(
@@ -312,8 +319,7 @@ function runSuite(
       { cwd: dir, env: simEnv(), encoding: 'utf8' },
     );
     if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
-    const run = spawnSync(path.join(dir, 'obj', `V${top}`), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
-    return `${run.stdout}${run.stderr}`;
+    return simulate(path.join(dir, 'obj', `V${top}`), [], dir, BOARD_RUN_MS);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
