@@ -11,7 +11,7 @@ Raw captures from the boards' UART (115200 baud, 8N1), kept as evidence for ADR-
 
 The probe-to-board mapping was set by loading the lab's flash UID reader on each probe and reading the ID on each port; the IDs match the table of 2026-10-20.
 
-## Single run (`hardware/rtl/nml_board_run.v`, commit `73df194`)
+## Single run (`hardware/rtl/nml_board_run.v`, commit `f5af6a8`)
 
 `hpp_gas`, 32×32, seed `0x2545f491`, phase 0, 1000 steps forward and back. Bitstream sha256 `7f5a2c31f259df0000dbd417cf561f98180a62548ecc33f987ca768a8d66c67e`.
 
