@@ -5,7 +5,7 @@
  * the gas gives each note's excitation, and no two notes share one, so no two strikes sound alike.
  *
  *   node scripts/waveguide-render.ts <file.mid> --out <file.wav> [--reed-tracks 1,2] [--secs <limit>]
- *        [--string karplus|clavichord]
+ *        [--string karplus|clavichord] [--layers attack,soundbox,knock]
  *
  * With --string clavichord the string tracks are played by scripts/clavichord.ts, after
  * Välimäki, Laurson & Erkut (2003), with its shared soundbox sample.
@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import { parseMidi, noteFrequency, type MidiNote } from './midi.ts';
 import { RATE, gasExcitation, wav } from './waveguide-probe.ts';
-import { addClavichordNote, soundboxSample } from './clavichord.ts';
+import { ALL_LAYERS, addClavichordNote, soundboxSample, type ClavichordLayers } from './clavichord.ts';
 
 const RELEASE_SECS = 0.05;
 const EXCITATION_SECS = 10;
@@ -83,6 +83,7 @@ export function render(
   reedTracks: ReadonlySet<number>,
   excitation: readonly number[],
   string: 'karplus' | 'clavichord' = 'karplus',
+  layers: ClavichordLayers = ALL_LAYERS,
 ): number[] {
   const end = notes.reduce((a, n) => Math.max(a, n.end), 0);
   const mix = new Float64Array(Math.round((end + (string === 'clavichord' ? 5 : 1)) * RATE));
@@ -90,7 +91,7 @@ export function render(
   notes.forEach((note, k) => {
     const reed = reedTracks.has(note.track);
     if (!reed && soundbox) {
-      addClavichordNote(mix, note, excitation, excitationOffset(k, 2000, excitation.length), soundbox);
+      addClavichordNote(mix, note, excitation, excitationOffset(k, 2000, excitation.length), soundbox, layers);
       return;
     }
     const need = reed ? Math.round((note.end - note.start + 0.1) * RATE) : Math.round(RATE / noteFrequency(note.pitch)) + 1;
@@ -119,7 +120,9 @@ function main(argv: string[]): number {
   const reedTracks = new Set(value('--reed-tracks', '').split(',').filter(Boolean).map(Number));
   const excitation = gasExcitation(EXCITATION_SECS * RATE);
   const string = value('--string', 'karplus') === 'clavichord' ? 'clavichord' : 'karplus';
-  fs.writeFileSync(out, wav(render(notes, reedTracks, excitation, string)));
+  const named = value('--layers', 'attack,soundbox,knock').split(',');
+  const layers = { attack: named.includes('attack'), soundbox: named.includes('soundbox'), knock: named.includes('knock') };
+  fs.writeFileSync(out, wav(render(notes, reedTracks, excitation, string, layers)));
   console.log(`${notes.length} notes, ${midi.trackNames.length} tracks, reed tracks [${[...reedTracks].join(',')}] -> ${out}`);
   return 0;
 }

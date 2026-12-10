@@ -129,7 +129,10 @@ export function knockSample(gas: readonly number[], offset: number): Float64Arra
 }
 
 export interface ClavichordParts {
+  /** the two string models' output */
   strings: Float64Array;
+  /** the attack-sharpness term of Equation 3, (gattack - 1) times the excitation */
+  attack: Float64Array;
   knock: Float64Array;
   /** where the knock starts, in samples from the note's start */
   knockAt: number;
@@ -165,25 +168,45 @@ export function clavichordNote(note: MidiNote, gas: readonly number[], offset: n
   const s2 = stringModel(in2, delay2, gloop, aloop, held);
 
   const strings = new Float64Array(total);
-  for (let i = 0; i < total; i += 1) strings[i] = OUTPUT_GAIN * (s1[i] + s2[i]) + (gattack - 1) * x[i] * INPUT_GAIN;
+  const attack = new Float64Array(total);
+  for (let i = 0; i < total; i += 1) {
+    strings[i] = OUTPUT_GAIN * (s1[i] + s2[i]);
+    attack[i] = (gattack - 1) * x[i] * INPUT_GAIN;
+  }
   const knock = knockSample(gas, offset + 7919);
-  return { strings, knock: knock.map((v) => KNOCK_GAIN * velocity * v), knockAt: held };
+  return { strings, attack, knock: knock.map((v) => KNOCK_GAIN * velocity * v), knockAt: held };
 }
 
-/** A note's strings, knock and the shared soundbox sample, mixed into `mix` at the note's start. */
+/** The layers of a clavichord note that can be heard apart (team chat 181). */
+export interface ClavichordLayers {
+  attack: boolean;
+  soundbox: boolean;
+  knock: boolean;
+}
+
+export const ALL_LAYERS: ClavichordLayers = { attack: true, soundbox: true, knock: true };
+
+/** A note's strings and the chosen layers (attack, knock, shared soundbox), mixed in at its start. */
 export function addClavichordNote(
   mix: Float64Array,
   note: MidiNote,
   gas: readonly number[],
   offset: number,
   soundbox: Float64Array,
+  layers: ClavichordLayers = ALL_LAYERS,
 ): void {
   const at = Math.round(note.start * RATE);
   const parts = clavichordNote(note, gas, offset);
   const velocity = note.velocity / 127;
-  for (let i = 0; i < parts.strings.length && at + i < mix.length; i += 1) mix[at + i] += parts.strings[i];
-  for (let i = 0; i < parts.knock.length && at + parts.knockAt + i < mix.length; i += 1) mix[at + parts.knockAt + i] += parts.knock[i];
-  for (let i = 0; i < soundbox.length && at + i < mix.length; i += 1) mix[at + i] += SOUNDBOX_GAIN * velocity * soundbox[i];
+  for (let i = 0; i < parts.strings.length && at + i < mix.length; i += 1) {
+    mix[at + i] += parts.strings[i] + (layers.attack ? parts.attack[i] : 0);
+  }
+  if (layers.knock) {
+    for (let i = 0; i < parts.knock.length && at + parts.knockAt + i < mix.length; i += 1) mix[at + parts.knockAt + i] += parts.knock[i];
+  }
+  if (layers.soundbox) {
+    for (let i = 0; i < soundbox.length && at + i < mix.length; i += 1) mix[at + i] += SOUNDBOX_GAIN * velocity * soundbox[i];
+  }
 }
 
 /**
