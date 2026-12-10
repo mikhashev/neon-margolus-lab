@@ -322,12 +322,50 @@ meanings.
 - **Meaning:** What an operation acts on: for example `current-field`, `session-ui`, `rule-ensemble-probe`. Paired with `usesCurrentField`, which says whether the loaded lattice is read at all.
 - **Defined in:** [public/agent-protocol.json](../public/agent-protocol.json) (every operation carries both); [AGENTS.md §4](../AGENTS.md#4-agent-protocol-contract-sync).
 
+## Hardware
+
+### FPGA board
+
+- **Met in:** rules, code
+- **Meaning:** One of the lab's two Sipeed Tang Nano 20K boards (Gowin GW2AR-18 FPGA), connected to the lab's PC and told apart by the Unique ID of their SPI flash, since both USB bridges report one serial number. In hardware text, code and `hardware/` file names, "board" means this, never the backlog (see **board** under Process).
+- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (D2, Consequences); [hardware/README.md](../hardware/README.md) ("Boards").
+
+### bitstream
+
+- **Met in:** rules, code
+- **Meaning:** The configuration file that turns the FPGA into a given circuit; for the GW2AR-18 a Gowin `.fs` file, built from `hardware/rtl/` by `hardware/tang-nano-20k/build.sh` (Yosys, nextpnr-himbaechel, `gowin_pack`) and loaded into the FPGA's SRAM by openFPGALoader. A board result names the sha256 of the bitstream it came from; the build is deterministic, so the hash can be rebuilt.
+- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (D2, D6); [hardware/runs/2026-12-10/README.md](../hardware/runs/2026-12-10/README.md) (hashes); vendor usage: Gowin UG290, *Gowin FPGA Products Programming and Configuration Guide*, chapter "Bitstream File Configuration"; [openFPGALoader, Gowin notes](https://trabucayre.github.io/openFPGALoader/vendors/gowin.html) (`.fs` loaded as is).
+
+### board run
+
+- **Met in:** code, rules
+- **Meaning:** One run of an RTL engine on an FPGA board: the board draws its start state from a seeded xorshift32 generator, steps N times forward and N times back, and sends three `stateHash` values over UART (start, after forward, after back), which `scripts/board-run.ts` recomputes with `MargolusEngine`. Lines start `NML0` for one run and `NML1 <run>` for a suite.
+- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (D4); [scripts/board-run.ts](../scripts/board-run.ts); [hardware/rtl/nml_board_run.v](../hardware/rtl/nml_board_run.v). Only source is this project's code and decision record.
+
+### suite
+
+- **Met in:** code, rules
+- **Meaning:** Several board runs in one bitstream, each with its own rule, seed, start phase and step count, printed one line per run and repeated; `BOARD_SUITE` lists the runs loaded on the boards. The ordinary software sense of a test suite, applied to board runs.
+- **Defined in:** [scripts/board-run.ts](../scripts/board-run.ts) (`BOARD_SUITE`, `expectedSuiteLines`); [hardware/rtl/nml_board_suite.v](../hardware/rtl/nml_board_suite.v). Only source is this project's code.
+
+### capture
+
+- **Met in:** rules, code
+- **Meaning:** The raw bytes read from a board's UART during a board run, saved unedited as evidence; to tie it to its board, it begins with the last line of the flash Unique ID reader loaded on the same probe just before. Kept under `hardware/runs/<date>/` and re-checked by `tests/board-runs.test.ts`.
+- **Defined in:** [hardware/runs/2026-12-10/README.md](../hardware/runs/2026-12-10/README.md); [hardware/README.md](../hardware/README.md). Only source is this project's records.
+
+### scan
+
+- **Met in:** rules, code
+- **Meaning:** One updating pass of an engine that keeps the lattice in memory and updates it piece by piece: data is read in a fixed scan order, passed through the rule table, and written back where it came from. For the Margolus engine in block RAM one scan over the row pairs of the current partition is one **step**. Chosen over "band of rows" (CC, team chat #110), which the literature does not use for this.
+- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (Consequences); primary literature: Margolus (1995), "CAM-8: a computer architecture based on cellular automata", [arXiv:comp-gas/9509001](https://arxiv.org/abs/comp-gas/9509001), section 2.1: "the parameters of the next updating scan of the space", "accessed continuously in a predictable and optimized scan order", "Data comes out of the cell-array, is passed through a lookup table, and put back exactly where it came from."
+
 ## Process
 
 ### board
 
 - **Met in:** rules
-- **Meaning:** The non-public `.board/backlog.md` in a team clone: one entry per `###` heading, status by section, closure with evidence; closed entries move to `.board/backlog_closed.md`. Gitignored, so repository search does not see it.
+- **Meaning:** The non-public `.board/backlog.md` in a team clone: one entry per `###` heading, status by section, closure with evidence; closed entries move to `.board/backlog_closed.md`. Gitignored, so repository search does not see it. Not the FPGA board (see **FPGA board** under Hardware).
 - **Defined in:** [AGENTS.md §6, §7](../AGENTS.md#7-the-chain-vision-roadmap-decisions-backlog); format: dpc-messenger `docs/BACKLOG_FORMAT.md`.
 
 ### axis
