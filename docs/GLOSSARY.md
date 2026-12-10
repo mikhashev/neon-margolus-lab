@@ -375,7 +375,7 @@ meanings.
 ### board run request
 
 - **Met in:** rules
-- **Meaning:** The message the PC sends a board over its UART to start one **board run** with the **run parameters** it carries, instead of the run being fixed when the bitstream is built. Its byte format, the board's answer and its errors are the contract in [hardware/board-run-request.md](../hardware/board-run-request.md) (draft for review; ROADMAP Phase 10 item 3).
+- **Meaning:** The message the PC sends a board over its UART to start one **board run** with the **run parameters** it carries, instead of the run being fixed when the bitstream is built. Its byte format, the board's answer and its errors are the contract in [hardware/board-run-request.md](../hardware/board-run-request.md) (reviewed by Anti and Zcode, team chat 143 and 145; ROADMAP Phase 10 item 3).
 - **Defined in:** [hardware/board-run-request.md](../hardware/board-run-request.md). Only source is this project's records: the name is built from **board run** (Anti, team chat 137; CC, team chat 139; Mike, team chat 140).
 
 ### run parameters
