@@ -342,8 +342,9 @@ describe('RTL board suite against MargolusEngine (ADR-004)', () => {
 
 // The suite on the scan engine (hardware/rtl/nml_board_scan.v): all runs of every rule share one
 // bitstream, since the scan engine reads its rule when a step starts. At 16x8 with short step
-// counts, and at the boards' 64x64 with the board's own 1001-step runs (the 100,001-step runs take
-// too long to simulate here; the board checks them).
+// counts, at the boards' 64x64 with the board's own 1001-step runs, and under Verilator the whole
+// board suite, 100,001-step runs included, at 128x128, so the long runs have a check that does not
+// depend on the boards (about 40 s; 256x256 would add about 130 s; Mike, team chat 128).
 const BOARD_SHORT_RUNS = BOARD_SUITE.filter((r) => r.steps === 1001);
 
 describe('RTL scan suite against MargolusEngine (ADR-004)', () => {
@@ -362,6 +363,12 @@ describe('RTL scan suite against MargolusEngine (ADR-004)', () => {
         const out = runSuite(sim, SCAN_SUITE, BOARD_SHORT_RUNS, 64, 64);
         const lines = out.match(/NML1 [0-9a-f]{2} [0-9a-f]{16} [0-9a-f]{16} [0-9a-f]{16}/g) ?? [];
         expect(lines, out).toEqual(expectedSuiteLines(BOARD_SHORT_RUNS, 64, 64));
+      }, 600_000);
+
+      it.skipIf(sim !== 'verilator')('prints the board lines of the whole board suite on 128x128', () => {
+        const out = runSuite(sim, SCAN_SUITE, BOARD_SUITE, 128, 128);
+        const lines = out.match(/NML1 [0-9a-f]{2} [0-9a-f]{16} [0-9a-f]{16} [0-9a-f]{16}/g) ?? [];
+        expect(lines, out).toEqual(expectedSuiteLines(BOARD_SUITE, 128, 128));
       }, 600_000);
     });
   }
