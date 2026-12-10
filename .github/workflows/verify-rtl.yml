@@ -16,6 +16,8 @@ on:
       - 'tests/rtl-engine.test.ts'
       - 'scripts/board-run.ts'
       - 'src/core/engine.ts'
+      - 'src/core/submission.ts'
+      - 'src/core/prng.ts'
       - '.github/workflows/verify-rtl.yml'
   workflow_dispatch:
 

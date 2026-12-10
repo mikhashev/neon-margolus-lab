@@ -34,8 +34,9 @@ function hasTool(cmd: string, args: string[]): boolean {
 }
 
 const hasIverilog = hasTool('iverilog', ['-V']);
-// Verilator needs a C++ compiler to build its model; --binary fails early without one.
-const hasVerilator = hasTool('verilator', ['--version']) && hasTool('g++', ['--version']);
+// Verilator needs a C++ compiler and make to build its model; --binary fails without them.
+const hasVerilator =
+  hasTool('verilator', ['--version']) && hasTool('g++', ['--version']) && hasTool('make', ['--version']);
 
 /** Hex of W*H bits, cell (x, y) = bit y*W + x, most significant nibble first. */
 function stateHex(cells: Uint8Array): string {
@@ -123,8 +124,11 @@ const CASES: Case[] = [
 ];
 
 describe('RTL Margolus engine against referenceEngine (ADR-004)', () => {
-  it('has a simulator, or is allowed to skip', () => {
-    if (REQUIRE) expect(hasIverilog || hasVerilator, 'NEON_REQUIRE_RTL=1 but no simulator found').toBe(true);
+  it('has both simulators when CI requires them, or is allowed to skip', () => {
+    if (REQUIRE) {
+      expect(hasIverilog, 'NEON_REQUIRE_RTL=1 but Icarus Verilog was not found').toBe(true);
+      expect(hasVerilator, 'NEON_REQUIRE_RTL=1 but Verilator (with g++ and make) was not found').toBe(true);
+    }
   });
 
   for (const [name, available, run] of [
@@ -185,6 +189,8 @@ ${build.stdout}${build.stderr}`);
 
 const TOP_CASES: TopCase[] = [
   { width: 16, height: 8, steps: 20 },
+  // An odd count ends forward on phase 1, so the phase byte of the hash is checked as 1 too (Zcode #101).
+  { width: 16, height: 8, steps: 21 },
   { width: 32, height: 32, steps: 1000 }, // the board's own parameters
 ];
 

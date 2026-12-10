@@ -16,7 +16,7 @@ RTL for running the Margolus engine on FPGA boards (ROADMAP Phase 10, [ADR-004](
 NEON_OSS_CAD_SUITE=/path/to/oss-cad-suite npx vitest run tests/rtl-engine.test.ts
 ```
 
-Verilator needs a C++ compiler and `make` to build its model, so on Windows the Verilator half skips unless both are on `PATH`.
+Verilator needs a C++ compiler and `make` to build its model; the test looks for `g++` and `make`, so on Windows the Verilator half skips unless both are on `PATH`.
 
 ## Boards
 
