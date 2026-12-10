@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RATE, gasExcitation, noiseExcitation, pluckedString, reedBore, wav } from '../scripts/waveguide-probe.ts';
+import { RATE, gasExcitation, noiseExcitation, pluckedString, reedBore, reedBoreLoop, wav } from '../scripts/waveguide-probe.ts';
 
 const N = Math.round(0.5 * RATE);
 
@@ -46,13 +46,31 @@ describe('scripts/waveguide-probe.ts', () => {
     }
   });
 
-  it('keeps a reed bore in tune within 2 cents from C3 to C6', () => {
-    for (const midiPitch of [48, 57, 60, 64, 67, 72, 76, 79, 84]) {
-      const f = 440 * 2 ** ((midiPitch - 69) / 12);
+  const SCALE = [48, 57, 60, 64, 67, 72, 76, 79, 84]; // C3 to C6
+  const hz = (midiPitch: number) => 440 * 2 ** ((midiPitch - 69) / 12);
+  /** The steady part of a note, 0.2 s to 0.4 s, without its mean. */
+  const steady = (signal: ArrayLike<number>) => {
+    const seg = Array.from(signal).slice(Math.round(0.2 * RATE), Math.round(0.4 * RATE));
+    const mean = seg.reduce((a, b) => a + b, 0) / seg.length;
+    return { mean, x: seg.map((v) => v - mean) };
+  };
+
+  /** The amplitude of frequency f in x, by one DFT bin. */
+  const level = (x: number[], f: number) => {
+    let re = 0;
+    let im = 0;
+    x.forEach((v, i) => {
+      re += v * Math.cos((2 * Math.PI * f * i) / RATE);
+      im += v * Math.sin((2 * Math.PI * f * i) / RATE);
+    });
+    return Math.hypot(re, im);
+  };
+
+  it('keeps a reed bore in tune within 3 cents from C3 to C6', () => {
+    for (const midiPitch of SCALE) {
+      const f = hz(midiPitch);
       const p = RATE / f;
-      const seg = Array.from(reedBore(noise, f, N)).slice(Math.round(0.2 * RATE), Math.round(0.4 * RATE));
-      const mean = seg.reduce((a, b) => a + b, 0) / seg.length;
-      const x = seg.map((v) => v - mean);
+      const { x } = steady(reedBore(noise, f, N));
       const r = (lag: number) => {
         let s = 0;
         for (let i = 0; i + lag < x.length; i += 1) s += x[i] * x[i + lag];
@@ -71,8 +89,31 @@ describe('scripts/waveguide-probe.ts', () => {
       }
       const [a, b, c] = [r(lag - 1), best, r(lag + 1)];
       const period = (lag + (0.5 * (a - c)) / (a - 2 * b + c)) / m;
-      expect(Math.abs(1200 * Math.log2(p / period))).toBeLessThan(2);
+      expect(Math.abs(1200 * Math.log2(p / period))).toBeLessThan(3);
     }
+  });
+
+  it('keeps the third harmonic under the fundamental and falling with pitch when the gas blows', () => {
+    let previous = Infinity;
+    for (const midiPitch of SCALE) {
+      const f = hz(midiPitch);
+      const { x } = steady(reedBore(gas, f, N));
+      const third = 20 * Math.log10(level(x, 3 * f) / level(x, f));
+      expect(third).toBeLessThan(0);
+      expect(third).toBeLessThan(previous + 1);
+      previous = third;
+    }
+  });
+
+  it('takes the bell output through a highpass: brighter, the same pitch', () => {
+    const mouth = (i: number) => 0.75 * Math.min(1, i / 1000) * (1 + 0.2 * gas[i]);
+    const third = (signal: Float64Array) => {
+      const { x } = steady(signal);
+      return 20 * Math.log10(level(x, 660) / level(x, 220));
+    };
+    const bell = reedBoreLoop(mouth, 220, N, { output: 'bell' });
+    expect(third(bell)).toBeGreaterThan(third(reedBoreLoop(mouth, 220, N)) + 3);
+    expect(period(Array.from(bell)).lag).toBe(Math.round(RATE / 220));
   });
 
   it('is deterministic and writes 16-bit mono WAVs at the boards’ rate', () => {

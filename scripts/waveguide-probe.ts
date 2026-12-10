@@ -15,11 +15,23 @@
  * samples filled with the first samples of the excitation, fed back through a two-point average and
  * a loss factor of 0.996.
  *
- * Bore with a reed: a delay line of rate / pitch / 2 - 0.5 samples (fractional), closed at the reed, as in the
- * single-reed bore models of the physical-modelling literature (after Cook 1992 and Smith 1992). The
- * mouth pressure is an envelope plus 0.2 x excitation; the pressure difference across the reed sets a
- * reflection coefficient, clamp(0.7 - 0.3 x difference, -1, 1); the far end reflects -0.95 times the
- * two-point average. The constants were picked to make the probe sound, not taken from a source.
+ * Bore with a reed (reedBoreLoop; Mike, team chat 191-193), from two sources read for it:
+ *  - Smith, Physical Audio Signal Processing, CCRMA online, section "Single-Reed Instruments" and its
+ *    subsections: one delay line holding the round trip; the reed as a reflection coefficient read
+ *    from a "reed table", 1 - m (hdc - hdp) clipped at 1 when the reed shuts ("Embouchure and reed
+ *    stiffness correspond to the choice of offset hdc and slope m"; no values given there); a one-pole
+ *    reflection filter H(z) = (1 + a1) / (1 + a1 z^-1) that "implements the bell or tone-hole losses
+ *    as well as the round-trip attenuation losses", a1 = -0.642 (sample rate not stated; used at RATE
+ *    unchanged), with vibrato as a1(t) = -0.642 + Av sin(2 pi fv t), Av = 0.03, fv = 5 Hz; the open end
+ *    reflects with a sign inversion; the bell's output filter "is highpass, and power complementary
+ *    with respect to the bell reflection filter", for pressure H_t = 1 + H_r, here 1 - H(z);
+ *  - the STK Clarinet (Cook & Scavone, github.com/thestk/stk, Clarinet.h/.cpp and ReedTable.h):
+ *    reed table offset 0.7 and slope -0.3, clipped to [-1, 1]; breath pressure the envelope times
+ *    (1 + 0.2 x noise); the delay set to half a period minus the filter's phase delay at the pitch.
+ * Ours: the noise is the gas excitation; the delay is read through a third-order Lagrange
+ * interpolator (STK interpolates linearly); `output: 'bell'` takes the bell's highpass, which Smith's
+ * own implementation leaves out ("There is no transmission filter or tone-hole modeling"), so both
+ * are offered and the choice is made by ear. Tone holes and the register hole are not modelled.
  *
  * Every WAV is normalised to the same peak, 0.9 of full scale, 16-bit mono at RATE.
  */
@@ -82,31 +94,50 @@ export function lagrange3(d: number): [number, number, number, number] {
   ];
 }
 
+/** Smith's reflection-filter coefficient, the reed table of the STK Clarinet, and Smith's vibrato. */
+export const REED = { a1: -0.642, tableOffset: 0.7, tableSlope: -0.3, vibratoDepth: 0.03, vibratoHz: 5 } as const;
+
+export interface ReedBoreOptions {
+  /** 'bore': the wave arriving back at the reed; 'bell': that wave through the bell's highpass 1 - H(z). */
+  output?: 'bore' | 'bell';
+  /** Smith's vibrato depth Av on a1, 0 for none. */
+  vibratoDepth?: number;
+}
+
 /**
- * The bore loop shared by the probe and the renderer, driven by the mouth pressure `mouth(i)`.
+ * The bore loop shared by the probe and the renderer, driven by the mouth pressure `mouth(i)` (see
+ * the head of this file for the sources).
  *
  * One period is two passes through the bore: the open end inverts the wave, the reed does not. Each
- * pass is the delay D plus the half sample the two-point average adds, so D = rate / pitch / 2 - 0.5,
- * read through a third-order Lagrange fractional delay. A delay rounded to whole samples, and the
- * half sample left out, put notes up to 46 cents flat (team chat 192).
+ * pass is the delay D plus the phase delay of H(z) at the pitch, so D = rate / pitch / 2 minus that,
+ * read through a third-order Lagrange fractional delay. A delay rounded to whole samples, with the
+ * filter's delay left out, put notes up to 46 cents flat (team chat 192).
  */
-export function reedBoreLoop(mouth: (i: number) => number, pitch: number, samples: number): Float64Array {
-  const d = Math.max(2, RATE / pitch / 2 - 0.5);
+export function reedBoreLoop(
+  mouth: (i: number) => number,
+  pitch: number,
+  samples: number,
+  options: ReedBoreOptions = {},
+): Float64Array {
+  const { output = 'bore', vibratoDepth = 0 } = options;
+  const w = (2 * Math.PI * pitch) / RATE;
+  const filterDelay = Math.atan2(-REED.a1 * Math.sin(w), 1 + REED.a1 * Math.cos(w)) / w;
+  const d = Math.max(2, RATE / pitch / 2 - filterDelay);
   const l = Math.floor(d - 1);
   const [h0, h1, h2, h3] = lagrange3(d - l);
   const into = new Float64Array(samples);
   const out = new Float64Array(samples);
   const at = (j: number) => (j >= 0 ? into[j] : 0);
-  let last = 0;
+  let filtered = 0;
   for (let i = 0; i < samples; i += 1) {
     const boreOut = h0 * at(i - l) + h1 * at(i - l - 1) + h2 * at(i - l - 2) + h3 * at(i - l - 3);
-    const reflected = -0.95 * 0.5 * (boreOut + last);
-    last = boreOut;
+    const a1 = REED.a1 + vibratoDepth * Math.sin((2 * Math.PI * REED.vibratoHz * i) / RATE);
+    filtered = (1 + a1) * boreOut - a1 * filtered;
     const p = mouth(i);
-    const difference = reflected - p;
-    const r = Math.max(-1, Math.min(1, 0.7 - 0.3 * difference));
+    const difference = -filtered - p;
+    const r = Math.max(-1, Math.min(1, REED.tableOffset + REED.tableSlope * difference));
     into[i] = p + difference * r;
-    out[i] = boreOut;
+    out[i] = output === 'bore' ? boreOut : boreOut - filtered;
   }
   return out;
 }

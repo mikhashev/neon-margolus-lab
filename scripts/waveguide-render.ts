@@ -6,7 +6,7 @@
  *
  *   node scripts/waveguide-render.ts <file.mid> --out <file.wav> [--reed-tracks 1,2] [--secs <limit>]
  *        [--string karplus|clavichord] [--layers attack,soundbox,knock]
- *        [--downbeat-delay <beats>] [--release-jitter <secs>]
+ *        [--downbeat-delay <beats>] [--release-jitter <secs>] [--reed-output bore|bell]
  *
  * --downbeat-delay holds each bar's first beat a little longer: notes after it are delayed by that
  * fraction of a beat, falling to nothing at the bar's end, so the downbeat stands apart from the notes
@@ -26,15 +26,21 @@
  * adds half a sample), filled with the note's excitation scaled by its velocity; loss 0.996 per pass
  * while the key is down and 0.7 after it is released, so a released note falls to 1% within about
  * 13 passes (60 ms at 220 Hz); the voice ends 20 passes after the release.
- * Reed voice: the bore of scripts/waveguide-probe.ts with the mouth pressure held for the note and
- * released over 50 ms. The mix is normalised to a peak of 0.9.
+ * Reed voice: the bore of scripts/waveguide-probe.ts (after Smith's PASP and the STK Clarinet) with
+ * Smith's vibrato and the mouth pressure held for the note and released over 50 ms; --reed-output
+ * bell takes the sound through the bell's highpass instead of the wave inside the bore. The mix is normalised to a peak of 0.9.
  */
 import fs from 'node:fs';
 import { parseMidi, noteFrequency, type MidiFile, type MidiNote } from './midi.ts';
-import { RATE, gasExcitation, reedBoreLoop, wav } from './waveguide-probe.ts';
+import { REED, RATE, gasExcitation, reedBoreLoop, wav, type ReedBoreOptions } from './waveguide-probe.ts';
 import { ALL_LAYERS, addClavichordNote, type ClavichordLayers } from './clavichord.ts';
 
 const RELEASE_SECS = 0.05;
+/**
+ * The bell's highpass leaves about 1/7 of the bore's level at C5 (rms 0.076 against 0.543); this
+ * chosen gain puts a bell melody back at the bore's level against the strings.
+ */
+const BELL_GAIN = 7;
 const EXCITATION_SECS = 10;
 
 /** Where note k takes its excitation in a series of `length`: spread by a large odd stride. */
@@ -61,7 +67,12 @@ export function stringVoice(note: MidiNote, excitation: readonly number[], offse
   return out;
 }
 
-export function reedVoice(note: MidiNote, excitation: readonly number[], offset: number): Float64Array {
+export function reedVoice(
+  note: MidiNote,
+  excitation: readonly number[],
+  offset: number,
+  output: ReedBoreOptions['output'] = 'bore',
+): Float64Array {
   const held = Math.round((note.end - note.start) * RATE);
   const release = Math.round(RELEASE_SECS * RATE);
   const attack = Math.round(0.02 * RATE);
@@ -70,7 +81,9 @@ export function reedVoice(note: MidiNote, excitation: readonly number[], offset:
     const envelope = level * Math.max(0, Math.min(1, i / attack, i < held ? 1 : 1 - (i - held) / release));
     return envelope * (1 + 0.2 * excitation[(offset + i) % excitation.length]);
   };
-  return reedBoreLoop(mouth, noteFrequency(note.pitch), held + 2 * release);
+  const voice = reedBoreLoop(mouth, noteFrequency(note.pitch), held + 2 * release, { output, vibratoDepth: REED.vibratoDepth });
+  if (output === 'bell') for (let i = 0; i < voice.length; i += 1) voice[i] *= BELL_GAIN;
+  return voice;
 }
 
 export interface TimingOptions {
@@ -119,6 +132,7 @@ export function render(
   excitation: readonly number[],
   string: 'karplus' | 'clavichord' = 'karplus',
   layers: ClavichordLayers = ALL_LAYERS,
+  reedOutput: ReedBoreOptions['output'] = 'bore',
 ): number[] {
   const end = notes.reduce((a, n) => Math.max(a, n.end), 0);
   const mix = new Float64Array(Math.round((end + (string === 'clavichord' ? 5 : 1)) * RATE));
@@ -130,7 +144,7 @@ export function render(
     }
     const need = reed ? Math.round((note.end - note.start + 0.1) * RATE) : Math.round(RATE / noteFrequency(note.pitch)) + 1;
     const offset = excitationOffset(k, Math.min(need, excitation.length - 1), excitation.length);
-    const voice = reed ? reedVoice(note, excitation, offset) : stringVoice(note, excitation, offset);
+    const voice = reed ? reedVoice(note, excitation, offset, reedOutput) : stringVoice(note, excitation, offset);
     const at = Math.round(note.start * RATE);
     for (let i = 0; i < voice.length && at + i < mix.length; i += 1) mix[at + i] += voice[i];
   });
@@ -161,7 +175,8 @@ function main(argv: string[]): number {
   const string = value('--string', 'karplus') === 'clavichord' ? 'clavichord' : 'karplus';
   const named = value('--layers', 'attack,soundbox,knock').split(',');
   const layers = { attack: named.includes('attack'), soundbox: named.includes('soundbox'), knock: named.includes('knock') };
-  fs.writeFileSync(out, wav(render(notes, reedTracks, excitation, string, layers)));
+  const reedOutput = value('--reed-output', 'bore') === 'bell' ? 'bell' : 'bore';
+  fs.writeFileSync(out, wav(render(notes, reedTracks, excitation, string, layers, reedOutput)));
   console.log(`${notes.length} notes, ${midi.trackNames.length} tracks, reed tracks [${[...reedTracks].join(',')}] -> ${out}`);
   return 0;
 }
