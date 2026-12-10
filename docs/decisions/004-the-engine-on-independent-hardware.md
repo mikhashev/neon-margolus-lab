@@ -1,7 +1,7 @@
 ---
 adr: 004
 title: "The engine on independent hardware: RTL in hardware/, checked bit for bit against referenceEngine"
-status: proposed
+status: accepted
 date: 2026-12-10
 axis: proof, measurement
 deciders: [Mike]
@@ -15,7 +15,7 @@ session: "Neon Margolus Lab group chat, 2026-12-08 to 2026-12-10"
 
 # ADR-004: The engine on independent hardware
 
-> **Drafted by CC, 2026-12-10, on Mike's word (team chat `#80`), from his decisions in `#205`, `#209`, `#273`, `#74` and `#78`.**
+> **Drafted by CC, 2026-12-10, on Mike's word (team chat `#80`), from his decisions in `#205`, `#209`, `#273`, `#74` and `#78`. Accepted by Mike the same day (team chat 133), after D2–D6 had run on both boards.**
 
 ## Context and Problem Statement
 
@@ -58,4 +58,7 @@ OSS CAD Suite (Yosys, nextpnr-himbaechel with Apicula's Gowin database, `gowin_p
 - Earlier board work (the lab's hardware notes of 2026-10-20, outside this repository) is reused, not repeated: the same OSS CAD Suite build loaded a blinky into SRAM; both boards' factory flash was dumped twice with matching hashes; the boards are told apart only by their SPI flash Unique ID (both USB bridges report the same serial), read by a small SRAM-only bitstream; transmit from the FPGA to the PC over the bridge's UART works, receive was never tested. Rules carried over: `openFPGALoader --detect -f` and any flash access erase the loaded design, so they are not run during an experiment; the S1/S2 buttons are not used (pin 88 is also a configuration pin); boards go into the PC's rear ports without a hub.
 - Resolved on the board side (2026-12-10): with both boards connected, `openFPGALoader --scan-usb` saw two FTDI devices `0403:6010` but could not open them (`Entity not found`); Windows listed the JTAG interface of both under the vendor FTDI driver, so the WinUSB driver set on 2026-10-20 did not cover the ports they were in. Mike set WinUSB on interface 0 of both with Zadig (`#86`–`#92`); since then each load names its board by bus and device number (board 1 at `001:001` with COM6, board 2 at `003:001` with COM4, told apart by their flash UID).
 - The board run needs its initial state without the PC sending it (receive is unproven): an on-chip generator seeded by a constant, mirrored in TypeScript. The engine's state is set by an explicit load; the sequencer, the generator and the UART start from their declared values, which the Gowin flow keeps after configuration (set-type flip-flops for initial ones, Zcode `#101`), so simulation and board start alike.
-- Status stays `proposed` until Mike accepts it.
+- The `start`/`set_phase` contract of the scan engine (2026-12-10, Anti, team chat 123): a step started in the same clock as `set_phase` runs from the new phase, so a controller that sets the phase and starts in one clock gets the step it asked for; the testbench's first step does exactly that. The 64×64 bitstream rebuilt after the change passes on both boards (`hardware/runs/2026-12-10/`, "64×64 again").
+- The long runs are checked without the boards (2026-12-10, Mike, team chat 128): CI runs the whole board suite, 100,001-step runs included, on the scan engine at 128×128 under Verilator, about 40 s. 256×256 stays a board-only check (about 130 s more in CI). The time limit of every simulation is set just under its test's timeout, so an engine that never finishes a step fails the test instead of hanging it (Zcode, team chat 126).
+- Captures and their log (2026-12-10, Mike, team chat 124): the board's USB bridge keeps no log, so `hardware/tang-nano-20k/capture.py` takes every capture, with the board's UID at its head, and logs each load, UID check and capture on the PC (rotated, outside the clone). A UART that sends no UID line stops the run before the bitstream loads. If the silence recurs, a USB trace of the bridge is the next step, and installing its capture driver is a USB-driver change on the PC, so it waits for Mike's word (D2).
+- Still open under this record: the boards receive nothing over UART, so a run's rule, seed, phase and step count are build parameters (ROADMAP Phase 10 item 3), and the sound half has not started (items 1 and 4).
