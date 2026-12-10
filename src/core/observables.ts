@@ -412,3 +412,82 @@ export function measureTrajectory(
     samples,
   };
 }
+
+/** A rectangle of the torus: its corner cell and its size; it wraps across the edges. */
+export interface LatticeRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface LocalParticleCountResult {
+  region: LatticeRegion;
+  /** cells in the region */
+  area: number;
+  steps: number;
+  /** counts[t] is the number of particles in the region after t forward steps, t = 0..steps */
+  counts: number[];
+  restored: boolean;
+}
+
+export const LOCAL_PARTICLE_COUNT_MAX_STEPS = 1_000_000;
+
+/**
+ * The local particle count (docs/GLOSSARY.md): the integer number of particles in `region` at the
+ * current state and after each of `steps` forward steps. It is a count, not a density; the local
+ * density is counts[t] / area. The region is a rectangle that wraps across the torus. With
+ * `restore` (the default) the engine is put back in the state it had, step count included.
+ */
+export function measureLocalParticleCount(
+  engine: MargolusEngine,
+  region: LatticeRegion,
+  steps: number,
+  restore = true,
+): LocalParticleCountResult {
+  const { width: W, height: H } = engine;
+  const field = (name: string, value: number, min: number, max: number) => {
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new Error(`Field "${name}" must be an integer between ${min} and ${max} (got: ${String(value)}).`);
+    }
+  };
+  field('region.width', region.width, 1, W);
+  field('region.height', region.height, 1, H);
+  field('region.x', region.x, 0, W - 1);
+  field('region.y', region.y, 0, H - 1);
+  field('steps', steps, 0, LOCAL_PARTICLE_COUNT_MAX_STEPS);
+
+  const initialCells = engine.cloneCells();
+  const initialPhase = engine.nextPhase;
+  const initialStepCount = engine.stepCount;
+
+  const offsets = new Int32Array(region.width * region.height);
+  let k = 0;
+  for (let dy = 0; dy < region.height; dy += 1) {
+    const row = ((region.y + dy) % H) * W;
+    for (let dx = 0; dx < region.width; dx += 1) {
+      offsets[k] = row + ((region.x + dx) % W);
+      k += 1;
+    }
+  }
+  const count = (): number => {
+    let n = 0;
+    for (let i = 0; i < offsets.length; i += 1) n += engine.cells[offsets[i]];
+    return n;
+  };
+
+  const counts: number[] = [count()];
+  for (let t = 1; t <= steps; t += 1) {
+    engine.stepForward();
+    counts.push(count());
+  }
+
+  if (restore) engine.loadState(initialCells, initialPhase, initialStepCount);
+  return {
+    region: { x: region.x, y: region.y, width: region.width, height: region.height },
+    area: offsets.length,
+    steps,
+    counts,
+    restored: restore,
+  };
+}
