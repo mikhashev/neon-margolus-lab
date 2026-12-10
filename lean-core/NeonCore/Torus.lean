@@ -10,6 +10,11 @@
   - `stepBackwardN_stepForwardN` / `stepForwardN_stepBackwardN` (n-step reversibility)
   - `stepForward_preserves_liveCount` / `stepForwardN_preserves_liveCount` (mass conservation)
   - `gridOfArray_arrayOfGrid` (exact bijection with flat array representation)
+  - `stepForwardN_width_colSum` / `stepForwardN_height_rowSum` (ADR-003 items 2 and 5): under a
+    rule that swaps the column sums (row sums) of every block, every column (row) sum of the
+    whole lattice travels in one of two counter-propagating streams and returns to its line
+    after as many steps as the torus is wide (high), from phase 0, for every state;
+    `hppGasRule_column_period` / `hppGasRule_row_period` instantiate them for HPP-GAS
 
   Mathlib-free; zero `sorry`, zero `native_decide`.
 -/
@@ -299,6 +304,243 @@ theorem applyPartition_liveCount {bx by_ : Nat} (phase : Bool) {r : Rule}
   · dsimp [applyPartition]
     rw [liveCount_shiftBwd, applyEvenPartition_liveCount hp, liveCount_shiftFwd]
 
+/-! ### Column sums under the even partition (ADR-003 item 2) -/
+
+theorem leftColumnSum_encode (a b c d : Bool) :
+    leftColumnSum (encodeBlock a b c d) = a.toNat + c.toNat := by
+  simp [leftColumnSum, decode_encode]
+
+theorem rightColumnSum_encode (a b c d : Bool) :
+    rightColumnSum (encodeBlock a b c d) = b.toNat + d.toNat := by
+  simp [rightColumnSum, decode_encode]
+
+-- The number of particles in column `x` of the whole lattice.
+def colSum {W H : Nat} (g : Grid W H) (x : Fin W) : Nat :=
+  finSum H (fun y => (g x y).toNat)
+
+-- The other column of the 2x2 block of the even partition that contains column `x`.
+def blockPartner {bx : Nat} (x : Fin (2 * (bx + 1))) : Fin (2 * (bx + 1)) :=
+  ⟨if x.val % 2 = 0 then x.val + 1 else x.val - 1, by split <;> omega⟩
+
+-- Lemma A: a rule that swaps the column sums of every block moves every column sum of the
+-- whole lattice to the other column of its block, for every state.
+theorem applyEvenPartition_colSum {bx by_ : Nat} {r : Rule}
+    (hr : ∀ c : BlockCode, leftColumnSum (r c) = rightColumnSum c ∧
+      rightColumnSum (r c) = leftColumnSum c)
+    (g : Grid (2 * (bx + 1)) (2 * (by_ + 1))) (x : Fin (2 * (bx + 1))) :
+    colSum (applyEvenPartition r g) x = colSum g (blockPartner x) := by
+  unfold colSum
+  rw [finSum_double (by_ + 1), finSum_double (by_ + 1)]
+  apply finSum_congr
+  intro yi
+  let xi : Fin (bx + 1) := ⟨x.val / 2, by omega⟩
+  have hblk := block_out_eq r g xi yi
+  dsimp only at hblk
+  rcases Nat.mod_two_eq_zero_or_one x.val with hx | hx
+  · have hl := congrArg leftColumnSum hblk
+    rw [leftColumnSum_encode, (hr _).1, rightColumnSum_encode] at hl
+    have e0 : x = ⟨2 * xi.val, by omega⟩ := Fin.ext (by dsimp [xi]; omega)
+    have e1 : blockPartner x = ⟨2 * xi.val + 1, by omega⟩ :=
+      Fin.ext (by dsimp [blockPartner, xi]; simp [hx]; omega)
+    rw [e1]
+    rw [← e0] at hl
+    exact hl
+  · have hl := congrArg rightColumnSum hblk
+    rw [rightColumnSum_encode, (hr _).2, leftColumnSum_encode] at hl
+    have e0 : x = ⟨2 * xi.val + 1, by omega⟩ := Fin.ext (by dsimp [xi]; omega)
+    have e1 : blockPartner x = ⟨2 * xi.val, by omega⟩ :=
+      Fin.ext (by dsimp [blockPartner, xi]; simp [hx]; omega)
+    rw [e1]
+    rw [← e0] at hl
+    exact hl
+
+theorem colSum_shiftFwd {w h : Nat} (g : Grid (w + 1) (h + 1)) (x : Fin (w + 1)) :
+    colSum (shiftFwd g) x = colSum g ⟨(x.val + 1) % (w + 1), Nat.mod_lt _ (Nat.succ_pos w)⟩ := by
+  unfold colSum shiftFwd
+  exact finSum_shift1 h (fun y => (g ⟨(x.val + 1) % (w + 1), Nat.mod_lt _ (Nat.succ_pos w)⟩ y).toNat)
+
+theorem colSum_shiftBwd {w h : Nat} (g : Grid (w + 1) (h + 1)) (x : Fin (w + 1)) :
+    colSum (shiftBwd g) x = colSum g ⟨(x.val + w) % (w + 1), Nat.mod_lt _ (Nat.succ_pos w)⟩ := by
+  have h1 := colSum_shiftFwd (shiftBwd g) ⟨(x.val + w) % (w + 1), Nat.mod_lt _ (Nat.succ_pos w)⟩
+  rw [shiftFwd_shiftBwd] at h1
+  have hx : (((x.val + w) % (w + 1)) + 1) % (w + 1) = x.val := mod_add_cancel_right x.val w x.isLt
+  have e : (⟨(((x.val + w) % (w + 1)) + 1) % (w + 1), Nat.mod_lt _ (Nat.succ_pos w)⟩ : Fin (w + 1)) = x :=
+    Fin.ext hx
+  rw [e] at h1
+  exact h1.symm
+
+-- Lemma B: on the odd partition the column sum moves to the other column of its shifted block.
+theorem applyPartition_true_colSum {bx by_ : Nat} {r : Rule}
+    (hr : ∀ c : BlockCode, leftColumnSum (r c) = rightColumnSum c ∧
+      rightColumnSum (r c) = leftColumnSum c)
+    (g : Grid (2 * (bx + 1)) (2 * (by_ + 1))) (x : Fin (2 * (bx + 1))) :
+    colSum (applyPartition true r g) x =
+      colSum g ⟨((blockPartner (⟨(x.val + (2 * bx + 1)) % (2 * (bx + 1)), Nat.mod_lt _ (by omega)⟩ :
+          Fin (2 * (bx + 1)))).val + 1) % (2 * (bx + 1)), Nat.mod_lt _ (by omega)⟩ := by
+  dsimp only [applyPartition]
+  rw [colSum_shiftBwd, applyEvenPartition_colSum hr, colSum_shiftFwd]
+  rfl
+
+-- Where the odd partition takes column `x`'s sum from (Lemma B as a map on columns).
+def oddPartner {bx : Nat} (x : Fin (2 * (bx + 1))) : Fin (2 * (bx + 1)) :=
+  ⟨((blockPartner (⟨(x.val + (2 * bx + 1)) % (2 * (bx + 1)), Nat.mod_lt _ (by omega)⟩ :
+      Fin (2 * (bx + 1)))).val + 1) % (2 * (bx + 1)), Nat.mod_lt _ (by omega)⟩
+
+private theorem pred_mod_val (bx : Nat) (x : Nat) (hx : x < 2 * (bx + 1)) :
+    (x + (2 * bx + 1)) % (2 * (bx + 1)) = if x = 0 then 2 * bx + 1 else x - 1 := by
+  split
+  · rename_i h0; rw [h0, Nat.zero_add]; exact Nat.mod_eq_of_lt (by omega)
+  · have hge : 2 * (bx + 1) ≤ x + (2 * bx + 1) := by omega
+    rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega)]
+    omega
+
+private theorem bp_val {bx : Nat} (y : Fin (2 * (bx + 1))) :
+    (blockPartner y).val = if y.val % 2 = 0 then y.val + 1 else y.val - 1 := rfl
+
+-- One phase-0 step then one phase-1 step, as a map on columns: even columns take the sum from
+-- two columns to the left, odd columns from two columns to the right (two counter-propagating
+-- streams, ADR-003 item 2).
+theorem blockPartner_oddPartner_val {bx : Nat} (x : Fin (2 * (bx + 1))) :
+    (blockPartner (oddPartner x)).val =
+      if x.val % 2 = 0 then (x.val + 2 * bx) % (2 * (bx + 1)) else (x.val + 2) % (2 * (bx + 1)) := by
+  rw [bp_val]
+  have ho : (oddPartner x).val =
+      ((if (x.val + (2 * bx + 1)) % (2 * (bx + 1)) % 2 = 0
+        then (x.val + (2 * bx + 1)) % (2 * (bx + 1)) + 1
+        else (x.val + (2 * bx + 1)) % (2 * (bx + 1)) - 1) + 1) % (2 * (bx + 1)) := rfl
+  have hp := pred_mod_val bx x.val x.isLt
+  rw [ho]
+  clear ho
+  generalize hpg : (x.val + (2 * bx + 1)) % (2 * (bx + 1)) = pv at hp
+  have hpv : pv = if x.val = 0 then 2 * bx + 1 else x.val - 1 := by rw [← hp]
+  subst hpv
+  generalize hq : (if (if x.val = 0 then 2 * bx + 1 else x.val - 1) % 2 = 0
+      then (if x.val = 0 then 2 * bx + 1 else x.val - 1) + 1
+      else (if x.val = 0 then 2 * bx + 1 else x.val - 1) - 1) = qv
+  have hqv : qv = if x.val % 2 = 0 then (if x.val = 0 then 2 * bx else x.val - 2) else x.val := by
+    rw [← hq]; split <;> split <;> split <;> omega
+  subst hqv
+  generalize hog : ((if x.val % 2 = 0 then (if x.val = 0 then 2 * bx else x.val - 2) else x.val) + 1)
+      % (2 * (bx + 1)) = ov
+  have hov : ov = if x.val % 2 = 0 then (if x.val = 0 then 2 * bx + 1 else x.val - 1)
+      else (if x.val + 1 = 2 * (bx + 1) then 0 else x.val + 1) := by
+    rw [← hog]
+    rcases Nat.mod_two_eq_zero_or_one x.val with hx | hx
+    · rw [ite_eq_left hx, ite_eq_left hx]
+      by_cases h0 : x.val = 0
+      · rw [ite_eq_left h0, ite_eq_left h0]; apply Nat.mod_eq_of_lt; omega
+      · rw [ite_eq_right h0, ite_eq_right h0, Nat.mod_eq_of_lt (show x.val - 2 + 1 < 2 * (bx + 1) by omega)]; omega
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+      by_cases hl : x.val + 1 = 2 * (bx + 1)
+      · rw [ite_eq_left hl, hl]; exact Nat.mod_self _
+      · rw [ite_eq_right hl]; apply Nat.mod_eq_of_lt; omega
+  subst hov
+  generalize hr : (if x.val % 2 = 0 then (x.val + 2 * bx) % (2 * (bx + 1))
+      else (x.val + 2) % (2 * (bx + 1))) = rv
+  have hrv : rv = if x.val % 2 = 0 then (if x.val = 0 then 2 * bx else x.val - 2)
+      else (if x.val + 1 = 2 * (bx + 1) then 1 else x.val + 2) := by
+    rw [← hr]
+    rcases Nat.mod_two_eq_zero_or_one x.val with hx | hx
+    · rw [ite_eq_left hx, ite_eq_left hx]
+      by_cases h0 : x.val = 0
+      · rw [ite_eq_left h0, h0, Nat.zero_add]; apply Nat.mod_eq_of_lt; omega
+      · rw [ite_eq_right h0]
+        have hge : 2 * (bx + 1) ≤ x.val + 2 * bx := by omega
+        rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega)]
+        omega
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+      by_cases hl : x.val + 1 = 2 * (bx + 1)
+      · rw [ite_eq_left hl]
+        have hge : 2 * (bx + 1) ≤ x.val + 2 := by omega
+        rw [Nat.mod_eq_sub_mod hge, Nat.mod_eq_of_lt (by omega)]
+        omega
+      · rw [ite_eq_right hl]; apply Nat.mod_eq_of_lt; omega
+  subst hrv
+  rcases Nat.mod_two_eq_zero_or_one x.val with hx | hx
+  · by_cases h0 : x.val = 0
+    · simp only [h0, ite_true]
+      all_goals (try split)
+      all_goals omega
+    · simp only [hx, h0, ite_true, ite_false]
+      all_goals (try split)
+      all_goals omega
+  · have hx' : ¬ x.val % 2 = 0 := by omega
+    by_cases hl : x.val + 1 = 2 * (bx + 1)
+    · simp only [hx', hl, ite_true, ite_false]
+      all_goals (try split)
+      all_goals omega
+    · simp only [hx', hl, ite_false]
+      all_goals (try split)
+      all_goals omega
+
+/-! ### Row sums under the even partition (ADR-003 item 2) -/
+
+theorem topRowSum_encode (a b c d : Bool) :
+    topRowSum (encodeBlock a b c d) = a.toNat + b.toNat := by
+  simp [topRowSum, decode_encode]
+
+theorem bottomRowSum_encode (a b c d : Bool) :
+    bottomRowSum (encodeBlock a b c d) = c.toNat + d.toNat := by
+  simp [bottomRowSum, decode_encode]
+
+-- The number of particles in row `y` of the whole lattice.
+def rowSum {W H : Nat} (g : Grid W H) (y : Fin H) : Nat :=
+  finSum W (fun x => (g x y).toNat)
+
+theorem applyEvenPartition_rowSum {bx by_ : Nat} {r : Rule}
+    (hr : ∀ c : BlockCode, topRowSum (r c) = bottomRowSum c ∧
+      bottomRowSum (r c) = topRowSum c)
+    (g : Grid (2 * (bx + 1)) (2 * (by_ + 1))) (y : Fin (2 * (by_ + 1))) :
+    rowSum (applyEvenPartition r g) y = rowSum g (blockPartner y) := by
+  unfold rowSum
+  rw [finSum_double (bx + 1), finSum_double (bx + 1)]
+  apply finSum_congr
+  intro xi
+  let yi : Fin (by_ + 1) := ⟨y.val / 2, by omega⟩
+  have hblk := block_out_eq r g xi yi
+  dsimp only at hblk
+  rcases Nat.mod_two_eq_zero_or_one y.val with hy | hy
+  · have hl := congrArg topRowSum hblk
+    rw [topRowSum_encode, (hr _).1, bottomRowSum_encode] at hl
+    have e0 : y = ⟨2 * yi.val, by omega⟩ := Fin.ext (by dsimp [yi]; omega)
+    have e1 : blockPartner y = ⟨2 * yi.val + 1, by omega⟩ :=
+      Fin.ext (by dsimp [blockPartner, yi]; simp [hy]; omega)
+    rw [e1]
+    rw [← e0] at hl
+    exact hl
+  · have hl := congrArg bottomRowSum hblk
+    rw [bottomRowSum_encode, (hr _).2, topRowSum_encode] at hl
+    have e0 : y = ⟨2 * yi.val + 1, by omega⟩ := Fin.ext (by dsimp [yi]; omega)
+    have e1 : blockPartner y = ⟨2 * yi.val, by omega⟩ :=
+      Fin.ext (by dsimp [blockPartner, yi]; simp [hy]; omega)
+    rw [e1]
+    rw [← e0] at hl
+    exact hl
+
+theorem rowSum_shiftFwd {w h : Nat} (g : Grid (w + 1) (h + 1)) (y : Fin (h + 1)) :
+    rowSum (shiftFwd g) y = rowSum g ⟨(y.val + 1) % (h + 1), Nat.mod_lt _ (Nat.succ_pos h)⟩ := by
+  unfold rowSum shiftFwd
+  exact finSum_shift1 w (fun x => (g x ⟨(y.val + 1) % (h + 1), Nat.mod_lt _ (Nat.succ_pos h)⟩).toNat)
+
+theorem rowSum_shiftBwd {w h : Nat} (g : Grid (w + 1) (h + 1)) (y : Fin (h + 1)) :
+    rowSum (shiftBwd g) y = rowSum g ⟨(y.val + h) % (h + 1), Nat.mod_lt _ (Nat.succ_pos h)⟩ := by
+  have h1 := rowSum_shiftFwd (shiftBwd g) ⟨(y.val + h) % (h + 1), Nat.mod_lt _ (Nat.succ_pos h)⟩
+  rw [shiftFwd_shiftBwd] at h1
+  have hy : (((y.val + h) % (h + 1)) + 1) % (h + 1) = y.val := mod_add_cancel_right y.val h y.isLt
+  have e : (⟨(((y.val + h) % (h + 1)) + 1) % (h + 1), Nat.mod_lt _ (Nat.succ_pos h)⟩ : Fin (h + 1)) = y :=
+    Fin.ext hy
+  rw [e] at h1
+  exact h1.symm
+
+theorem applyPartition_true_rowSum {bx by_ : Nat} {r : Rule}
+    (hr : ∀ c : BlockCode, topRowSum (r c) = bottomRowSum c ∧
+      bottomRowSum (r c) = topRowSum c)
+    (g : Grid (2 * (bx + 1)) (2 * (by_ + 1))) (y : Fin (2 * (by_ + 1))) :
+    rowSum (applyPartition true r g) y = rowSum g (oddPartner y) := by
+  dsimp only [applyPartition]
+  rw [rowSum_shiftBwd, applyEvenPartition_rowSum hr, rowSum_shiftFwd]
+  rfl
+
 /-! ### Automaton State, Single-Step, and N-Step Universality Theorems -/
 
 structure State (bx by_ : Nat) where
@@ -374,6 +616,136 @@ theorem stepForwardN_stepBackwardN {bx by_ : Nat} {inv r : Rule}
     simp only [stepForwardN, stepBackwardN]
     rw [stepBackwardN_comm, stepForward_stepBackward hinv]
     exact ih s
+
+/-! ### Column sums travel as two counter-propagating streams (ADR-003 items 2 and 5) -/
+
+-- A rule that swaps the two column sums of every block.
+def SwapsColumnPairSums (r : Rule) : Prop :=
+  ∀ c : BlockCode, leftColumnSum (r c) = rightColumnSum c ∧ rightColumnSum (r c) = leftColumnSum c
+
+-- Two steps from phase 0, as a map on lines (columns, or rows): where a line sum comes from.
+def twoStepPartner {bx : Nat} (x : Fin (2 * (bx + 1))) : Fin (2 * (bx + 1)) :=
+  blockPartner (oddPartner x)
+
+def twoStepPartnerIter {bx : Nat} : Nat → Fin (2 * (bx + 1)) → Fin (2 * (bx + 1))
+  | 0, x => x
+  | k + 1, x => twoStepPartner (twoStepPartnerIter k x)
+
+theorem stepForward_stepForward_colSum {bx by_ : Nat} {r : Rule} (hr : SwapsColumnPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = false) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForward r (stepForward r s)).grid x = colSum s.grid (twoStepPartner x) := by
+  rcases s with ⟨g, p, sc⟩
+  dsimp only at hs
+  subst hs
+  simp only [stepForward, Bool.not_false]
+  rw [applyPartition_true_colSum hr]
+  exact applyEvenPartition_colSum hr g _
+
+theorem twoStepPartnerIter_val {bx : Nat} (k : Nat) (x : Fin (2 * (bx + 1))) :
+    (twoStepPartnerIter k x).val =
+      if x.val % 2 = 0 then (x.val + k * (2 * bx)) % (2 * (bx + 1))
+      else (x.val + k * 2) % (2 * (bx + 1)) := by
+  induction k with
+  | zero =>
+    simp only [twoStepPartnerIter, Nat.zero_mul, Nat.add_zero, Nat.mod_eq_of_lt x.isLt]
+    split <;> rfl
+  | succ k ih =>
+    show (blockPartner (oddPartner (twoStepPartnerIter k x))).val = _
+    rw [blockPartner_oddPartner_val, ih]
+    have hdvd : 2 ∣ 2 * (bx + 1) := ⟨bx + 1, rfl⟩
+    rcases Nat.mod_two_eq_zero_or_one x.val with hx | hx
+    · have hk : k * (2 * bx) = 2 * (k * bx) := Nat.mul_left_comm _ _ _
+      have hpar : (x.val + k * (2 * bx)) % (2 * (bx + 1)) % 2 = 0 := by
+        rw [Nat.mod_mod_of_dvd _ hdvd, hk]; omega
+      rw [ite_eq_left hx, ite_eq_left hpar, ite_eq_left hx, Nat.mod_add_mod]
+      congr 1
+      rw [Nat.add_mul, Nat.one_mul]
+      omega
+    · have hpar : (x.val + k * 2) % (2 * (bx + 1)) % 2 = 1 := by
+        rw [Nat.mod_mod_of_dvd _ hdvd]; omega
+      have hx0 : ¬ x.val % 2 = 0 := by omega
+      have hp0 : ¬ (x.val + k * 2) % (2 * (bx + 1)) % 2 = 0 := by omega
+      rw [ite_eq_right hx0, ite_eq_right hp0, ite_eq_right hx0, Nat.mod_add_mod]
+      congr 1
+      rw [Nat.add_mul, Nat.one_mul]
+      omega
+
+theorem twoStepPartnerIter_period {bx : Nat} (x : Fin (2 * (bx + 1))) :
+    twoStepPartnerIter (bx + 1) x = x := by
+  apply Fin.ext
+  rw [twoStepPartnerIter_val]
+  have hm : (bx + 1) * (2 * bx) = bx * (2 * (bx + 1)) := by
+    rw [Nat.mul_comm (bx + 1), Nat.mul_assoc, Nat.mul_left_comm]
+  split
+  · rw [hm, Nat.mul_comm bx, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt x.isLt]
+  · rw [show (bx + 1) * 2 = 2 * (bx + 1) by rw [Nat.mul_comm], Nat.add_mod_right,
+      Nat.mod_eq_of_lt x.isLt]
+
+theorem stepForwardN_double_colSum {bx by_ : Nat} {r : Rule} (hr : SwapsColumnPairSums r)
+    (k : Nat) (s : State bx by_) (hs : s.nextPhase = false) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForwardN r (2 * k) s).grid x = colSum s.grid (twoStepPartnerIter k x) := by
+  induction k generalizing s with
+  | zero => rfl
+  | succ k ih =>
+    have h2 : 2 * (k + 1) = 2 * k + 1 + 1 := by omega
+    rw [h2]
+    show colSum (stepForwardN r (2 * k) (stepForward r (stepForward r s))).grid x = _
+    have hs2 : (stepForward r (stepForward r s)).nextPhase = false := by
+      simp [stepForward, hs]
+    rw [ih _ hs2, stepForward_stepForward_colSum hr s hs]
+    rfl
+
+-- The theorem behind the torus tone: from phase 0, every column sum of the whole lattice
+-- returns to its column after as many steps as the torus is wide, for every state of every
+-- even torus, under any rule that swaps the column sums of every block (such as `hppGasRule`).
+theorem stepForwardN_width_colSum {bx by_ : Nat} {r : Rule} (hr : SwapsColumnPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = false) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForwardN r (2 * (bx + 1)) s).grid x = colSum s.grid x := by
+  rw [stepForwardN_double_colSum hr (bx + 1) s hs, twoStepPartnerIter_period]
+
+theorem hppGasRule_column_period {bx by_ : Nat}
+    (s : State bx by_) (hs : s.nextPhase = false) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForwardN hppGasRule (2 * (bx + 1)) s).grid x = colSum s.grid x :=
+  stepForwardN_width_colSum hppGasRule_swapsColumnPairSums s hs x
+
+-- A rule that swaps the two row sums of every block.
+def SwapsRowPairSums (r : Rule) : Prop :=
+  ∀ c : BlockCode, topRowSum (r c) = bottomRowSum c ∧ bottomRowSum (r c) = topRowSum c
+
+theorem stepForward_stepForward_rowSum {bx by_ : Nat} {r : Rule} (hr : SwapsRowPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = false) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForward r (stepForward r s)).grid y = rowSum s.grid (twoStepPartner y) := by
+  rcases s with ⟨g, p, sc⟩
+  dsimp only at hs
+  subst hs
+  simp only [stepForward, Bool.not_false]
+  rw [applyPartition_true_rowSum hr]
+  exact applyEvenPartition_rowSum hr g _
+
+theorem stepForwardN_double_rowSum {bx by_ : Nat} {r : Rule} (hr : SwapsRowPairSums r)
+    (k : Nat) (s : State bx by_) (hs : s.nextPhase = false) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForwardN r (2 * k) s).grid y = rowSum s.grid (twoStepPartnerIter k y) := by
+  induction k generalizing s with
+  | zero => rfl
+  | succ k ih =>
+    have h2 : 2 * (k + 1) = 2 * k + 1 + 1 := by omega
+    rw [h2]
+    show rowSum (stepForwardN r (2 * k) (stepForward r (stepForward r s))).grid y = _
+    have hs2 : (stepForward r (stepForward r s)).nextPhase = false := by
+      simp [stepForward, hs]
+    rw [ih _ hs2, stepForward_stepForward_rowSum hr s hs]
+    rfl
+
+-- The same for rows: every row sum returns to its row after as many steps as the torus is high.
+theorem stepForwardN_height_rowSum {bx by_ : Nat} {r : Rule} (hr : SwapsRowPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = false) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForwardN r (2 * (by_ + 1)) s).grid y = rowSum s.grid y := by
+  rw [stepForwardN_double_rowSum hr (by_ + 1) s hs, twoStepPartnerIter_period]
+
+theorem hppGasRule_row_period {bx by_ : Nat}
+    (s : State bx by_) (hs : s.nextPhase = false) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForwardN hppGasRule (2 * (by_ + 1)) s).grid y = rowSum s.grid y :=
+  stepForwardN_height_rowSum hppGasRule_swapsRowPairSums s hs y
 
 theorem stepForward_preserves_liveCount {bx by_ : Nat} {r : Rule}
     (hp : PreservesPopcount r) (s : State bx by_) :

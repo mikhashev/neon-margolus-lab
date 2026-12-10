@@ -32,6 +32,17 @@ import NeonCore.Torus
 #print axioms NeonCore.hppGasRule_swapsColumnPairSums
 #print axioms NeonCore.hppGasRule_swapsRowPairSums
 #print axioms NeonCore.singleRotationRule_not_swapsColumnPairSums
+#print axioms NeonCore.applyEvenPartition_colSum
+#print axioms NeonCore.applyPartition_true_colSum
+#print axioms NeonCore.blockPartner_oddPartner_val
+#print axioms NeonCore.twoStepPartnerIter_val
+#print axioms NeonCore.twoStepPartnerIter_period
+#print axioms NeonCore.stepForwardN_width_colSum
+#print axioms NeonCore.hppGasRule_column_period
+#print axioms NeonCore.applyEvenPartition_rowSum
+#print axioms NeonCore.applyPartition_true_rowSum
+#print axioms NeonCore.stepForwardN_height_rowSum
+#print axioms NeonCore.hppGasRule_row_period
 #print axioms NeonCore.singleRotationRule_bijective
 #print axioms NeonCore.singleRotationRule_conserving
 #print axioms NeonCore.singleRotationRule_order4

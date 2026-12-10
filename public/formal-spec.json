@@ -5,7 +5,7 @@
   "leanVersion": "4.36.0",
   "mathlibFree": true,
   "oracleBinaryName": "margolus-oracle",
-  "formalSpecHash": "ffe00b739cee19bd81d4b36d043fa0ca66ef595fc1704d5180bab551b2e722d2",
+  "formalSpecHash": "4445f759d4126554d8936fe5bd769d02dd3dc16ac82b9f1a68b9844b87e73913",
   "sorryCount": 0,
   "customAxioms": [],
   "allowedAxioms": [
@@ -106,6 +106,83 @@
     {
       "name": "NeonCore.singleRotationRule_not_swapsColumnPairSums",
       "axioms": []
+    },
+    {
+      "name": "NeonCore.applyEvenPartition_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyPartition_true_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.blockPartner_oddPartner_val",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.twoStepPartnerIter_val",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.twoStepPartnerIter_period",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_width_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_column_period",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyEvenPartition_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyPartition_true_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_height_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_row_period",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     },
     {
       "name": "NeonCore.singleRotationRule_bijective",
