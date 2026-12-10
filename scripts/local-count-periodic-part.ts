@@ -21,7 +21,10 @@
  * M3 the share of each start from its start state alone.
  *
  *   node scripts/local-count-periodic-part.ts --out <dir>
- *        [--config N,W,rho ...] [--starts 40] [--periods 512] [--window edge|origin]
+ *        [--config N,W,rho ...] [--starts 40] [--periods 512] [--window edge|origin] [--workers N|auto]
+ *
+ * --workers runs the independent starts in that many worker threads (`auto`: the machine's logical
+ * processors less two); starts.jsonl and summary.json are the same bytes as with one worker.
  *
  * With no --config it runs the ten configurations of the frozen table with its window (edge), starts
  * (40) and periods (512). Any other choice is exploratory and is printed as such.
@@ -29,6 +32,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { HPP_GAS_RULE } from '../src/core/rules.ts';
 
@@ -382,7 +387,82 @@ export function verdict(summaries: ConfigSummary[]) {
   };
 }
 
-function main() {
+interface Task {
+  id: number;
+  config: Config;
+  seed: number;
+}
+
+/**
+ * Runs every start of a plan and returns the rows per configuration, in plan and seed order. With
+ * more than one worker the independent starts run in worker threads (board entry
+ * LAB-RUNS-USE-ONE-CORE-OF-THIRTY-TWO); each start is computed exactly as in the sequential run, and
+ * `onRow` receives the rows in the same order either way, so the output files are the same bytes.
+ */
+export async function runPlan(
+  plan: readonly Config[],
+  starts: number,
+  periods: number,
+  windowAt: 'edge' | 'origin',
+  workers: number,
+  onRow: (row: StartResult) => void = () => {},
+): Promise<StartResult[][]> {
+  const tasks: Task[] = [];
+  plan.forEach((config) => {
+    for (let seed = 1; seed <= starts; seed += 1) tasks.push({ id: tasks.length, config, seed });
+  });
+  const results: (StartResult | undefined)[] = new Array(tasks.length);
+  let flushed = 0;
+  const flush = () => {
+    while (flushed < tasks.length && results[flushed]) {
+      onRow(results[flushed] as StartResult);
+      flushed += 1;
+    }
+  };
+  if (workers <= 1) {
+    for (const t of tasks) {
+      results[t.id] = runStart(t.config, t.seed, periods, windowAt);
+      flush();
+    }
+  } else {
+    await new Promise<void>((resolve, reject) => {
+      let next = 0;
+      let done = 0;
+      let failed = false;
+      const pool: Worker[] = [];
+      const stop = (err: Error) => {
+        if (failed) return;
+        failed = true;
+        for (const w of pool) void w.terminate();
+        reject(err);
+      };
+      const feed = (w: Worker) => {
+        if (next < tasks.length) w.postMessage({ ...tasks[next++], periods, windowAt });
+        else void w.terminate();
+      };
+      const n = Math.min(workers, tasks.length);
+      for (let i = 0; i < n; i += 1) {
+        const w = new Worker(new URL(import.meta.url), { workerData: { role: 'local-count-worker' } });
+        pool.push(w);
+        w.on('message', (m: { id: number; row?: StartResult; error?: string }) => {
+          if (m.error) return stop(new Error(m.error));
+          results[m.id] = m.row;
+          flush();
+          done += 1;
+          if (done === tasks.length) {
+            for (const p of pool) void p.terminate();
+            resolve();
+          } else feed(w);
+        });
+        w.on('error', (e) => stop(e instanceof Error ? e : new Error(String(e))));
+        feed(w);
+      }
+    });
+  }
+  return plan.map((_, c) => results.slice(c * starts, (c + 1) * starts) as StartResult[]);
+}
+
+async function main() {
   const args = process.argv.slice(2);
   const value = (key: string) => {
     const i = args.indexOf(key);
@@ -390,7 +470,7 @@ function main() {
   };
   const out = value('--out');
   if (!out) {
-    console.error('usage: node scripts/local-count-periodic-part.ts --out <dir> [--config N,W,rho ...] [--starts 40] [--periods 512] [--window edge|origin]');
+    console.error('usage: node scripts/local-count-periodic-part.ts --out <dir> [--config N,W,rho ...] [--starts 40] [--periods 512] [--window edge|origin] [--workers N|auto]');
     process.exit(2);
   }
   const configs: Config[] = [];
@@ -402,26 +482,26 @@ function main() {
   const starts = Number(value('--starts') ?? FROZEN_STARTS);
   const periods = Number(value('--periods') ?? FROZEN_PERIODS);
   const windowAt = (value('--window') ?? 'edge') as 'edge' | 'origin';
+  const w = value('--workers') ?? '1';
+  const workers = w === 'auto' ? Math.max(1, os.availableParallelism() - 2) : Math.max(1, Number(w));
   const frozen = configs.length === 0 && starts === FROZEN_STARTS && periods === FROZEN_PERIODS && windowAt === 'edge';
   const plan = configs.length > 0 ? configs : [...FROZEN_CONFIGS];
   console.log(frozen ? 'Confirmatory run: the frozen table.' : 'EXPLORATORY run: not the frozen plan.');
+  console.log(`${workers} worker${workers === 1 ? '' : 's'}`);
 
   fs.mkdirSync(out, { recursive: true });
   const startsFile = path.join(out, 'starts.jsonl');
   fs.writeFileSync(startsFile, '');
+  const t0 = Date.now();
+  const rowsByConfig = await runPlan(plan, starts, periods, windowAt, workers, (r) => {
+    fs.appendFileSync(startsFile, `${JSON.stringify(r)}\n`);
+  });
   const summaries: ConfigSummary[] = [];
-  for (const config of plan) {
-    const rows: StartResult[] = [];
-    const t0 = Date.now();
-    for (let seed = 1; seed <= starts; seed += 1) {
-      const r = runStart(config, seed, periods, windowAt);
-      rows.push(r);
-      fs.appendFileSync(startsFile, `${JSON.stringify(r)}\n`);
-    }
+  for (const rows of rowsByConfig) {
     const s = summarise(rows);
     summaries.push(s);
     console.log(
-      `N=${s.size} W=${s.window} rho=${s.density} (${((Date.now() - t0) / 1000).toFixed(0)} s): ` +
+      `N=${s.size} W=${s.window} rho=${s.density}: ` +
         `H1 ${s.h1.outcome} (slope median ${s.h1.medianSlope.toFixed(4)}, ${s.h1.minSlope.toFixed(3)}..${s.h1.maxSlope.toFixed(3)}, ` +
         `residual/noise median ${s.h1.medianRatio.toFixed(3)}, above 2: ${s.h1.startsAboveTwo}); ` +
         `share ${s.share.outcome} (${s.share.measured.toFixed(4)} vs ${s.share.predicted.toFixed(4)}, ${(100 * s.share.deviation).toFixed(1)}%, ` +
@@ -435,12 +515,24 @@ function main() {
   for (const p of v.densityPairs) {
     console.log(`  rho pair N=${p.size} W=${p.window}: ${(100 * p.deviation).toFixed(1)}% ${p.outcome}`);
   }
+  console.log(`${((Date.now() - t0) / 1000).toFixed(0)} s`);
   fs.writeFileSync(
     path.join(out, 'summary.json'),
     `${JSON.stringify({ frozen, planSha256: PLAN_SHA256, amendmentSha256: AMENDMENT_SHA256, plan, starts, periods, windowAt, bootstrap: { resamples: BOOTSTRAP_RESAMPLES, seed: BOOTSTRAP_SEED }, summaries, verdict: v }, null, 2)}\n`,
   );
 }
 
-if (process.argv[1]?.endsWith('local-count-periodic-part.ts')) {
-  main();
+if (!isMainThread && (workerData as { role?: string } | null)?.role === 'local-count-worker') {
+  parentPort?.on('message', (t: Task & { periods: number; windowAt: 'edge' | 'origin' }) => {
+    try {
+      parentPort?.postMessage({ id: t.id, row: runStart(t.config, t.seed, t.periods, t.windowAt) });
+    } catch (e) {
+      parentPort?.postMessage({ id: t.id, error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+} else if (process.argv[1]?.endsWith('local-count-periodic-part.ts')) {
+  main().catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
 }

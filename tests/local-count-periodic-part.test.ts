@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FROZEN_CONFIGS,
+  runPlan,
   runStart,
   startState,
   summarise,
@@ -31,6 +32,17 @@ describe('scripts/local-count-periodic-part.ts', () => {
     // Step 1: odd x took n0(x - 1) (x - 1 even), even x took n0(x + 1).
     expect([0, 1, 2, 3, 4, 5].map((x) => transported(n0, 1, x))).toEqual([11, 10, 13, 12, 15, 14]);
     expect([0, 1, 2, 3, 4, 5].map((x) => transported(n0, 6, x))).toEqual(n0);
+  });
+
+  it('gives the same rows, in the same order, with worker threads as without', async () => {
+    const plan = [{ size: 16, window: 4, density: 0.5 }, { size: 16, window: 4, density: 0.25 }];
+    const seqRows: string[] = [];
+    const poolRows: string[] = [];
+    const seq = await runPlan(plan, 3, 8, 'edge', 1, (r) => seqRows.push(JSON.stringify(r)));
+    const pool = await runPlan(plan, 3, 8, 'edge', 3, (r) => poolRows.push(JSON.stringify(r)));
+    expect(poolRows).toEqual(seqRows);
+    expect(JSON.stringify(pool)).toBe(JSON.stringify(seq));
+    expect(seq.map((rows) => rows.length)).toEqual([3, 3]);
   });
 
   it('runs a small start without an H0 mismatch, on the edge window, and summarises it', () => {
