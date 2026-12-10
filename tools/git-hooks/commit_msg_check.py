@@ -60,9 +60,28 @@ NAMED_REF = re.compile(
 )
 
 
+# Lines of git's own template that mark it as the template: it has at least this many.
+TEMPLATE_LINES = 3
+
+
 def strip_comments(message: str) -> str:
-    """Git's own commentary is not part of what gets stored."""
-    return "\n".join(l for l in message.splitlines() if not l.startswith("#"))
+    """The message without git's own template, the part git is sure not to store.
+
+    Git drops lines starting with `#` only when the message was written in the editor;
+    with `-m` or `-F` it stores them, so `#112: thing` lands in the public history. The
+    hook cannot tell which happened, so it drops only what is unmistakably git's template:
+    the trailing block of `#` lines (blank lines between them allowed), when it holds at
+    least TEMPLATE_LINES of them. Any other `#` line is checked like the rest; one written
+    in the editor is refused although git would have dropped it, which costs a rewrite,
+    while the opposite mistake publishes it (Zcode, team chat 126).
+    """
+    lines = message.splitlines()
+    start = len(lines)
+    while start > 0 and (lines[start - 1].startswith("#") or not lines[start - 1].strip()):
+        start -= 1
+    if sum(1 for l in lines[start:] if l.startswith("#")) < TEMPLATE_LINES:
+        start = len(lines)
+    return "\n".join(lines[:start])
 
 
 def check(message: str) -> Tuple[List[str], List[str]]:

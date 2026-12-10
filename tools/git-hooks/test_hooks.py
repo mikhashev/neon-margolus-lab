@@ -42,9 +42,19 @@ class CommitMessage(unittest.TestCase):
         refusals, warnings = msg.check("fix: em dash \u2014 and \u00abguillemets\u00bb, \u00a7 7\n")
         self.assertEqual((refusals, warnings), ([], []))
 
-    def test_git_comments_are_ignored(self):
-        refusals, _ = msg.check("fix: thing\n# \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439\n")
+    def test_git_template_is_ignored_in_any_language(self):
+        template = ("\n# \u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435\n"
+                    "# #12 is not a reference here\n#\n# On branch main\n#\tmodified: a.txt\n")
+        refusals, _ = msg.check("fix: thing\n" + template)
         self.assertEqual(refusals, [])
+        self.assertEqual(msg.chat_numbers("fix: thing\n" + template), [])
+
+    def test_a_hash_line_git_would_store_is_checked(self):
+        # `git commit -m` keeps lines starting with `#`; only git's own template is dropped.
+        refusals, _ = msg.check("fix: thing\n# \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439\n")
+        self.assertEqual(len(refusals), 1)
+        self.assertEqual(len(msg.chat_numbers("#112: do the thing\n")), 1)
+        self.assertEqual(len(msg.chat_numbers("fix: thing\n\n#112 discussion in the body\n")), 1)
 
     def test_bare_chat_number_is_refused(self):
         self.assertEqual(len(msg.chat_numbers("fix: Zcode review #109\n\nMike, team chat #47.\n")), 2)
