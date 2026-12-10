@@ -114,7 +114,7 @@ describe('scripts/audification.ts', () => {
     expect(wav.length).toBe(44 + 6);
     expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
     expect(wav.readUInt32LE(24)).toBe(48000);
-    expect([wav.readInt16LE(44), wav.readInt16LE(46), wav.readInt16LE(48)]).toEqual([-32767, 0, 32767]);
+    expect([wav.readInt16LE(44), wav.readInt16LE(46), wav.readInt16LE(48)]).toEqual([-32768, 0, 32767]);
   });
 
   it('starts from the boards\u2019 start state and steps once per sample', () => {

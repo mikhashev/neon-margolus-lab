@@ -5,14 +5,18 @@
  * from a seed), so a board that plays the same run can be checked against the hash printed here.
  *
  *   node scripts/audification.ts --out sound.wav [--rule hpp_gas] [--width 64 --height 64]
- *        [--seed 0x2545f491] [--phase 0] [--region 0,0,16,16] [--samples 48000] [--rate 48000]
+ *        [--seed 0x2545f491] [--phase 0] [--region 0,0,16,16] [--samples 46875] [--rate 46875]
  *
  * Prints the area, the range of the counts and `countsHash`: the 64-bit FNV-1a of the counts,
  * each as 4 bytes little-endian, counts[0] (the start state) first.
  *
- * A sample is the count centred on half the region and scaled to full range:
- * (2 * count - area) * 32767 / area, rounded. Half the region is the mean count at density 1/2,
- * the density of the boards' start state, which is why it is the centre.
+ * A sample is the count centred on half the region and scaled to 16 bits:
+ * (2 * count - area) * 32768 / area, rounded and clamped to -32768..32767. Half the region is the
+ * mean count at density 1/2, the density of the boards' start state, which is why it is the centre.
+ * For an area that is a power of two this is a shift, (count - area / 2) << (16 - log2 area), which is
+ * what the board computes (hardware/rtl/nml_board_audification.v, Anti, team chat 160).
+ *
+ *   node scripts/audification.ts board-line [same options]   # the NMLA line the board sends
  */
 import fs from 'node:fs';
 import { MargolusEngine } from '../src/core/engine.ts';
@@ -54,10 +58,15 @@ export function audificationCounts(o: AudificationOptions): { counts: number[]; 
   return { counts: r.counts, area: r.area };
 }
 
+/** The 16-bit sample of a count: (2 * count - area) * 32768 / area, rounded, clamped. */
+export function audificationSample(count: number, area: number): number {
+  return Math.max(-32768, Math.min(32767, Math.round(((2 * count - area) * 32768) / area)));
+}
+
 /** A 16-bit mono PCM WAV of the counts. */
 export function audificationWav(counts: readonly number[], area: number, rate: number): Buffer {
   const data = Buffer.alloc(counts.length * 2);
-  counts.forEach((c, i) => data.writeInt16LE(Math.round(((2 * c - area) * 32767) / area), i * 2));
+  counts.forEach((c, i) => data.writeInt16LE(audificationSample(c, area), i * 2));
   const header = Buffer.alloc(44);
   header.write('RIFF', 0, 'ascii');
   header.writeUInt32LE(36 + data.length, 4);
@@ -75,13 +84,31 @@ export function audificationWav(counts: readonly number[], area: number, rate: n
   return Buffer.concat([header, data]);
 }
 
+/**
+ * The line nml_board_audification.v sends after `samples` samples: the torus, the region and the
+ * rule, seed, phase and sample count, then countsHash. Sizes are 4 hex digits.
+ */
+export function expectedAudificationLine(o: AudificationOptions): string {
+  const area = o.region.width * o.region.height;
+  if (area & (area - 1)) throw new Error(`The board needs a region whose area is a power of two, not ${area}.`);
+  const meta = resolveRuleName(o.rule);
+  if (!meta) throw new Error(`Unknown rule "${o.rule}".`);
+  const { counts } = audificationCounts(o);
+  const h4 = (v: number) => v.toString(16).padStart(4, '0');
+  const h8 = (v: number) => (v >>> 0).toString(16).padStart(8, '0');
+  const rule = [...meta.table].reverse().map((v) => v.toString(16)).join('');
+  const sizes = [o.width, o.height, o.region.x, o.region.y, o.region.width, o.region.height].map(h4).join(' ');
+  return `NMLA ${sizes} ${rule} ${h8(o.seed)} ${o.phase} ${h8(o.samples)} ${countsHash(counts).slice(8)}`;
+}
+
 function main(argv: string[]): number {
   const value = (key: string, fallback: string): string => {
     const i = argv.indexOf(key);
     return i < 0 ? fallback : (argv[i + 1] ?? fallback);
   };
+  const command = argv[0] === 'board-line' ? 'board-line' : 'wav';
   const out = value('--out', '');
-  if (!out) {
+  if (command === 'wav' && !out) {
     console.error('usage: node scripts/audification.ts --out sound.wav [--rule --width --height --seed --phase --region x,y,w,h --samples --rate]');
     return 2;
   }
@@ -93,9 +120,13 @@ function main(argv: string[]): number {
     seed: Number(value('--seed', '0x2545f491')),
     phase: Number(value('--phase', '0')) === 1 ? 1 : 0,
     region: { x: rx, y: ry, width: rw, height: rh },
-    samples: Number(value('--samples', '48000')),
+    samples: Number(value('--samples', '46875')),
   };
-  const rate = Number(value('--rate', '48000'));
+  if (command === 'board-line') {
+    console.log(expectedAudificationLine(options));
+    return 0;
+  }
+  const rate = Number(value('--rate', '46875'));
   const { counts, area } = audificationCounts(options);
   fs.writeFileSync(out, audificationWav(counts, area, rate));
   console.log(`area ${area}, samples ${counts.length}, counts ${Math.min(...counts)}..${Math.max(...counts)}`);

@@ -76,3 +76,14 @@ The suite sent from the PC instead of built in: `hardware/board-run-request.md`.
 PASS means `node scripts/board-run.ts request-check request<n>-board<b>.txt --width <n> --height <n>` saw all ten expected `NML2` lines and no other, every request answered on the first send. nextpnr reports 74–76 MHz against the 27 MHz clock. The three hashes of each `NML2` line equal those of the `NML1` line of the same run in the scan captures above.
 
 Refusals and a long run, probed by hand on board 2 at 64×64 (not kept as a capture): `NML?` gave `NMLH 1 64 64`; a request with one byte changed, `NMLE CHECK`; a seed of 0 with its check redone, `NMLE SEED`; seven bytes and then silence, `NMLE SHORT`; a request of 2,000,001 steps followed at once by a good request gave `NMLE BUSY` and, about ten seconds later, `NML2 64 64 f7b3d561e9a2c480 2545f491 0 001e8481 a48321899ebd7789 4467381a9b7bd8e6 a48321899ebd7789`, which `expectedRequestLine` recomputes.
+
+## Audification (`hardware/rtl/nml_board_audification.v`)
+
+ROADMAP Phase 10 item 4, step (a) of team chat 158 (Mike, team chat 162). The board plays the local particle count of the 16×16 region at (0, 0) of a 64×64 `hpp_gas` lattice, drawn from seed `0x2545f491` on phase 0, one step per sample, through its MAX98357A amplifier over I2S at 46,875 Hz (bit clock 1.5 MHz, as Sipeed's audio example for this board), and every 46,875 samples sends the hash of the counts and starts again. Built with `TOP=nml_board_audification CST=nml_board_audification.cst hardware/tang-nano-20k/build.sh <dir>`, sha256 `57f1157036e74bf2cc0b73fdd07a19a2f08353a121b4e6fa958b31b2883c3814`, 2,755 LUT4 (13%), 56.6 MHz against 27 MHz. Captured with `capture.py --secs 4`:
+
+| board | `NMLA` lines | each equal to `node scripts/audification.ts board-line` |
+|---|---|---|
+| 1 | 4 | yes |
+| 2 | 4 | yes |
+
+So the 46,875 counts the board plays each second are the ones `measureLocalParticleCount` computes. The I2S framing is checked in simulation (`tests/rtl-engine.test.ts` decodes it as the amplifier reads it); whether sound comes out of a speaker on the board was not checked here: nobody listened yet.

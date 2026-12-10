@@ -13,6 +13,7 @@ import {
   suiteRequest,
   tableHex,
 } from '../scripts/board-run.ts';
+import { expectedAudificationLine } from '../scripts/audification.ts';
 
 // The board captures kept in hardware/runs (ADR-004 D4) must stay exactly what MargolusEngine
 // computes for those runs: every expected line seen, and no other result line.
@@ -110,6 +111,26 @@ describe('board captures of 2026-12-10', () => {
       }
     }, 600_000);
   }
+});
+
+// Audification on the board (hardware/rtl/nml_board_audification.v): the board plays the local
+// particle count of a 16x16 region of a 64x64 hpp_gas lattice over I2S and, every 46,875 samples,
+// sends the hash of the counts; every line must be the one scripts/audification.ts computes.
+describe('board audification captures of 2026-12-10', () => {
+  it('every board sends exactly the expected NMLA line, under its own UID', () => {
+    const BOARD_UID = { 1: '41503543393932000000000E0034002B', 2: '41503543393932000000000E007B002C' } as const;
+    const expected = expectedAudificationLine({
+      rule: 'hpp_gas', width: 64, height: 64, seed: 0x2545f491, phase: 0,
+      region: { x: 0, y: 0, width: 16, height: 16 }, samples: 46875,
+    });
+    for (const board of [1, 2] as const) {
+      const file = `audification64-board${board}.txt`;
+      const lines = captured(file, 'NMLA ');
+      expect(lines.length, file).toBeGreaterThan(0);
+      expect(new Set(lines), file).toEqual(new Set([expected]));
+      expect(new Set(captured(file, 'UID=').map((l) => l.slice(4, 36))), file).toEqual(new Set([BOARD_UID[board]]));
+    }
+  });
 });
 
 describe('expectedSuiteLines refuses runs that cannot show the step count', () => {

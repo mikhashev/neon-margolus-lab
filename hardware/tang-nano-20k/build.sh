@@ -5,6 +5,7 @@
 #   or:  TOP=nml_board_scan CHPARAM="-set W 64 -set H 64 $(node scripts/board-run.ts suite-params)" hardware/tang-nano-20k/build.sh <output-dir>
 #   or:  TOP=nml_board_loopback CST=nml_board_receive.cst hardware/tang-nano-20k/build.sh <output-dir>
 #   or:  TOP=nml_board_request CST=nml_board_receive.cst CHPARAM="-set W 64 -set H 64" hardware/tang-nano-20k/build.sh <output-dir>
+#   or:  TOP=nml_board_audification CST=nml_board_audification.cst hardware/tang-nano-20k/build.sh <output-dir>
 # TOP defaults to nml_board_run; CHPARAM sets the top's parameters through Yosys `chparam`; CST names
 # the constraint file in this folder, nml_board_run.cst by default (no receive pin).
 # Writes <TOP>.fs and the tool logs into <output-dir>; nothing is written into the repository.
@@ -21,7 +22,7 @@ if [ -n "$suite" ]; then export PATH="$suite/bin:$suite/lib:$PATH"; fi
 # The UART modules are read only for the tops that receive: the bitstream's hash depends on the
 # files Yosys reads, so reading more for every top would change the hashes recorded for the others.
 uart=""
-case "$top" in nml_board_loopback|nml_board_request) uart="$rtl/uart_rx.v $rtl/uart_tx.v " ;; esac
+case "$top" in nml_board_loopback|nml_board_request|nml_board_audification) uart="$rtl/uart_rx.v $rtl/uart_tx.v " ;; esac
 mkdir -p "$out"
 cd "$out"
 yosys -q -l yosys.log -p "read_verilog $rtl/margolus_torus.v $rtl/margolus_scan.v $uart$rtl/$top.v; ${chparam:+chparam $chparam $top;} synth_gowin -top $top -json synth.json -family gw2a"

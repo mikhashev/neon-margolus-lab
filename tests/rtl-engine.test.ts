@@ -7,6 +7,7 @@ import { createPRNG } from '../src/core/prng.ts';
 import { referenceApplyPartition } from '../src/core/referenceEngine.ts';
 import { CANONICAL_RULES, resolveRuleName } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
+import { audificationCounts, audificationSample, expectedAudificationLine } from '../scripts/audification.ts';
 import {
   BOARD_SUITE,
   type BoardRunRequest,
@@ -41,6 +42,10 @@ const REQUEST = ['margolus_scan.v', 'uart_rx.v', 'uart_tx.v', 'nml_board_request
   path.join(ROOT, 'hardware', 'rtl', f),
 );
 const TB_REQUEST = path.join(ROOT, 'hardware', 'sim', 'tb_board_request.v');
+const AUDIFICATION = ['margolus_scan.v', 'uart_tx.v', 'nml_board_audification.v'].map((f) =>
+  path.join(ROOT, 'hardware', 'rtl', f),
+);
+const TB_AUDIFICATION = path.join(ROOT, 'hardware', 'sim', 'tb_board_audification.v');
 const REQUIRE = process.env.NEON_REQUIRE_RTL === '1';
 
 /** PATH with the optional OSS CAD Suite bin directory (NEON_OSS_CAD_SUITE) in front. */
@@ -529,6 +534,74 @@ describe('RTL board run request against scripts/board-run.ts (ADR-004)', () => {
           fs.rmSync(dir, { recursive: true, force: true });
         }
       }, 600_000);
+    });
+  }
+});
+
+// Audification on the board (ROADMAP Phase 10 item 4): the testbench decodes the I2S stream as the
+// amplifier reads it and the UART line; the samples must be the counts of scripts/audification.ts,
+// played in order, the same in both channels, and the line must carry their countsHash.
+function runAudification(sim: 'iverilog' | 'verilator', params: Record<string, string>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-audification-'));
+  const top = 'tb_board_audification';
+  try {
+    if (sim === 'iverilog') {
+      const p = Object.entries(params).flatMap(([k, v]) => ['-P', `${top}.${k}=${v}`]);
+      const compile = spawnSync('iverilog', ['-g2005', '-o', 'a.vvp', ...p, ...AUDIFICATION, TB_AUDIFICATION], {
+        cwd: dir,
+        env: simEnv(),
+        encoding: 'utf8',
+      });
+      if (compile.status !== 0) throw new Error(`iverilog failed:\n${compile.stdout}${compile.stderr}`);
+      return simulate('vvp', ['-n', 'a.vvp'], dir, ENGINE_RUN_MS);
+    }
+    const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
+    const build = spawnSync(
+      'verilator',
+      ['--binary', '-Wno-fatal', '--top-module', top, '-Mdir', 'obj', ...g, ...AUDIFICATION, TB_AUDIFICATION],
+      { cwd: dir, env: simEnv(), encoding: 'utf8' },
+    );
+    if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
+    return simulate(path.join(dir, 'obj', `V${top}`), [], dir, ENGINE_RUN_MS);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('RTL audification against scripts/audification.ts (ADR-004)', () => {
+  const cases = [
+    { rule: 'hpp_gas', width: 16, height: 8, seed: 0x2545f491, phase: 0 as const, region: { x: 13, y: 6, width: 4, height: 4 }, samples: 40 },
+    { rule: 'critters', width: 16, height: 8, seed: 0x9e3779b9, phase: 1 as const, region: { x: 2, y: 1, width: 8, height: 4 }, samples: 33 },
+    // a height that is not a power of two, so the region's rows must wrap by comparison, not overflow
+    { rule: 'bbm', width: 16, height: 12, seed: 0x1234567, phase: 0 as const, region: { x: 14, y: 10, width: 4, height: 4 }, samples: 30 },
+  ];
+  for (const [name, available, sim] of [
+    ['Icarus Verilog', hasIverilog, 'iverilog'],
+    ['Verilator', hasVerilator, 'verilator'],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      for (const c of cases) {
+        it(`plays the counts of ${c.rule} in a ${c.region.width}x${c.region.height} region over I2S and sends their hash`, () => {
+          const table = resolveRuleName(c.rule)!.table;
+          const rule = [...table].reverse().map((v) => v.toString(16)).join('');
+          const out = runAudification(sim, {
+            W: String(c.width), H: String(c.height), RULE: `64'h${rule}`, SEED: `32'h${c.seed.toString(16)}`,
+            PHASE: `1'b${c.phase}`, X: String(c.region.x), Y: String(c.region.y), RW: String(c.region.width),
+            RH: String(c.region.height), SAMPLES: `32'd${c.samples}`, BCK_HALF: '2', BAUD_DIV: '8',
+          });
+          const expected = audificationCounts(c).counts.map((n) =>
+            (audificationSample(n, c.region.width * c.region.height) & 0xffff).toString(16).padStart(4, '0'),
+          );
+          const pcm = out.split(/\r?\n/).filter((l) => l.startsWith('PCM ')).map((l) => l.slice(4));
+          const at = pcm.findIndex((_, i) => expected.every((e, k) => pcm[i + k] === e));
+          expect(at, out).toBeGreaterThanOrEqual(0);
+          expect(out).not.toContain('MISMATCH');
+          expect(out).not.toContain('PA_EN LOW');
+          const lines = out.split(/\r?\n/).filter((l) => l.startsWith('LINE ')).map((l) => l.slice(5));
+          expect(lines).toEqual([expectedAudificationLine(c)]);
+          expect(out).toContain('TB DONE 1');
+        }, 300_000);
+      }
     });
   }
 });

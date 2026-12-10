@@ -1,0 +1,17 @@
+// Tang Nano 20K pins for nml_board_audification: the clock and UART transmit of nml_board_run.cst,
+// and the board's MAX98357A amplifier over I2S as in Sipeed's audio/src/audio.cst (schematic: 54 DIN,
+// 55 LRCK, 56 BCLK, 51 PA_EN, per the lab's hardware notes of 2026-10-20).
+IO_LOC "clk" 4;
+IO_PORT "clk" PULL_MODE=UP IO_TYPE=LVCMOS33;
+
+IO_LOC "uart_tx" 69;        // PIN69_SYS_TX -> BL616 -> host COM port
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33;
+
+IO_LOC "hp_din" 54;
+IO_PORT "hp_din" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_LOC "hp_ws" 55;
+IO_PORT "hp_ws" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_LOC "hp_bck" 56;
+IO_PORT "hp_bck" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_LOC "pa_en" 51;          // amplifier enable, held high
+IO_PORT "pa_en" IO_TYPE=LVCMOS33 DRIVE=8;
