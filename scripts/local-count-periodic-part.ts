@@ -5,6 +5,11 @@
  *
  *   d288c653d75e31c144baede4b3eb7b379f9c69e9483ffd216a6326e01304fccc
  *
+ * Amendment 1, frozen the same way before any confirmatory run (team chat 278-292), replaces one
+ * clause of H1: at most 10 starts of 40, not 1, may have residual / split-half noise above 2.
+ *
+ *   b2df3127e631de06a19ff4bdc542d065cb59b269c001630977fdcca4d8a640ef
+ *
  * It is not "preregistered" in the sense of docs/GLOSSARY.md (a plan in a commit on main); the file
  * goes into the articles repository later, unchanged. This script follows its Sections 3-5 and cannot
  * change them; where the two differ, the file wins and the difference is a bug here.
@@ -46,6 +51,8 @@ export const FROZEN_CONFIGS: readonly Config[] = [
   { size: 160, window: 32, density: 0.5 },
   { size: 160, window: 32, density: 0.25 },
 ];
+const PLAN_SHA256 = 'd288c653d75e31c144baede4b3eb7b379f9c69e9483ffd216a6326e01304fccc';
+const AMENDMENT_SHA256 = 'b2df3127e631de06a19ff4bdc542d065cb59b269c001630977fdcca4d8a640ef';
 const FROZEN_STARTS = 40;
 const FROZEN_PERIODS = 512;
 const BOOTSTRAP_RESAMPLES = 10_000;
@@ -271,7 +278,7 @@ export function summarise(rows: StartResult[]): ConfigSummary {
     median(slopes) >= 0.95 &&
     median(slopes) <= 1.05 &&
     slopes.every((s) => s >= 0.8 && s <= 1.2) &&
-    startsAboveTwo <= 1 &&
+    startsAboveTwo <= 10 && // Amendment 1
     median(ratios) <= 1.25;
 
   const ratioOfMeans = (rs: StartResult[]) =>
@@ -430,7 +437,7 @@ function main() {
   }
   fs.writeFileSync(
     path.join(out, 'summary.json'),
-    `${JSON.stringify({ frozen, plan, starts, periods, windowAt, bootstrap: { resamples: BOOTSTRAP_RESAMPLES, seed: BOOTSTRAP_SEED }, summaries, verdict: v }, null, 2)}\n`,
+    `${JSON.stringify({ frozen, planSha256: PLAN_SHA256, amendmentSha256: AMENDMENT_SHA256, plan, starts, periods, windowAt, bootstrap: { resamples: BOOTSTRAP_RESAMPLES, seed: BOOTSTRAP_SEED }, summaries, verdict: v }, null, 2)}\n`,
   );
 }
 
