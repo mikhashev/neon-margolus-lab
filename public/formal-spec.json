@@ -5,7 +5,7 @@
   "leanVersion": "4.36.0",
   "mathlibFree": true,
   "oracleBinaryName": "margolus-oracle",
-  "formalSpecHash": "4445f759d4126554d8936fe5bd769d02dd3dc16ac82b9f1a68b9844b87e73913",
+  "formalSpecHash": "d7bb77e3c62d14e4a4991d5ba799858b536c75d914a7d9de0f11d49ce6c9a3aa",
   "sorryCount": 0,
   "customAxioms": [],
   "allowedAxioms": [
@@ -179,6 +179,48 @@
     },
     {
       "name": "NeonCore.hppGasRule_row_period",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_odd_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_odd_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_rowSum",
       "axioms": [
         "propext",
         "Quot.sound"
