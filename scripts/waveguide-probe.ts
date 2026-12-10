@@ -48,9 +48,15 @@ export function standardise(x: readonly number[]): number[] {
   return x.map((v) => (v - mean) / sd);
 }
 
-export function gasExcitation(samples: number): number[] {
+/**
+ * The gas excitation. `size` is the side of the square lattice: 64 is the boards' audification run.
+ * The count of a region repeats itself after `size` steps, about a quarter of its power at 64x64
+ * (correlation 0.26 at lag 64), a tone at rate / size, 732 Hz at 64; a note near it beats with it
+ * (team chat 197-200). At 256x256 the tone is at 183 Hz, correlation 0.19 (team chat 203).
+ */
+export function gasExcitation(samples: number, size = 64): number[] {
   const { counts } = audificationCounts({
-    rule: 'hpp_gas', width: 64, height: 64, seed: 0x2545f491, phase: 0,
+    rule: 'hpp_gas', width: size, height: size, seed: 0x2545f491, phase: 0,
     region: { x: 0, y: 0, width: 16, height: 16 }, samples,
   });
   return standardise(counts);

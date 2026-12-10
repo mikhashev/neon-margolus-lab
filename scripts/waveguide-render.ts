@@ -7,6 +7,9 @@
  *   node scripts/waveguide-render.ts <file.mid> --out <file.wav> [--reed-tracks 1,2] [--secs <limit>]
  *        [--string karplus|clavichord] [--layers attack,soundbox,knock]
  *        [--downbeat-delay <beats>] [--release-jitter <secs>] [--reed-output bore|bell]
+ *        [--gas-size 64|128|256] [--hall [--hall-t60 <secs>]]
+ *
+ * --hall puts the mix in a hall: scripts/reverb.ts, a feedback delay network after Smith's PASP.
  *
  * --downbeat-delay holds each bar's first beat a little longer: notes after it are delayed by that
  * fraction of a beat, falling to nothing at the bar's end, so the downbeat stands apart from the notes
@@ -20,7 +23,8 @@
  *
  * Tracks listed in --reed-tracks are played by the bore with a reed, the rest by the string. The gas
  * excitation is one long series of the local particle count (16x16 region of a 64x64 hpp_gas lattice
- * from the boards' start state), standardised; note k takes its excitation from its own place in it.
+ * from the boards' start state; --gas-size takes a larger lattice, whose own tone at rate / size lies
+ * lower), standardised; note k takes its excitation from its own place in it.
  *
  * String voice: Karplus-Strong, a delay line of round(rate / f - 0.5) samples (the two-point average
  * adds half a sample), filled with the note's excitation scaled by its velocity; loss 0.996 per pass
@@ -34,6 +38,7 @@ import fs from 'node:fs';
 import { parseMidi, noteFrequency, type MidiFile, type MidiNote } from './midi.ts';
 import { REED, RATE, gasExcitation, reedBoreLoop, wav, type ReedBoreOptions } from './waveguide-probe.ts';
 import { ALL_LAYERS, addClavichordNote, type ClavichordLayers } from './clavichord.ts';
+import { HALL_DEFAULTS, inHall } from './reverb.ts';
 
 const RELEASE_SECS = 0.05;
 /**
@@ -171,12 +176,15 @@ function main(argv: string[]): number {
   });
   const notes = timed.filter((n) => n.start < limit).map((n) => ({ ...n, end: Math.min(n.end, limit) }));
   const reedTracks = new Set(value('--reed-tracks', '').split(',').filter(Boolean).map(Number));
-  const excitation = gasExcitation(EXCITATION_SECS * RATE);
+  const excitation = gasExcitation(EXCITATION_SECS * RATE, Number(value('--gas-size', '64')));
   const string = value('--string', 'karplus') === 'clavichord' ? 'clavichord' : 'karplus';
   const named = value('--layers', 'attack,soundbox,knock').split(',');
   const layers = { attack: named.includes('attack'), soundbox: named.includes('soundbox'), knock: named.includes('knock') };
   const reedOutput = value('--reed-output', 'bore') === 'bell' ? 'bell' : 'bore';
-  fs.writeFileSync(out, wav(render(notes, reedTracks, excitation, string, layers, reedOutput)));
+  const dry = render(notes, reedTracks, excitation, string, layers, reedOutput);
+  const hall = rest.includes('--hall');
+  const t60Dc = Number(value('--hall-t60', String(HALL_DEFAULTS.t60Dc)));
+  fs.writeFileSync(out, wav(hall ? inHall(dry, { t60Dc }) : dry));
   console.log(`${notes.length} notes, ${midi.trackNames.length} tracks, reed tracks [${[...reedTracks].join(',')}] -> ${out}`);
   return 0;
 }
