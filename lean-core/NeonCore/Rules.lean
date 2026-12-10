@@ -148,6 +148,30 @@ theorem hppGasRule_particleHoleSymmetry : ∀ c : BlockCode,
     hppGasRule ⟨15 - c.val, by omega⟩ = ⟨15 - (hppGasRule c).val, by omega⟩ := by
   intro c; revert c; decide
 
+-- ADR-003 item 2: every block of `hppGasRule` swaps its two column sums
+-- (column-pair sum swap identity).
+theorem hppGasRule_swapsColumnPairSums : ∀ c : BlockCode,
+    leftColumnSum (hppGasRule c) = rightColumnSum c ∧
+    rightColumnSum (hppGasRule c) = leftColumnSum c := by
+  intro c; revert c; decide
+
+-- ADR-003 item 2: every block of `hppGasRule` swaps its two row sums
+-- (row-pair sum swap identity).
+theorem hppGasRule_swapsRowPairSums : ∀ c : BlockCode,
+    topRowSum (hppGasRule c) = bottomRowSum c ∧
+    bottomRowSum (hppGasRule c) = topRowSum c := by
+  intro c; revert c; decide
+
+-- The identity is a property of `hppGasRule`, not of every particle-conserving rule:
+-- `singleRotationRule` moves the lone particle of code 2 (top right) to the bottom right,
+-- so it stays in the right column.
+theorem singleRotationRule_not_swapsColumnPairSums : ¬ ∀ c : BlockCode,
+    leftColumnSum (singleRotationRule c) = rightColumnSum c := by
+  intro h
+  have h1 := h ⟨2, by decide⟩
+  revert h1
+  decide
+
 theorem singleRotationRule_bijective : IsBijective singleRotationRule :=
   ⟨singleRotationInvRule, by intro c; revert c; decide, by intro c; revert c; decide⟩
 

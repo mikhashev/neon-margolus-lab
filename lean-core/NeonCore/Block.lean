@@ -23,6 +23,24 @@ def popcount4 (code : BlockCode) : Nat :=
   let (a, b, c, d) := decodeBlock code
   a.toNat + b.toNat + c.toNat + d.toNat
 
+-- Number of particles in the block's left column (`a`, `c`) and right column (`b`, `d`).
+def leftColumnSum (code : BlockCode) : Nat :=
+  let (a, _, c, _) := decodeBlock code
+  a.toNat + c.toNat
+
+def rightColumnSum (code : BlockCode) : Nat :=
+  let (_, b, _, d) := decodeBlock code
+  b.toNat + d.toNat
+
+-- Number of particles in the block's top row (`a`, `b`) and bottom row (`c`, `d`).
+def topRowSum (code : BlockCode) : Nat :=
+  let (a, b, _, _) := decodeBlock code
+  a.toNat + b.toNat
+
+def bottomRowSum (code : BlockCode) : Nat :=
+  let (_, _, c, d) := decodeBlock code
+  c.toNat + d.toNat
+
 theorem decode_encode (a b c d : Bool) :
     decodeBlock (encodeBlock a b c d) = (a, b, c, d) := by
   cases a <;> cases b <;> cases c <;> cases d <;> decide

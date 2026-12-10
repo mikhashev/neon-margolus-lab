@@ -5,7 +5,7 @@
   "leanVersion": "4.36.0",
   "mathlibFree": true,
   "oracleBinaryName": "margolus-oracle",
-  "formalSpecHash": "c66e2f6c6400737ff96f433e086be16c1dadaa5bd5d92362ff0b9a2357dae078",
+  "formalSpecHash": "ffe00b739cee19bd81d4b36d043fa0ca66ef595fc1704d5180bab551b2e722d2",
   "sorryCount": 0,
   "customAxioms": [],
   "allowedAxioms": [
@@ -94,6 +94,18 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_swapsColumnPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.hppGasRule_swapsRowPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.singleRotationRule_not_swapsColumnPairSums",
+      "axioms": []
     },
     {
       "name": "NeonCore.singleRotationRule_bijective",

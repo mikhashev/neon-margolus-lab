@@ -29,6 +29,9 @@ import NeonCore.Torus
 #print axioms NeonCore.hppGasRule_bijective
 #print axioms NeonCore.hppGasRule_conserving
 #print axioms NeonCore.hppGasRule_particleHoleSymmetry
+#print axioms NeonCore.hppGasRule_swapsColumnPairSums
+#print axioms NeonCore.hppGasRule_swapsRowPairSums
+#print axioms NeonCore.singleRotationRule_not_swapsColumnPairSums
 #print axioms NeonCore.singleRotationRule_bijective
 #print axioms NeonCore.singleRotationRule_conserving
 #print axioms NeonCore.singleRotationRule_order4
