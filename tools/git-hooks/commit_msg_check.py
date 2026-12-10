@@ -18,6 +18,12 @@ republished chat line even when it is in English, and the warning names the
 alternative rather than blocking: attribute the decision, do not transcribe the
 sentence.
 
+**A bare `#N` is refused.** GitHub turns `#112` in a commit message into a link to
+issue 112 of the public repository, and the numbers this team writes are messages
+of its internal chat, so the link points at nothing (Mike, 2026-12-10). Write
+`team chat 112`. A reference to a real issue or pull request names it: `issue #7`,
+`PR #7`, or a closing keyword such as `Fixes #7`.
+
 **Private data is refused** in the message as it is in the diff
 (`private_data_check.py`), and a body over `BODY_LINES` lines warns: the body says why
 in a few lines, the diff and the board carry the rest.
@@ -45,6 +51,14 @@ QUOTED_CHAT = re.compile(
 )
 
 
+# `#N` where GitHub would link it: not inside a word, an HTML entity (`&#38;`) or a URL.
+ISSUE_REF = re.compile(r"(?<![\w&/#])#\d+\b")
+# The words that make a `#N` a reference to a real issue or pull request.
+NAMED_REF = re.compile(
+    r"(?i)\b(issue|PR|pull request|fix(es|ed)?|close[sd]?|resolve[sd]?)\s+$"
+)
+
+
 def strip_comments(message: str) -> str:
     """Git's own commentary is not part of what gets stored."""
     return "\n".join(l for l in message.splitlines() if not l.startswith("#"))
@@ -65,6 +79,16 @@ def check(message: str) -> Tuple[List[str], List[str]]:
         warnings.append(f"line {line}: {match.group(0).strip()[:60]}…")
 
     return refusals, warnings
+
+
+def chat_numbers(message: str) -> List[str]:
+    """Every `#N` GitHub would link that does not name an issue or a pull request."""
+    found: List[str] = []
+    for number, line in enumerate(strip_comments(message).splitlines(), start=1):
+        for match in ISSUE_REF.finditer(line):
+            if not NAMED_REF.search(line[: match.start()]):
+                found.append(f"line {number}: {match.group(0)} in {line.strip()[:70]}")
+    return found
 
 
 def body_lines(message: str) -> int:
@@ -111,8 +135,18 @@ def main(argv: List[str]) -> int:
             print(f"  {line}", file=sys.stderr)
         print("\n  (deliberate exception: git commit --no-verify)", file=sys.stderr)
 
+    numbers = chat_numbers(kept)
+    if numbers:
+        print("commit-msg: refused - GitHub links a bare #N in a commit message to issue N of\n"
+              "the public repository, and a team chat number is not one. Write `team chat N`;\n"
+              "a real issue or pull request is named: `issue #N`, `PR #N`, `Fixes #N`.\n",
+              file=sys.stderr)
+        for line in numbers:
+            print(f"  {line}", file=sys.stderr)
+        print("\n  (deliberate exception: git commit --no-verify)", file=sys.stderr)
+
     if not refusals:
-        return 1 if found else 0
+        return 1 if (found or numbers) else 0
 
     print("commit-msg: refused — the message carries Cyrillic, and a commit message is\n"
           "public and permanent. Write the reason in English; a verbatim line from the\n"

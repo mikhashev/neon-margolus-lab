@@ -46,6 +46,17 @@ class CommitMessage(unittest.TestCase):
         refusals, _ = msg.check("fix: thing\n# \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439\n")
         self.assertEqual(refusals, [])
 
+    def test_bare_chat_number_is_refused(self):
+        self.assertEqual(len(msg.chat_numbers("fix: Zcode review #109\n\nMike, team chat #47.\n")), 2)
+
+    def test_named_issue_and_plain_number_pass(self):
+        text = ("fix: thing (team chat 109)\n\nFixes #12. See issue #7 and PR #8, pull request #9.\n"
+                "Closes #3; resolved #4.\n")
+        self.assertEqual(msg.chat_numbers(text), [])
+
+    def test_hash_inside_a_word_entity_or_url_passes(self):
+        self.assertEqual(msg.chat_numbers("fix: C# 7, &#38; and https://x.org/a#12 and a##3\n"), [])
+
     def test_trailers_do_not_count_as_body(self):
         self.assertEqual(msg.body_lines("fix: x\n\nwhy\n\nCo-Authored-By: A <a@example.com>\n"), 1)
 
