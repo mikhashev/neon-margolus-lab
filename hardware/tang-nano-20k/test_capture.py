@@ -47,6 +47,19 @@ class ResultLines(unittest.TestCase):
         self.assertEqual(capture.result_line_count(b""), 0)
 
 
+class AnswerAfter(unittest.TestCase):
+    def test_finds_the_first_answer_after_the_offset(self):
+        data = b"NMLH 1 64 64\r\nNML2 64 64 aa\r\nNMLE BUSY\r\n"
+        self.assertEqual(capture.answer_after(data, 0), "NML2 64 64 aa")
+        self.assertEqual(capture.answer_after(data, data.index(b"NMLE")), "NMLE BUSY")
+
+    def test_a_line_still_arriving_is_not_an_answer(self):
+        self.assertIsNone(capture.answer_after(b"NMLH 1 64 64\r\nNML2 64 6", 0))
+
+    def test_hello_is_not_an_answer(self):
+        self.assertIsNone(capture.answer_after(b"NMLH 1 64 64\r\n", 0))
+
+
 class LogLine(unittest.TestCase):
     def test_key_value_pairs_in_order(self):
         self.assertEqual(capture.log_line("uid", board="board2", uid="none", result="UART-SILENT"),

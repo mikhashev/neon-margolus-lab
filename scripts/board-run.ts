@@ -21,6 +21,7 @@
  *
  *   node scripts/board-run.ts request-bytes [--rule hpp_gas] [--width --height]   # one hex frame per run
  *   node scripts/board-run.ts request-expect [--rule hpp_gas] [--width --height]  # the NML2 lines
+ *   node scripts/board-run.ts request-check <captured.txt> [--rule hpp_gas] [--width --height]
  *
  * With --rule only that rule's runs are taken, numbered from 0. At 32x32 on margolus_torus.v a
  * table that changes between runs does not fit the GW2AR-18 (148% of its LUT4, nextpnr 2026-12-10),
@@ -372,6 +373,12 @@ function main(argv: string[]): number {
     for (const run of a.runs) console.log(expectedRequestLine(suiteRequest(run), a.width, a.height));
     return 0;
   }
+  if (command === 'request-check') {
+    const [file, ...more] = rest;
+    if (!file) throw new Error('request-check needs the captured output file.');
+    const a = suiteArgs(more);
+    return checkLines(file, a.runs.map((run) => expectedRequestLine(suiteRequest(run), a.width, a.height)), 'NML2 ');
+  }
   if (command === 'suite-check') {
     const [file, ...more] = rest;
     if (!file) throw new Error('suite-check needs the captured output file.');
@@ -394,7 +401,7 @@ function main(argv: string[]): number {
   console.error(
     'usage: node scripts/board-run.ts expect|check <file> [--width --height --steps --seed --rule]\n' +
       '       node scripts/board-run.ts suite-expect|suite-params|suite-check <file> [--rule <name>] [--width --height]\n' +
-      '       node scripts/board-run.ts request-bytes|request-expect [--rule <name>] [--width --height]',
+      '       node scripts/board-run.ts request-bytes|request-expect|request-check <file> [--rule <name>] [--width --height]',
   );
   return 2;
 }

@@ -7,7 +7,17 @@ import { createPRNG } from '../src/core/prng.ts';
 import { referenceApplyPartition } from '../src/core/referenceEngine.ts';
 import { CANONICAL_RULES, resolveRuleName } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
-import { BOARD_SUITE, expectedBoardLine, expectedSuiteLines, suiteParams } from '../scripts/board-run.ts';
+import {
+  BOARD_SUITE,
+  type BoardRunRequest,
+  crc16CcittFalse,
+  encodeBoardRunRequest,
+  expectedBoardLine,
+  expectedRequestLine,
+  expectedSuiteLines,
+  suiteParams,
+  suiteRequest,
+} from '../scripts/board-run.ts';
 import type { SuiteRun } from '../scripts/board-run.ts';
 
 // ADR-004 D4: the RTL engine in hardware/ must match src/core/referenceEngine.ts cell for cell,
@@ -27,6 +37,10 @@ const SCAN_TOP = path.join(ROOT, 'hardware', 'rtl', 'nml_board_scan.v');
 const TB_SCAN_TOP = path.join(ROOT, 'hardware', 'sim', 'tb_board_scan.v');
 const LOOPBACK = ['uart_rx.v', 'uart_tx.v', 'nml_board_loopback.v'].map((f) => path.join(ROOT, 'hardware', 'rtl', f));
 const TB_LOOPBACK = path.join(ROOT, 'hardware', 'sim', 'tb_board_loopback.v');
+const REQUEST = ['margolus_scan.v', 'uart_rx.v', 'uart_tx.v', 'nml_board_request.v'].map((f) =>
+  path.join(ROOT, 'hardware', 'rtl', f),
+);
+const TB_REQUEST = path.join(ROOT, 'hardware', 'sim', 'tb_board_request.v');
 const REQUIRE = process.env.NEON_REQUIRE_RTL === '1';
 
 /** PATH with the optional OSS CAD Suite bin directory (NEON_OSS_CAD_SUITE) in front. */
@@ -399,6 +413,122 @@ describe('RTL UART loopback (board run request, step 0)', () => {
           }
         }, 300_000);
       }
+    });
+  }
+});
+
+// The board run request (hardware/board-run-request.md, section 5): the testbench plays a script
+// of bytes on the board's receive pin and prints every line the board sends; the lines must be
+// exactly those below, in this order. The requests come from encodeBoardRunRequest; a broken one
+// is a good one with a byte changed and, where the fault is not the check itself, the check redone.
+const REQ_W = 16;
+const REQ_H = 8;
+const REQ_TIMEOUT = 400;
+
+function fixCheck(frame: Uint8Array): Uint8Array {
+  const crc = crc16CcittFalse(frame.subarray(0, 30));
+  frame[30] = crc & 0xff;
+  frame[31] = crc >>> 8;
+  return frame;
+}
+
+function requestScript(): { words: number[]; expected: string[] } {
+  const words: number[] = [];
+  const expected: string[] = [];
+  const send = (bytes: ArrayLike<number>) => {
+    for (const b of Array.from(bytes)) words.push(b & 0xff);
+  };
+  const ascii = (text: string) => send([...text].map((c) => c.charCodeAt(0)));
+  const answer = (...lines: string[]) => {
+    expected.push(...lines);
+    words.push((2 << 24) | expected.length);
+  };
+  const hello = `NMLH 1 ${REQ_W} ${REQ_H}`;
+  const line = (run: BoardRunRequest) => expectedRequestLine(run, REQ_W, REQ_H);
+  const frame = (run: BoardRunRequest) => encodeBoardRunRequest(run);
+  const hpp = suiteRequest(SIM_SUITE[6]);
+
+  answer(hello);
+  for (const run of SIM_SUITE) {
+    send(frame(suiteRequest(run)));
+    answer(line(suiteRequest(run)));
+  }
+  // a rule without a name: hpp_gas with two collisions swapped
+  const unnamed = { ...hpp, table: [...hpp.table] };
+  [unnamed.table[5], unnamed.table[10]] = [unnamed.table[10], unnamed.table[5]];
+  send(frame(unnamed));
+  answer(line(unnamed));
+  ascii('NML?');
+  answer(hello);
+  // bytes that are no request, and a prefix that repeats, before a good request
+  send([0x00, 0x41, 0x4e, 0x4e, 0x4d, 0x4c, 0x4e]);
+  send(frame(hpp));
+  answer(line(hpp));
+
+  const bad = (edit: (f: Uint8Array) => void, recheck: boolean) => {
+    const f = frame(hpp);
+    edit(f);
+    send(recheck ? fixCheck(f) : f);
+  };
+  bad((f) => (f[10] ^= 0x01), false);
+  answer('NMLE CHECK');
+  bad((f) => (f[4] = 2), true);
+  answer('NMLE VERSION');
+  bad((f) => (f[25] = 2), true);
+  answer('NMLE PHASE');
+  bad((f) => f.fill(0, 21, 25), true);
+  answer('NMLE SEED');
+  bad((f) => f.fill(0, 26, 30), true);
+  answer('NMLE STEPS');
+  const rot = encodeBoardRunRequest(suiteRequest({ ...SIM_SUITE[2], rule: 'rotation_cw' }));
+  bad((f) => {
+    f.set(rot.subarray(5, 13), 5);
+    f.set(rot.subarray(5, 13), 13);
+  }, true);
+  answer('NMLE INVERSE');
+  // several faults: the first code of the contract's order is the one sent
+  bad((f) => { f[4] = 2; f[25] = 2; f.fill(0, 21, 25); }, true);
+  answer('NMLE VERSION');
+  bad((f) => { f[4] = 2; f[10] ^= 1; }, false);
+  answer('NMLE CHECK');
+  // a request cut short
+  send(frame(hpp).subarray(0, 10));
+  words.push((1 << 24) | (REQ_TIMEOUT + 200));
+  answer('NMLE SHORT');
+  // a request that arrives during a run is refused, and the run goes on
+  const long = { ...hpp, steps: 3001 };
+  send(frame(long));
+  send(frame(hpp));
+  answer('NMLE BUSY', line(long));
+  // a short run is done within the second request, but its line is still being sent: still BUSY
+  send(frame(hpp));
+  send(frame(suiteRequest(SIM_SUITE[0])));
+  answer(line(hpp), 'NMLE BUSY');
+  words.push(3 << 24);
+  return { words, expected };
+}
+
+const REQUEST_BENCH: EngineBench = { rtl: REQUEST, tb: TB_REQUEST, top: 'tb_board_request' };
+
+describe('RTL board run request against scripts/board-run.ts (ADR-004)', () => {
+  for (const [name, available, run] of [
+    ['Icarus Verilog', hasIverilog, runIverilog],
+    ['Verilator', hasVerilator, runVerilator],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      it('answers every request, ping and fault with exactly the expected line, in order', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-request-'));
+        try {
+          const { words, expected } = requestScript();
+          fs.writeFileSync(path.join(dir, 'script.hex'), words.map((w) => (w >>> 0).toString(16).padStart(8, '0')).join('\n') + '\n');
+          const out = run(dir, { W: REQ_W, H: REQ_H, BAUD_DIV: 8, RX_TIMEOUT: REQ_TIMEOUT, STEPS_MAX: words.length }, REQUEST_BENCH);
+          const lines = out.split(/\r?\n/).filter((l) => l.startsWith('LINE ')).map((l) => l.slice(5));
+          expect(lines, out).toEqual(expected);
+          expect(out).toContain(`TB DONE ${expected.length}`);
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      }, 600_000);
     });
   }
 });
