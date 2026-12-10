@@ -1,0 +1,113 @@
+/**
+ * Renders a MIDI file to a WAV with the two digital waveguides of scripts/waveguide-probe.ts, each
+ * note a voice of its own, excited by the gas (docs/GLOSSARY.md: digital waveguide, excitation;
+ * Mike, team chat 171-173). Not a model of any real instrument: the timbre comes from the waveguide,
+ * the gas gives each note's excitation, and no two notes share one, so no two strikes sound alike.
+ *
+ *   node scripts/waveguide-render.ts <file.mid> --out <file.wav> [--reed-tracks 1,2] [--secs <limit>]
+ *
+ * Tracks listed in --reed-tracks are played by the bore with a reed, the rest by the string. The gas
+ * excitation is one long series of the local particle count (16x16 region of a 64x64 hpp_gas lattice
+ * from the boards' start state), standardised; note k takes its excitation from its own place in it.
+ *
+ * String voice: Karplus-Strong, a delay line of round(rate / f - 0.5) samples (the two-point average
+ * adds half a sample), filled with the note's excitation scaled by its velocity; loss 0.996 per pass
+ * while the key is down and 0.7 after it is released, so a released note falls to 1% within about
+ * 13 passes (60 ms at 220 Hz); the voice ends 20 passes after the release.
+ * Reed voice: the bore of scripts/waveguide-probe.ts with the mouth pressure held for the note and
+ * released over 50 ms. The mix is normalised to a peak of 0.9.
+ */
+import fs from 'node:fs';
+import { parseMidi, noteFrequency, type MidiNote } from './midi.ts';
+import { RATE, gasExcitation, wav } from './waveguide-probe.ts';
+
+const RELEASE_SECS = 0.05;
+const EXCITATION_SECS = 10;
+
+/** Where note k takes its excitation in a series of `length`: spread by a large odd stride. */
+export function excitationOffset(k: number, need: number, length: number): number {
+  return (k * 104_729) % Math.max(1, length - need);
+}
+
+export function stringVoice(note: MidiNote, excitation: readonly number[], offset: number): Float64Array {
+  const f = noteFrequency(note.pitch);
+  const n = Math.max(2, Math.round(RATE / f - 0.5));
+  const held = Math.round((note.end - note.start) * RATE);
+  const total = held + 20 * n;
+  const line = new Float64Array(n);
+  const gain = note.velocity / 127;
+  for (let i = 0; i < n; i += 1) line[i] = gain * excitation[offset + i];
+  const out = new Float64Array(total);
+  let prev = line[n - 1];
+  for (let i = 0; i < total; i += 1) {
+    const y = line[i % n];
+    out[i] = y;
+    line[i % n] = (i < held ? 0.996 : 0.7) * 0.5 * (y + prev);
+    prev = y;
+  }
+  return out;
+}
+
+export function reedVoice(note: MidiNote, excitation: readonly number[], offset: number): Float64Array {
+  const f = noteFrequency(note.pitch);
+  const n = Math.max(2, Math.round(RATE / f / 2));
+  const held = Math.round((note.end - note.start) * RATE);
+  const release = Math.round(RELEASE_SECS * RATE);
+  const attack = Math.round(0.02 * RATE);
+  const total = held + 2 * release;
+  const line = new Float64Array(n);
+  const out = new Float64Array(total);
+  const level = 0.75 * (0.6 + 0.4 * (note.velocity / 127));
+  let last = 0;
+  for (let i = 0; i < total; i += 1) {
+    const envelope = level * Math.max(0, Math.min(1, i / attack, i < held ? 1 : 1 - (i - held) / release));
+    const mouth = envelope * (1 + 0.2 * excitation[(offset + i) % excitation.length]);
+    const boreOut = line[i % n];
+    const reflected = -0.95 * 0.5 * (boreOut + last);
+    last = boreOut;
+    const difference = reflected - mouth;
+    const r = Math.max(-1, Math.min(1, 0.7 - 0.3 * difference));
+    line[i % n] = mouth + difference * r;
+    out[i] = boreOut;
+  }
+  return out;
+}
+
+export function render(notes: readonly MidiNote[], reedTracks: ReadonlySet<number>, excitation: readonly number[]): number[] {
+  const end = notes.reduce((a, n) => Math.max(a, n.end), 0);
+  const mix = new Float64Array(Math.round((end + 1) * RATE));
+  notes.forEach((note, k) => {
+    const reed = reedTracks.has(note.track);
+    const need = reed ? Math.round((note.end - note.start + 0.1) * RATE) : Math.round(RATE / noteFrequency(note.pitch)) + 1;
+    const offset = excitationOffset(k, Math.min(need, excitation.length - 1), excitation.length);
+    const voice = reed ? reedVoice(note, excitation, offset) : stringVoice(note, excitation, offset);
+    const at = Math.round(note.start * RATE);
+    for (let i = 0; i < voice.length && at + i < mix.length; i += 1) mix[at + i] += voice[i];
+  });
+  return Array.from(mix);
+}
+
+function main(argv: string[]): number {
+  const [file, ...rest] = argv;
+  const value = (key: string, fallback: string) => {
+    const i = rest.indexOf(key);
+    return i < 0 ? fallback : (rest[i + 1] ?? fallback);
+  };
+  const out = value('--out', '');
+  if (!file || !out) {
+    console.error('usage: node scripts/waveguide-render.ts <file.mid> --out <file.wav> [--reed-tracks 1,2] [--secs <limit>]');
+    return 2;
+  }
+  const midi = parseMidi(new Uint8Array(fs.readFileSync(file)));
+  const limit = Number(value('--secs', 'Infinity'));
+  const notes = midi.notes.filter((n) => n.start < limit).map((n) => ({ ...n, end: Math.min(n.end, limit) }));
+  const reedTracks = new Set(value('--reed-tracks', '').split(',').filter(Boolean).map(Number));
+  const excitation = gasExcitation(EXCITATION_SECS * RATE);
+  fs.writeFileSync(out, wav(render(notes, reedTracks, excitation)));
+  console.log(`${notes.length} notes, ${midi.trackNames.length} tracks, reed tracks [${[...reedTracks].join(',')}] -> ${out}`);
+  return 0;
+}
+
+if (process.argv[1]?.endsWith('waveguide-render.ts')) {
+  process.exitCode = main(process.argv.slice(2));
+}

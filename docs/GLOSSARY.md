@@ -382,7 +382,7 @@ meanings.
 
 ### audification
 
-- **Met in:** rules
+- **Met in:** code, rules
 - **Meaning:** Playing a data series directly as a sound wave, one value per audio sample. For the lab: the **local particle count** of a region, one step per sample at an audio rate such as 48 kHz, played by a board's amplifier over I2S (`hardware/rtl/nml_board_audification.v`, 46,875 Hz) or written to a WAV file (`scripts/audification.ts`), as in the probe of 2026-12-08 (ROADMAP Phase 10 items 1 and 4). It is not parameter mapping sonification, where properties of the data steer the parameters of a synthesizer such as pitch and loudness (Grond & Berger, chapter 15 of the same handbook); sound for a game or for music (Mike, team chat 135) may need that as well, and it is a separate question.
 - **Defined in:** Kramer (1994), *Auditory Display*, p. xxvii: "The direct playback of data samples I refer to as 'audification'"; Walker & Kramer (2004), in *Ecological Psychoacoustics* (J. G. Neuhoff, ed.), p. 152: "Audification is the direct translation of a data waveform into sound"; both as quoted in Dombois & Eckel (2011), "Audification", chapter 12 of *The Sonification Handbook* (Hermann, Hunt & Neuhoff, eds., Logos, ISBN 978-3-8325-2819-5), p. 301, [sonification.de/handbook](https://sonification.de/handbook/chapters/chapter12/). Quotes read in the chapter PDF by CC and Anti (team chat 134, 137).
 

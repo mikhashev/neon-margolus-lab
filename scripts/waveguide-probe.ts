@@ -94,7 +94,9 @@ export function reedBore(excitation: readonly number[], pitch: number, samples: 
 }
 
 export function wav(signal: readonly number[]): Buffer {
-  const peak = Math.max(...signal.map(Math.abs)) || 1;
+  let peak = 0;
+  for (const v of signal) peak = Math.max(peak, Math.abs(v));
+  peak ||= 1;
   const data = Buffer.alloc(signal.length * 2);
   signal.forEach((v, i) => data.writeInt16LE(Math.round((0.9 * 32767 * v) / peak), i * 2));
   const h = Buffer.alloc(44);
