@@ -55,7 +55,7 @@ describe('board captures of 2026-12-10', () => {
   for (const [size, boards] of [
     [64, [1, 2]],
     [128, [1, 2]],
-    [256, [1]],
+    [256, [1, 2]],
   ] as const) {
     it(`scan engine, ${size}x${size}: every board prints exactly the expected lines, under its own UID`, () => {
       const expected = expectedSuiteLines(BOARD_SUITE, size, size);

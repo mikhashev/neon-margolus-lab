@@ -42,8 +42,8 @@ Step (b) of Mike `#96`. The lattice sits in memory and each step is one scan ove
 |---|---|---|---|---|---|
 | 64×64 | `e1fdd4a642cff1dc6c8202d663b515cfc3e0edc8e45fa9812ec1c1f4800cc5f5` | 4,706 (22%) | 0 (LUT RAM) | PASS | PASS |
 | 128×128 | `d59fef4a4959110fe2a528531b6db65b4780deb859675941f7bcf4ffb642f431` | 6,949 (33%) | 8 of 46 | PASS | PASS |
-| 256×256 | `5c84228c1b9bdca378b67bfbceaa1581c1efaf8a33a6dfeb04ff296995d050f3` | 11,095 (53%) | 16 of 46 | PASS | not yet |
+| 256×256 | `5c84228c1b9bdca378b67bfbceaa1581c1efaf8a33a6dfeb04ff296995d050f3` | 11,095 (53%) | 16 of 46 | PASS | PASS |
 
 PASS means `node scripts/board-run.ts suite-check scan<n>-board<b>.txt --width <n> --height <n>` saw all ten expected `NML1` lines and no other complete `NML1` line. Every capture holds two UID lines of the board named in the table above. nextpnr reports 66–79 MHz against the 27 MHz clock.
 
-Board 2 at 256×256: after the 128×128 capture its UART went silent. The UID reader loads (`openFPGALoader` reports done) but prints nothing on COM4, while board 1 prints its UID on COM6 as before, so no capture was taken; the board needs a reconnect (ADR-004 D2).
+Board 2 at 256×256: after its 128×128 capture the board's UART went silent. The UID reader loaded (`openFPGALoader` reported done) but nothing arrived on COM4, while board 1 printed its UID on COM6 as before, and no process held COM4. Windows logged no USB event for the board in that time: the next one is its removal when Mike reconnected it (11:00 local, Kernel-PnP event 1010). After the reconnect the capture `scan256-board2.txt` was taken and passes. The cause is not in any log; since loading over JTAG kept working, the stall was in the UART path of the board's USB bridge (inferred).
