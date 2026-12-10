@@ -62,3 +62,17 @@ Step 0 of `hardware/board-run-request.md`: the board sends back every byte it re
 | 2 | 4096 of 4096 back, none different | 4096 of 4096 back, none different |
 
 Receive works on both boards. Larger writes do not: one write of 4096 bytes brought back 290 bytes, wrong from the 33rd on, on both boards alike; a bitstream with a 4096-byte queue (`CHPARAM="-set DEPTH 4096"`, sha256 `eac882141854f313…`) gave the same 290 bytes, so the FPGA did not drop them. Probed on board 1 with the 16-byte queue: single writes of 128, 96 and 127 bytes fail from the 33rd byte, writes of 64 or 65 bytes with 50 ms between them come back whole, 64-byte writes back to back fail from the 63rd byte, and 32-byte writes back to back come back whole. The bytes are lost on the way to the FPGA, in the PC's driver or the board's USB bridge (inferred; nothing logs that path, as with the silence above). The contract now has the PC write at most 32 bytes at a time, one request per write.
+
+## Board run requests (`hardware/rtl/nml_board_request.v`)
+
+The suite sent from the PC instead of built in: `hardware/board-run-request.md`. One bitstream per torus size, built with `TOP=nml_board_request CST=nml_board_receive.cst CHPARAM="-set W <n> -set H <n>" hardware/tang-nano-20k/build.sh <dir>`; the ten requests are `node scripts/board-run.ts request-bytes`, sent by `hardware/tang-nano-20k/capture.py --requests`, one write of 32 bytes each, every answer logged. Each capture begins with the board's UID line, then `NMLH 1 <n> <n>`, then the ten `NML2` lines.
+
+| torus | bitstream sha256 | LUT4 | block RAM | board 1 | board 2 |
+|---|---|---|---|---|---|
+| 64×64 | `75f03300c40703355a1510688880e6604f3dac9238279c44bb9060f672bf564c` | 6,663 (32%) | 0 (LUT RAM) | PASS | PASS |
+| 128×128 | `2e00275bd13904d8545696ebab3134ad87c3ac2b876ed308601f40d690974bc2` | 8,549 (41%) | 8 of 46 | PASS | PASS |
+| 256×256 | `b0fa4ffad36776873d503766de26d78e3dd36bf9c0f7788323978678d01d3427` | 12,974 (62%) | 16 of 46 | PASS | PASS |
+
+PASS means `node scripts/board-run.ts request-check request<n>-board<b>.txt --width <n> --height <n>` saw all ten expected `NML2` lines and no other, every request answered on the first send. nextpnr reports 74–76 MHz against the 27 MHz clock. The three hashes of each `NML2` line equal those of the `NML1` line of the same run in the scan captures above.
+
+Refusals and a long run, probed by hand on board 2 at 64×64 (not kept as a capture): `NML?` gave `NMLH 1 64 64`; a request with one byte changed, `NMLE CHECK`; a seed of 0 with its check redone, `NMLE SEED`; seven bytes and then silence, `NMLE SHORT`; a request of 2,000,001 steps followed at once by a good request gave `NMLE BUSY` and, about ten seconds later, `NML2 64 64 f7b3d561e9a2c480 2545f491 0 001e8481 a48321899ebd7789 4467381a9b7bd8e6 a48321899ebd7789`, which `expectedRequestLine` recomputes.

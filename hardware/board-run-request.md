@@ -1,6 +1,6 @@
 # Board run request: the UART contract
 
-**Status: reviewed, 2026-12-10.** Drafted by CC on Mike's word (team chat 140); reviewed by Anti (team chat 143) and Zcode (team chat 145), whose points are folded in below; RTL starts from this text. ROADMAP Phase 10 item 3; board entry `BOARD-RECEIVES-NOTHING-OVER-UART`; words from `docs/GLOSSARY.md` (**board run request**, **run parameters**, **board run**).
+**Status: implemented, 2026-12-10** (`hardware/rtl/nml_board_request.v`; on both boards at 64×64, 128×128 and 256×256, `hardware/runs/2026-12-10/README.md`). Drafted by CC on Mike's word (team chat 140); reviewed by Anti (team chat 143) and Zcode (team chat 145), whose points are folded in below; RTL starts from this text. ROADMAP Phase 10 item 3; board entry `BOARD-RECEIVES-NOTHING-OVER-UART`; words from `docs/GLOSSARY.md` (**board run request**, **run parameters**, **board run**).
 
 Today a board run's rule, seed, start phase and step count are build parameters: changing any of them means a new bitstream. With this contract the PC sends them over the UART as a **board run request**, the board runs it on the scan engine of its bitstream and answers with one line, so one bitstream per torus size checks any run. Lattice size stays a build parameter (`W`, `H`): it sets the memories.
 

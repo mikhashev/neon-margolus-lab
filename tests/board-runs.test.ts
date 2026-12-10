@@ -11,6 +11,7 @@ import {
   expectedSuiteLines,
   resultLines,
   suiteRequest,
+  tableHex,
 } from '../scripts/board-run.ts';
 
 // The board captures kept in hardware/runs (ADR-004 D4) must stay exactly what MargolusEngine
@@ -53,6 +54,14 @@ describe('board captures of 2026-12-10', () => {
     }, 120_000);
   }
 
+  // The expected suite lines of a torus size, computed once: at 256x256 they take about a minute,
+  // and the request captures below need the same hashes.
+  const suiteCache = new Map<number, string[]>();
+  const suiteLinesAt = (size: number): string[] => {
+    if (!suiteCache.has(size)) suiteCache.set(size, expectedSuiteLines(BOARD_SUITE, size, size));
+    return suiteCache.get(size)!;
+  };
+
   // The scan engine runs the whole suite from one bitstream per torus size; each capture begins
   // with the UID line of the board it came from.
   const BOARD_UID = { 1: '41503543393932000000000E0034002B', 2: '41503543393932000000000E007B002C' } as const;
@@ -65,10 +74,37 @@ describe('board captures of 2026-12-10', () => {
     ['scan256', 256, [1, 2]],
   ] as const) {
     it(`scan engine, ${name}: every board prints exactly the expected lines, under its own UID`, () => {
-      const expected = expectedSuiteLines(BOARD_SUITE, size, size);
+      const expected = suiteLinesAt(size);
       for (const board of boards) {
         const file = `${name}-board${board}.txt`;
         expect(new Set(captured(file, 'NML1 ')), file).toEqual(new Set(expected));
+        const uids = new Set(captured(file, 'UID=').map((l) => l.slice(4, 36)));
+        expect(uids, file).toEqual(new Set([BOARD_UID[board]]));
+      }
+    }, 600_000);
+  }
+
+  // Board run requests (hardware/board-run-request.md): one bitstream per size, every run of the
+  // suite sent from the PC by capture.py --requests. An NML2 line carries the same three hashes as
+  // the NML1 line of the same run (checked against expectedRequestLine in 'board run request'
+  // below), so the expected lines are the suite's hashes after the torus and the run parameters.
+  for (const [size, boards] of [
+    [64, [1, 2]],
+    [128, [1, 2]],
+    [256, [1, 2]],
+  ] as const) {
+    it(`board run requests, ${size}x${size}: every board answers each request with the expected line, under its own UID`, () => {
+      const expected = suiteLinesAt(size).map((suiteLine, i) => {
+        const hashes = suiteLine.split(' ').slice(2).join(' ');
+        const r = suiteRequest(BOARD_SUITE[i]);
+        const hex8 = (v: number) => (v >>> 0).toString(16).padStart(8, '0');
+        return `NML2 ${size} ${size} ${tableHex(r.table)} ${hex8(r.seed)} ${r.phase} ${hex8(r.steps)} ${hashes}`;
+      });
+      for (const board of boards) {
+        const file = `request${size}-board${board}.txt`;
+        expect(captured(file, 'NML2 '), file).toEqual(expected);
+        expect(captured(file, 'NMLE '), file).toEqual([]);
+        expect(captured(file, 'NMLH '), file).toEqual([`NMLH 1 ${size} ${size}`]);
         const uids = new Set(captured(file, 'UID=').map((l) => l.slice(4, 36)));
         expect(uids, file).toEqual(new Set([BOARD_UID[board]]));
       }
