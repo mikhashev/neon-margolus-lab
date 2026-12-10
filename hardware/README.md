@@ -34,3 +34,20 @@ node scripts/board-run.ts check board.txt
 ```
 
 To tie a capture to its board, load the lab's flash UID reader (outside this repository) on the same probe first and keep its last line at the head of the same capture, as in `runs/2026-12-10/run-board*.txt`; the suite captures of that day were taken after draining the port, so their board is known only from the probe table in that folder's README.
+
+`tang-nano-20k/capture.py` does this in one command and logs it, because the board's USB bridge keeps no log of its own (pyserial is its one dependency):
+
+```sh
+uv run --no-project --with pyserial python -B hardware/tang-nano-20k/capture.py \
+  --board board1 --busdev 001:001 --port COM6 --uid 41503543393932000000000E0034002B \
+  --uid-fs <flash_uid.fs> --fs <run.fs> --secs 10 --out board.txt
+```
+
+It drains the port, loads the UID reader, waits up to 3 s for its `UID=` line, loads the run and reads for `--secs`, and appends one line per action to `~/.neon-margolus-lab/board-runs.log` (rotated: 5 files of 1 MB):
+
+```text
+uid board=board2 busdev=003:001 port=COM4 uid=41503543393932000000000E007B002C result=OK
+capture board=board2 busdev=003:001 port=COM4 fs=nml_board_scan.fs sha256=b7171ea30c486d7e uid=41503543393932000000000E007B002C bytes=2640 result_lines=44 out=board.txt result=OK
+```
+
+If no UID line arrives it records the port as the OS lists it and stops before the run loads: `UART-SILENT` when no byte came (exit 2), `NO-UID-LINE` when the port answered for some other design (exit 1). `--uid` refuses another board's capture (`WRONG-BOARD`). If the UART goes silent again, a USB trace of the bridge is the next step, and it needs a capture driver on the PC, so it waits for Mike's word (team chat 124).
