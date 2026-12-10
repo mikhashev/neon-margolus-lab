@@ -366,12 +366,6 @@ meanings.
 - **Meaning:** One updating pass of an engine that keeps the lattice in memory and updates it piece by piece: data is read in a fixed scan order, passed through the rule table, and written back where it came from. For the Margolus engine in block RAM one scan over the row pairs of the current partition is one **step**. Chosen over "band of rows" (CC, team chat #110), which the literature does not use for this.
 - **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (Consequences); primary literature: Margolus, "CAM-8: a computer architecture based on cellular automata" (manuscript dated December 15, 1993; [arXiv:comp-gas/9509001](https://arxiv.org/abs/comp-gas/9509001), 1995; in *Pattern Formation and Lattice-Gas Automata*, A. Lawniczak and R. Kapral eds., AMS, 1996), section 2.1: "the parameters of the next updating scan of the space", "accessed continuously in a predictable and optimized scan order", "Data comes out of the cell-array, is passed through a lookup table, and put back exactly where it came from."
 
-### audification
-
-- **Met in:** rules
-- **Meaning:** Playing a data series directly as a sound wave, one value per audio sample. For the lab: the **local particle count** of a region, one step per sample at an audio rate such as 48 kHz, played by a board's amplifier over I2S (`hardware/rtl/nml_board_audification.v`, 46,875 Hz) or written to a WAV file (`scripts/audification.ts`), as in the probe of 2026-12-08 (ROADMAP Phase 10 items 1 and 4). It is not parameter mapping sonification, where properties of the data steer the parameters of a synthesizer such as pitch and loudness (Grond & Berger, chapter 15 of the same handbook); sound for a game or for music (Mike, team chat 135) may need that as well, and it is a separate question.
-- **Defined in:** Kramer (1994), *Auditory Display*, p. xxvii: "The direct playback of data samples I refer to as 'audification'"; Walker & Kramer (2004), in *Ecological Psychoacoustics* (J. G. Neuhoff, ed.), p. 152: "Audification is the direct translation of a data waveform into sound"; both as quoted in Dombois & Eckel (2011), "Audification", chapter 12 of *The Sonification Handbook* (Hermann, Hunt & Neuhoff, eds., Logos, ISBN 978-3-8325-2819-5), p. 301, [sonification.de/handbook](https://sonification.de/handbook/chapters/chapter12/). Quotes read in the chapter PDF by CC and Anti (team chat 134, 137).
-
 ### board run request
 
 - **Met in:** rules
@@ -383,6 +377,26 @@ meanings.
 - **Met in:** rules
 - **Meaning:** The fields of a **board run request**: the rule table, its inverse, the seed of the start state, the start phase and the step count. They reach the board at run time over UART, unlike build parameters, the Verilog parameters fixed when a bitstream is built (what `node scripts/board-run.ts suite-params` produces today).
 - **Defined in:** [hardware/board-run-request.md](../hardware/board-run-request.md); after Margolus's CAM-8, where the front-end workstation "uses this tree to broadcast simulation parameters to some or all modules", Margolus, "CAM-8: a computer architecture based on cellular automata" (manuscript dated December 15, 1993; [arXiv:comp-gas/9509001](https://arxiv.org/abs/comp-gas/9509001)), p. 3 (Anti, team chat 137).
+
+## Sound
+
+### audification
+
+- **Met in:** rules
+- **Meaning:** Playing a data series directly as a sound wave, one value per audio sample. For the lab: the **local particle count** of a region, one step per sample at an audio rate such as 48 kHz, played by a board's amplifier over I2S (`hardware/rtl/nml_board_audification.v`, 46,875 Hz) or written to a WAV file (`scripts/audification.ts`), as in the probe of 2026-12-08 (ROADMAP Phase 10 items 1 and 4). It is not parameter mapping sonification, where properties of the data steer the parameters of a synthesizer such as pitch and loudness (Grond & Berger, chapter 15 of the same handbook); sound for a game or for music (Mike, team chat 135) may need that as well, and it is a separate question.
+- **Defined in:** Kramer (1994), *Auditory Display*, p. xxvii: "The direct playback of data samples I refer to as 'audification'"; Walker & Kramer (2004), in *Ecological Psychoacoustics* (J. G. Neuhoff, ed.), p. 152: "Audification is the direct translation of a data waveform into sound"; both as quoted in Dombois & Eckel (2011), "Audification", chapter 12 of *The Sonification Handbook* (Hermann, Hunt & Neuhoff, eds., Logos, ISBN 978-3-8325-2819-5), p. 301, [sonification.de/handbook](https://sonification.de/handbook/chapters/chapter12/). Quotes read in the chapter PDF by CC and Anti (team chat 134, 137).
+
+### digital waveguide
+
+- **Met in:** code
+- **Meaning:** A bidirectional delay line that carries the two travelling waves of a one-dimensional acoustic system, a string or a bore, with the losses lumped into a filter in its loop; it is the resonator that gives a synthesized note its pitch and timbre. The simplest is the Karplus–Strong string: a delay line as long as one period of the note, filled with an **excitation** and fed back through a two-point average. `scripts/waveguide-probe.ts` uses a string of this kind and a bore with a reed (ROADMAP Phase 10 item 4; team chat 160–165).
+- **Defined in:** J. O. Smith III, *Physical Audio Signal Processing* (W3K, 2010), [Digital Waveguides](https://ccrma.stanford.edu/~jos/pasp/Digital_Waveguides.html): "A (lossless) digital waveguide is defined as a bidirectional delay line at some wave impedance R"; Smith (1992), "Physical Modeling Using Digital Waveguides", *Computer Music Journal* 16(4), 74, [doi:10.2307/3680470](https://doi.org/10.2307/3680470); Karplus & Strong (1983), "Digital Synthesis of Plucked-String and Drum Timbres", *Computer Music Journal* 7(2), 43, [doi:10.2307/3680062](https://doi.org/10.2307/3680062).
+
+### excitation
+
+- **Met in:** code
+- **Meaning:** The signal that drives a **digital waveguide**: the initial contents of a string's delay line (a pluck or strike), or the noise added to the blowing pressure of a bore. In this lab an excitation can come from the gas, the **local particle count** of a region taken step by step, or from a pseudo-random generator; the waveguide probe compares the two by ear. The gas is an excitation here, not a model of the instrument's air or string.
+- **Defined in:** J. O. Smith III, *Physical Audio Signal Processing*, [The Karplus-Strong Algorithm](https://ccrma.stanford.edu/~jos/pasp/Karplus_Strong_Algorithm.html), on delay-line initial conditions of random numbers: "This is a very energetic excitation"; noise added to a flute model's drive: Chafe (1993), "Adding pulsed noise to a flute physical model", *J. Acoust. Soc. Am.* 94(3), 1833, [doi:10.1121/1.407784](https://doi.org/10.1121/1.407784) (abstract). "Breath noise" was proposed as a term (team chat 158) and is not used until a source that uses it is read.
 
 ## Process
 
