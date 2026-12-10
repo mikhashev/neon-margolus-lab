@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { decodeBlock } from '../src/core/block.ts';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { analyzeRule, measureTrajectory } from '../src/core/observables.ts';
 import { measureLoschmidtEcho, measureModeDiffusion } from '../src/core/physics.ts';
@@ -64,6 +65,62 @@ describe('Phase 3: Canonical Margolus rule families & bundled BBM-CA circuits', 
     expect(resolveRuleName('tm-gas')).toBeNull();
     expect(resolveRuleName('single_rot')?.table).toEqual(SINGLE_ROTATION_RULE);
     expect(resolveRuleName('nonexistent-rule')).toBeNull();
+  });
+
+  it('HPP-GAS swaps every block column-pair and row-pair sum, so whole-lattice column and row profiles return after width and height steps', () => {
+    // ADR-003 (docs/decisions/003-from-model-physics-to-known-physics.md), item 2 and item 5:
+    // the spurious table invariants, checked here on the table and on a torus.
+    // Block layout: a = top-left, b = top-right, c = bottom-left, d = bottom-right.
+    for (let x = 0; x < 16; x++) {
+      const [a, b, c, d] = decodeBlock(x);
+      const [na, nb, nc, nd] = decodeBlock(HPP_GAS_RULE[x]);
+      expect(na + nc, `left column after code ${x}`).toBe(b + d);
+      expect(nb + nd, `right column after code ${x}`).toBe(a + c);
+      expect(na + nb, `top row after code ${x}`).toBe(c + d);
+      expect(nc + nd, `bottom row after code ${x}`).toBe(a + b);
+    }
+
+    const width = 32;
+    const height = 24;
+    const engine = new MargolusEngine({ width, height, rule: HPP_GAS_RULE });
+    let state = 0x2545f491;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        state ^= state << 13;
+        state ^= state >>> 17;
+        state ^= state << 5;
+        engine.setCell(x, y, (state & 1) as 0 | 1);
+      }
+    }
+    const profiles = () => {
+      const columns = new Array<number>(width).fill(0);
+      const rows = new Array<number>(height).fill(0);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const v = engine.getCell(x, y);
+          columns[x] += v;
+          rows[y] += v;
+        }
+      }
+      return { columns, rows };
+    };
+    const sorted = (v: number[]) => [...v].sort((p, q) => p - q);
+
+    const start = profiles();
+    const lcm = 96; // lcm(32, 24)
+    for (let t = 1; t <= lcm; t++) {
+      engine.stepForward();
+      const now = profiles();
+      // Every step only permutes the column sums and the row sums.
+      expect(sorted(now.columns)).toEqual(sorted(start.columns));
+      expect(sorted(now.rows)).toEqual(sorted(start.rows));
+      if (t === 1) {
+        expect(now.columns).not.toEqual(start.columns);
+        expect(now.rows).not.toEqual(start.rows);
+      }
+      if (t % width === 0) expect(now.columns, `columns at step ${t}`).toEqual(start.columns);
+      if (t % height === 0) expect(now.rows, `rows at step ${t}`).toEqual(start.rows);
+    }
   });
 
   it('bbm-mirror-cavity.json forms an exact period-52 closed 90-degree BBM-CA optical cavity', () => {
