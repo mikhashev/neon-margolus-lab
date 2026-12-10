@@ -322,7 +322,7 @@ function captionFilter(dir: string, prefix: string, items: Caption[]): string {
     const pos = c.style === 'caption'
       ? 'x=36:y=34:fontsize=30:line_spacing=10:fontcolor=white'
       : `x=${c.x ?? 36}:y=${c.y ?? 732}:fontsize=22:fontcolor=0x8890a8`;
-    return `drawtext=${font}:textfile=${file}:${pos}:enable='between(t,${c.from},${c.to})'`;
+    return `drawtext=${font}:textfile=${file}:${pos}:enable='gte(t,${c.from})*lt(t,${c.to})'`;
   }).join(',');
 }
 
@@ -361,9 +361,9 @@ async function renderPlain(out: string, preludeFile: string) {
     { file: '', from: S1, to: S2, style: 'caption', text: 'A reversible lattice gas (HPP rule, Margolus neighbourhood) on a 64×64 torus.\nSound: the particle count of one 16×16 window, one step per sample.' },
     { file: '', from: S2, to: S3, style: 'caption', text: 'That count is what two FPGA boards compute, bit for bit.\nIt sounds like noise, but part of it repeats.' },
     { file: '', from: S3, to: S4, style: 'caption', text: 'Every 2×2 block swaps its column totals, so each total travels round the torus\nand returns after 64 steps: a tone at 46,875 / 64 = 732.4 Hz. Proved in Lean 4.' },
-    { file: '', from: S4, to: S5, style: 'caption', text: `The same gas excites a digital waveguide model of a clavichord:\n${BACH}` },
+    { file: '', from: S4, to: S5, style: 'caption', text: `The same rule on a 256×256 lattice excites a waveguide model of a clavichord:\n${BACH}` },
     { file: '', from: S5, to: SECS, style: 'caption', text: CLOSING },
-    { file: '', from: S1, to: S3, style: 'label', text: 'picture slowed down, sound in real time' },
+    { file: '', from: S1, to: S3, style: 'label', text: 'picture 781× slower than the sound' },
     { file: '', from: S3, to: S4, style: 'label', text: 'column totals, one step per frame' },
     { file: '', from: S2, to: S4, style: 'label', text: 'window count', x: 652, y: 568 },
   ]);
@@ -514,7 +514,7 @@ async function renderExplained(out: string, preludeFile: string) {
     { file: '', from: T1, to: 9, style: 'caption', text: 'Slowed down: the particles scatter, but the number in each ring\naround the donut does not. It moves on to the next ring, step by step.' },
     { file: '', from: 9, to: T2, style: 'caption', text: 'So the number in the orange ring goes round and round.\nEvery time it passes the yellow patch, you hear it.' },
     { file: '', from: T2, to: T4, style: 'caption', text: 'At the real pace it goes round 732 times a second.\nThe ticks merge into a note, 732 Hz: the gas sings because the donut is closed.' },
-    { file: '', from: T4, to: S5, style: 'caption', text: `The same gas, used as the breath of a model clavichord, plays Bach:\n${BACH}` },
+    { file: '', from: T4, to: S5, style: 'caption', text: `The same rule on a bigger lattice, as the breath of a model clavichord:\n${BACH}` },
     { file: '', from: S5, to: SECS, style: 'caption', text: CLOSING },
     { file: '', from: T1, to: T2, style: 'label', text: 'slowed down; the ticks are an illustration', x: 36, y: 846 },
     { file: '', from: T2, to: T3, style: 'label', text: 'speeding up (the sound goes faster than the picture)', x: 36, y: 846 },

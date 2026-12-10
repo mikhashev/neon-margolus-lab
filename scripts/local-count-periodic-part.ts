@@ -455,6 +455,9 @@ export async function runPlan(
           } else feed(w);
         });
         w.on('error', (e) => stop(e instanceof Error ? e : new Error(String(e))));
+        w.on('exit', (code) => {
+          if (!failed && done < tasks.length && code !== 0) stop(new Error(`a worker exited with code ${code}`));
+        });
         feed(w);
       }
     });
@@ -483,7 +486,11 @@ async function main() {
   const periods = Number(value('--periods') ?? FROZEN_PERIODS);
   const windowAt = (value('--window') ?? 'edge') as 'edge' | 'origin';
   const w = value('--workers') ?? '1';
-  const workers = w === 'auto' ? Math.max(1, os.availableParallelism() - 2) : Math.max(1, Number(w));
+  if (w !== 'auto' && !/^[1-9][0-9]*$/.test(w)) {
+    console.error(`--workers must be a positive integer or auto (got: ${w})`);
+    process.exit(2);
+  }
+  const workers = w === 'auto' ? Math.max(1, os.availableParallelism() - 2) : Number(w);
   const frozen = configs.length === 0 && starts === FROZEN_STARTS && periods === FROZEN_PERIODS && windowAt === 'edge';
   const plan = configs.length > 0 ? configs : [...FROZEN_CONFIGS];
   console.log(frozen ? 'Confirmatory run: the frozen table.' : 'EXPLORATORY run: not the frozen plan.');
