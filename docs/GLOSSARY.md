@@ -334,7 +334,7 @@ meanings.
 
 - **Met in:** rules, code
 - **Meaning:** The configuration file that turns the FPGA into a given circuit; for the GW2AR-18 a Gowin `.fs` file, built from `hardware/rtl/` by `hardware/tang-nano-20k/build.sh` (Yosys, nextpnr-himbaechel, `gowin_pack`) and loaded into the FPGA's SRAM by openFPGALoader. A board result names the sha256 of the bitstream it came from; the build is deterministic, so the hash can be rebuilt.
-- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (D2, D6); [hardware/runs/2026-12-10/README.md](../hardware/runs/2026-12-10/README.md) (hashes); vendor usage: Gowin UG290, *Gowin FPGA Products Programming and Configuration Guide*, chapter "Bitstream File Configuration"; [openFPGALoader, Gowin notes](https://trabucayre.github.io/openFPGALoader/vendors/gowin.html) (`.fs` loaded as is).
+- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (D2, D6); [hardware/runs/2026-12-10/README.md](../hardware/runs/2026-12-10/README.md) (hashes); vendor usage: Gowin UG290, *Gowin FPGA Products Programming and Configuration Guide* (UG290-2.9.2E), chapter 3 "Bitstream File Configuration" and Appendix B "Bitstream File Format"; [openFPGALoader, Gowin notes](https://trabucayre.github.io/openFPGALoader/vendors/gowin.html) (`.fs` loaded as is).
 
 ### board run
 
@@ -358,7 +358,7 @@ meanings.
 
 - **Met in:** rules, code
 - **Meaning:** One updating pass of an engine that keeps the lattice in memory and updates it piece by piece: data is read in a fixed scan order, passed through the rule table, and written back where it came from. For the Margolus engine in block RAM one scan over the row pairs of the current partition is one **step**. Chosen over "band of rows" (CC, team chat #110), which the literature does not use for this.
-- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (Consequences); primary literature: Margolus (1995), "CAM-8: a computer architecture based on cellular automata", [arXiv:comp-gas/9509001](https://arxiv.org/abs/comp-gas/9509001), section 2.1: "the parameters of the next updating scan of the space", "accessed continuously in a predictable and optimized scan order", "Data comes out of the cell-array, is passed through a lookup table, and put back exactly where it came from."
+- **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (Consequences); primary literature: Margolus, "CAM-8: a computer architecture based on cellular automata" (manuscript dated December 15, 1993; [arXiv:comp-gas/9509001](https://arxiv.org/abs/comp-gas/9509001), 1995; in *Pattern Formation and Lattice-Gas Automata*, A. Lawniczak and R. Kapral eds., AMS, 1996), section 2.1: "the parameters of the next updating scan of the space", "accessed continuously in a predictable and optimized scan order", "Data comes out of the cell-array, is passed through a lookup table, and put back exactly where it came from."
 
 ## Process
 
