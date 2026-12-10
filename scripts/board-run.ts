@@ -114,31 +114,52 @@ function inverseOf(table: readonly number[]): number[] {
   return inv;
 }
 
-/** Hashes of one suite run, plus the hashes one step short and one step past the forward point. */
-export function suiteRunHashes(
+/**
+ * One suite run: its three hashes, and the lattices at the start, one step short of the forward
+ * point, at it, and one step past it. Lattices are compared rather than hashes because a hash also
+ * covers the phase, which changes on every step, so the hashes of neighbouring steps always differ.
+ */
+export function suiteRunStates(
   run: SuiteRun,
   width: number,
   height: number,
-): { start: string; forward: string; back: string; forwardMinus1: string; forwardPlus1: string } {
+): {
+  start: string;
+  forward: string;
+  back: string;
+  startCells: Uint8Array;
+  cellsMinus1: Uint8Array;
+  forwardCells: Uint8Array;
+  cellsPlus1: Uint8Array;
+} {
   const engine = new MargolusEngine({ width, height, rule: tableOf(run.rule) });
   engine.loadState(boardStartCells(width, height, run.seed), run.phase, 0);
   const start = hashOf(engine);
+  const startCells = engine.cells.slice();
   for (let k = 0; k < run.steps - 1; k += 1) engine.stepForward();
-  const forwardMinus1 = hashOf(engine);
+  const cellsMinus1 = engine.cells.slice();
   engine.stepForward();
   const forward = hashOf(engine);
+  const forwardCells = engine.cells.slice();
   engine.stepForward();
-  const forwardPlus1 = hashOf(engine);
+  const cellsPlus1 = engine.cells.slice();
   engine.stepBackward();
   for (let k = 0; k < run.steps; k += 1) engine.stepBackward();
   const back = hashOf(engine);
-  return { start, forward, back, forwardMinus1, forwardPlus1 };
+  return { start, forward, back, startCells, cellsMinus1, forwardCells, cellsPlus1 };
+}
+
+function sameCells(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 /**
- * The lines the suite must print. Before a line is trusted it must tell its step count apart:
- * the forward hash differs from the hashes one step short and one step past it (a pattern taken
- * from the MD5 preimage verifier Mike pointed at, team chat #100).
+ * The lines the suite must print. A run is refused unless its forward lattice differs from the
+ * start lattice and from the lattices one step short and one step past it, and its back hash equals
+ * its start hash. Then the forward hash is not also the answer of an engine whose lattice stood
+ * still or moved one step too few or too many (a pattern from the MD5 preimage verifier, team chat
+ * #100). It shows no more than that: a lattice with period p repeats every p steps, and the
+ * rotation_cw runs have period 4, so they tell the step count only modulo 4.
  */
 export function expectedSuiteLines(
   runs: readonly SuiteRun[] = BOARD_SUITE,
@@ -146,12 +167,19 @@ export function expectedSuiteLines(
   height = BOARD_SUITE_SIZE.height,
 ): string[] {
   return runs.map((run, i) => {
-    const h = suiteRunHashes(run, width, height);
-    if (h.forward === h.start) {
-      throw new Error(`Run ${i} (${run.rule}): the forward hash equals the start, so the run cannot show that the engine stepped.`);
+    const h = suiteRunStates(run, width, height);
+    if (sameCells(h.forwardCells, h.startCells)) {
+      throw new Error(
+        `Run ${i} (${run.rule}): the lattice after ${run.steps} steps equals the start lattice, so the run cannot show that the engine stepped.`,
+      );
     }
-    if (h.forward === h.forwardMinus1 || h.forward === h.forwardPlus1) {
-      throw new Error(`Run ${i} (${run.rule}): the forward hash does not tell ${run.steps} steps from one more or one less.`);
+    if (sameCells(h.forwardCells, h.cellsMinus1) || sameCells(h.forwardCells, h.cellsPlus1)) {
+      throw new Error(
+        `Run ${i} (${run.rule}): the lattice after ${run.steps} steps equals the lattice one step short of it or one step past it.`,
+      );
+    }
+    if (h.back !== h.start) {
+      throw new Error(`Run ${i} (${run.rule}): ${run.steps} steps back do not return to the start.`);
     }
     return `NML1 ${i.toString(16).padStart(2, '0')} ${h.start} ${h.forward} ${h.back}`;
   });
@@ -172,11 +200,19 @@ export function suiteParams(runs: readonly SuiteRun[] = BOARD_SUITE): Record<str
   };
 }
 
-function checkLines(file: string, expected: readonly string[], prefix: string): number {
-  const lines = fs
-    .readFileSync(file, 'utf8')
+/**
+ * The result lines of a capture. A line is taken from the first place the prefix appears in it,
+ * because the UID reader's last output and the first result line can share a line in a capture.
+ */
+export function resultLines(text: string, prefix: string): string[] {
+  return text
     .split(/\r?\n/)
+    .map((l) => l.slice(Math.max(0, l.indexOf(prefix))))
     .filter((l) => l.startsWith(prefix));
+}
+
+function checkLines(file: string, expected: readonly string[], prefix: string): number {
+  const lines = resultLines(fs.readFileSync(file, 'latin1'), prefix);
   const want = new Set(expected);
   const seen = new Set(lines.filter((l) => want.has(l)));
   const wrong = [...new Set(lines.filter((l) => !want.has(l)))];
@@ -241,10 +277,7 @@ function main(argv: string[]): number {
     const [file, ...more] = rest;
     if (!file) throw new Error('check needs the captured output file.');
     const expected = expectedBoardLine(parseOptions(more));
-    const lines = fs
-      .readFileSync(file, 'utf8')
-      .split(/\r?\n/)
-      .filter((l) => l.startsWith('NML0 '));
+    const lines = resultLines(fs.readFileSync(file, 'latin1'), 'NML0 ');
     const matching = lines.filter((l) => l === expected).length;
     console.log(`expected: ${expected}`);
     console.log(`board lines: ${lines.length}, matching: ${matching}`);
@@ -253,7 +286,10 @@ function main(argv: string[]): number {
     console.log(ok ? 'BOARD RUN PASS' : 'BOARD RUN FAIL');
     return ok ? 0 : 1;
   }
-  console.error('usage: node scripts/board-run.ts expect|check <file> [--width --height --steps --seed --rule]');
+  console.error(
+    'usage: node scripts/board-run.ts expect|check <file> [--width --height --steps --seed --rule]\n' +
+      '       node scripts/board-run.ts suite-expect|suite-params|suite-check <file> [--rule <name>]',
+  );
   return 2;
 }
 

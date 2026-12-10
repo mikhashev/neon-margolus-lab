@@ -30,3 +30,5 @@ openFPGALoader -m -b tangnano20k --busdev-num <bus>:<dev> /tmp/nml-build/nml_boa
 # capture a few seconds of the board's UART into board.txt, then:
 node scripts/board-run.ts check board.txt
 ```
+
+To tie a capture to its board, load the lab's flash UID reader (outside this repository) on the same probe first and keep its last line at the head of the same capture, as in `runs/2026-12-10/run-board*.txt`; the suite captures of that day were taken after draining the port, so their board is known only from the probe table in that folder's README.
