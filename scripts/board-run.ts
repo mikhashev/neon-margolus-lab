@@ -12,13 +12,15 @@
  * The suite (hardware/rtl/nml_board_suite.v) makes several such runs, each with its own rule, seed,
  * start phase and step count, and prints `NML1 <run> <start> <after forward> <after back>`:
  *
- *   node scripts/board-run.ts suite-expect [--rule hpp_gas]
+ *   node scripts/board-run.ts suite-expect [--rule hpp_gas] [--width 32 --height 32]
  *   node scripts/board-run.ts suite-params [--rule hpp_gas]   # parameters for Yosys `chparam`
- *   node scripts/board-run.ts suite-check <captured.txt> [--rule hpp_gas]
+ *   node scripts/board-run.ts suite-check <captured.txt> [--rule hpp_gas] [--width 32 --height 32]
  *
- * With --rule only that rule's runs are taken, numbered from 0. At 32x32 a table that changes
- * between runs does not fit the GW2AR-18 (148% of its LUT4, nextpnr 2026-12-10), so the board gets
- * one bitstream per rule, in which the table is a constant.
+ * With --rule only that rule's runs are taken, numbered from 0. At 32x32 on margolus_torus.v a
+ * table that changes between runs does not fit the GW2AR-18 (148% of its LUT4, nextpnr 2026-12-10),
+ * so that board gets one bitstream per rule, in which the table is a constant. The scan engine
+ * (hardware/rtl/nml_board_scan.v, margolus_scan.v) reads its rule when a step starts, so the whole
+ * suite runs from one bitstream; its lines are checked with --width 64 --height 64.
  */
 import fs from 'node:fs';
 import { MargolusEngine } from '../src/core/engine.ts';
@@ -203,9 +205,12 @@ export function suiteParams(runs: readonly SuiteRun[] = BOARD_SUITE): Record<str
 /**
  * The result lines of a capture. A line is taken from the first place the prefix appears in it,
  * because the UID reader's last output and the first result line can share a line in a capture.
+ * The board ends every line with CR LF, so text after the last line break is a line the capture
+ * cut off, and it is not read.
  */
 export function resultLines(text: string, prefix: string): string[] {
   return text
+    .slice(0, text.lastIndexOf('\n') + 1)
     .split(/\r?\n/)
     .map((l) => l.slice(Math.max(0, l.indexOf(prefix))))
     .filter((l) => l.startsWith(prefix));
@@ -224,14 +229,18 @@ function checkLines(file: string, expected: readonly string[], prefix: string): 
   return ok ? 0 : 1;
 }
 
-/** BOARD_SUITE, or only the runs of the rule named by --rule. */
-function suiteRuns(argv: string[]): SuiteRun[] {
-  const i = argv.indexOf('--rule');
-  if (i < 0) return [...BOARD_SUITE];
-  const rule = argv[i + 1];
-  const runs = BOARD_SUITE.filter((r) => r.rule === rule);
+/** BOARD_SUITE, or only the runs of the rule named by --rule, and the torus of --width, --height. */
+function suiteArgs(argv: string[]): { runs: SuiteRun[]; width: number; height: number } {
+  const value = (key: string): string | undefined => {
+    const i = argv.indexOf(key);
+    return i < 0 ? undefined : argv[i + 1];
+  };
+  const width = Number(value('--width') ?? BOARD_SUITE_SIZE.width);
+  const height = Number(value('--height') ?? BOARD_SUITE_SIZE.height);
+  const rule = value('--rule');
+  const runs = rule === undefined ? [...BOARD_SUITE] : BOARD_SUITE.filter((r) => r.rule === rule);
   if (runs.length === 0) throw new Error(`No suite runs for rule "${rule}".`);
-  return runs;
+  return { runs, width, height };
 }
 
 function parseOptions(argv: string[]): BoardRunOptions {
@@ -257,12 +266,13 @@ function main(argv: string[]): number {
     return 0;
   }
   if (command === 'suite-expect') {
-    for (const line of expectedSuiteLines(suiteRuns(rest))) console.log(line);
+    const a = suiteArgs(rest);
+    for (const line of expectedSuiteLines(a.runs, a.width, a.height)) console.log(line);
     return 0;
   }
   if (command === 'suite-params') {
     console.log(
-      Object.entries(suiteParams(suiteRuns(rest)))
+      Object.entries(suiteParams(suiteArgs(rest).runs))
         .map(([k, v]) => `-set ${k} ${v}`)
         .join(' '),
     );
@@ -271,7 +281,8 @@ function main(argv: string[]): number {
   if (command === 'suite-check') {
     const [file, ...more] = rest;
     if (!file) throw new Error('suite-check needs the captured output file.');
-    return checkLines(file, expectedSuiteLines(suiteRuns(more)), 'NML1 ');
+    const a = suiteArgs(more);
+    return checkLines(file, expectedSuiteLines(a.runs, a.width, a.height), 'NML1 ');
   }
   if (command === 'check') {
     const [file, ...more] = rest;
@@ -288,7 +299,7 @@ function main(argv: string[]): number {
   }
   console.error(
     'usage: node scripts/board-run.ts expect|check <file> [--width --height --steps --seed --rule]\n' +
-      '       node scripts/board-run.ts suite-expect|suite-params|suite-check <file> [--rule <name>]',
+      '       node scripts/board-run.ts suite-expect|suite-params|suite-check <file> [--rule <name>] [--width --height]',
   );
   return 2;
 }

@@ -7,7 +7,9 @@ RTL for running the Margolus engine on FPGA boards (ROADMAP Phase 10, [ADR-004](
 - `rtl/nml_board_run.v`: one board run. It draws a 32×32 start state from xorshift32 with a fixed seed, steps `hpp_gas` 1000 times forward and 1000 back, and prints `NML0 <start> <after forward> <after back>` over the board's UART, each the `computeStateHash` FNV-1a of the state. Nothing is received from the host. 64×64 does not fit the GW2AR-18 with this one-step-per-clock engine (about 134% of its LUT4).
 - `sim/tb_board_run.v`: decodes that UART line in simulation; the test compares it with `scripts/board-run.ts`.
 - `rtl/nml_board_suite.v` and `sim/tb_board_suite.v`: several runs in one bitstream, each with its own rule, seed, start phase and step count, printed as `NML1 <run> <start> <after forward> <after back>`; the runs and their expected lines come from `BOARD_SUITE` in `scripts/board-run.ts`. At 32×32 a table that changes between runs does not fit (148% of LUT4), so the board gets one bitstream per rule.
-- `runs/2026-12-10/`: the raw UART captures of the first board runs with the bitstream hashes; `tests/board-runs.test.ts` keeps them equal to what `MargolusEngine` computes.
+- `rtl/margolus_scan.v` and `sim/tb_margolus_scan.v`: an engine that keeps the lattice in memory (block RAM from 128×128) and does each step as one scan over its row pairs, H/2 + 2 clocks a step; the rule is an input read when a step starts. The testbench loads a state through the row port and compares every state forward and back with `referenceEngine`, like `tb_margolus.v`.
+- `rtl/nml_board_scan.v` and `sim/tb_board_scan.v`: the suite on the scan engine, all runs of every rule from one bitstream; it fits the GW2AR-18 up to 256×256 (53% of LUT4, 16 of 46 block RAMs).
+- `runs/2026-12-10/`: the raw UART captures of the board runs with the bitstream hashes; `tests/board-runs.test.ts` keeps them equal to what `MargolusEngine` computes.
 - `tang-nano-20k/`: pin file and `build.sh` (Yosys, nextpnr-himbaechel, gowin_pack; the bitstream goes to a directory you name, never into the repository).
 
 ## Check

@@ -33,3 +33,17 @@ One bitstream per rule (a table that changes between runs does not fit at 32×32
 PASS means `node scripts/board-run.ts suite-check suite-<rule>-board<n>.txt --rule <rule>` saw both expected `NML1` lines and no other `NML1` line (12 lines in 3 s, the suite repeating every half second).
 
 What this certifies: the RTL engine on two boards reproduces `MargolusEngine` for these runs, start, forward and back to the start. It certifies no hypothesis (ADR-004 D5).
+
+## Scan engine (`hardware/rtl/nml_board_scan.v`, `hardware/rtl/margolus_scan.v`)
+
+Step (b) of Mike `#96`. The lattice sits in memory and each step is one scan over its row pairs (`docs/GLOSSARY.md`, **scan**); the rule is read when a step starts, so all ten runs of `BOARD_SUITE`, every rule, come from **one** bitstream per torus size. Built with `TOP=nml_board_scan CHPARAM="-set W <n> -set H <n> $(node scripts/board-run.ts suite-params)" hardware/tang-nano-20k/build.sh <dir>`. Each capture was taken by `openFPGALoader -m` of the UID reader and then of the bitstream on the same probe, with the port read throughout, so every file begins with the board's own UID line (Zcode `#109`).
+
+| torus | bitstream sha256 | LUT4 | block RAM | board 1 | board 2 |
+|---|---|---|---|---|---|
+| 64×64 | `e1fdd4a642cff1dc6c8202d663b515cfc3e0edc8e45fa9812ec1c1f4800cc5f5` | 4,706 (22%) | 0 (LUT RAM) | PASS | PASS |
+| 128×128 | `d59fef4a4959110fe2a528531b6db65b4780deb859675941f7bcf4ffb642f431` | 6,949 (33%) | 8 of 46 | PASS | PASS |
+| 256×256 | `5c84228c1b9bdca378b67bfbceaa1581c1efaf8a33a6dfeb04ff296995d050f3` | 11,095 (53%) | 16 of 46 | PASS | not yet |
+
+PASS means `node scripts/board-run.ts suite-check scan<n>-board<b>.txt --width <n> --height <n>` saw all ten expected `NML1` lines and no other complete `NML1` line. Every capture holds two UID lines of the board named in the table above. nextpnr reports 66–79 MHz against the 27 MHz clock.
+
+Board 2 at 256×256: after the 128×128 capture its UART went silent. The UID reader loads (`openFPGALoader` reports done) but prints nothing on COM4, while board 1 prints its UID on COM6 as before, so no capture was taken; the board needs a reconnect (ADR-004 D2).

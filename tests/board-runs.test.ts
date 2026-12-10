@@ -28,10 +28,15 @@ describe('board captures of 2026-12-10', () => {
   });
 
   it('a result line that shares a line with the UID reader output is still read', () => {
-    expect(resultLines('UID=00TN20NML0 aa bb aa\nNML0 aa bb aa\r\nnoise', 'NML0 ')).toEqual([
+    expect(resultLines('UID=00TN20NML0 aa bb aa\nNML0 aa bb aa\r\nnoise\n', 'NML0 ')).toEqual([
       'NML0 aa bb aa',
       'NML0 aa bb aa',
     ]);
+  });
+
+  it('a last line the capture cut off is not read', () => {
+    expect(resultLines('NML1 00 aa bb aa\r\nNML1 01 aa b', 'NML1 ')).toEqual(['NML1 00 aa bb aa']);
+    expect(resultLines('NML1 00 aa bb aa\r\n', 'NML1 ')).toEqual(['NML1 00 aa bb aa']);
   });
 
   for (const rule of ['bbm', 'rotation_cw', 'critters', 'hpp_gas', 'single_rotation']) {
@@ -42,6 +47,25 @@ describe('board captures of 2026-12-10', () => {
         expect(new Set(lines), `${rule} board ${board}`).toEqual(new Set(expected));
       }
     }, 120_000);
+  }
+
+  // The scan engine runs the whole suite from one bitstream per torus size; each capture begins
+  // with the UID line of the board it came from.
+  const BOARD_UID = { 1: '41503543393932000000000E0034002B', 2: '41503543393932000000000E007B002C' } as const;
+  for (const [size, boards] of [
+    [64, [1, 2]],
+    [128, [1, 2]],
+    [256, [1]],
+  ] as const) {
+    it(`scan engine, ${size}x${size}: every board prints exactly the expected lines, under its own UID`, () => {
+      const expected = expectedSuiteLines(BOARD_SUITE, size, size);
+      for (const board of boards) {
+        const file = `scan${size}-board${board}.txt`;
+        expect(new Set(captured(file, 'NML1 ')), file).toEqual(new Set(expected));
+        const uids = new Set(captured(file, 'UID=').map((l) => l.slice(4, 36)));
+        expect(uids, file).toEqual(new Set([BOARD_UID[board]]));
+      }
+    }, 600_000);
   }
 });
 

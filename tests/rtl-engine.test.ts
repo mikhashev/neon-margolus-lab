@@ -8,6 +8,7 @@ import { referenceApplyPartition } from '../src/core/referenceEngine.ts';
 import { CANONICAL_RULES, resolveRuleName } from '../src/core/rules.ts';
 import type { Phase } from '../src/core/types.ts';
 import { BOARD_SUITE, expectedBoardLine, expectedSuiteLines, suiteParams } from '../scripts/board-run.ts';
+import type { SuiteRun } from '../scripts/board-run.ts';
 
 // ADR-004 D4: the RTL engine in hardware/ must match src/core/referenceEngine.ts cell for cell,
 // forward and back, on both phases and across the torus wrap, before it runs on a board. Vectors
@@ -20,6 +21,10 @@ const TOP = path.join(ROOT, 'hardware', 'rtl', 'nml_board_run.v');
 const TB_TOP = path.join(ROOT, 'hardware', 'sim', 'tb_board_run.v');
 const SUITE = path.join(ROOT, 'hardware', 'rtl', 'nml_board_suite.v');
 const TB_SUITE = path.join(ROOT, 'hardware', 'sim', 'tb_board_suite.v');
+const SCAN = path.join(ROOT, 'hardware', 'rtl', 'margolus_scan.v');
+const TB_SCAN = path.join(ROOT, 'hardware', 'sim', 'tb_margolus_scan.v');
+const SCAN_TOP = path.join(ROOT, 'hardware', 'rtl', 'nml_board_scan.v');
+const TB_SCAN_TOP = path.join(ROOT, 'hardware', 'sim', 'tb_board_scan.v');
 const REQUIRE = process.env.NEON_REQUIRE_RTL === '1';
 
 /** PATH with the optional OSS CAD Suite bin directory (NEON_OSS_CAD_SUITE) in front. */
@@ -100,23 +105,37 @@ function writeVectors(c: Case, dir: string): Record<string, number> {
   return { W: c.width, H: c.height, N: c.steps, P0: c.phase0 };
 }
 
-function runIverilog(dir: string, params: Record<string, number>): string {
-  const p = Object.entries(params).flatMap(([k, v]) => ['-P', `tb_margolus.${k}=${v}`]);
-  const compile = spawnSync('iverilog', ['-g2005', '-o', 'tb.vvp', ...p, RTL, TB], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+/** An engine and the testbench that checks it against the vectors of writeVectors. */
+interface EngineBench {
+  rtl: string;
+  tb: string;
+  top: string;
+}
+
+const TORUS_BENCH: EngineBench = { rtl: RTL, tb: TB, top: 'tb_margolus' };
+const SCAN_BENCH: EngineBench = { rtl: SCAN, tb: TB_SCAN, top: 'tb_margolus_scan' };
+
+function runIverilog(dir: string, params: Record<string, number>, bench: EngineBench = TORUS_BENCH): string {
+  const p = Object.entries(params).flatMap(([k, v]) => ['-P', `${bench.top}.${k}=${v}`]);
+  const compile = spawnSync('iverilog', ['-g2005', '-o', 'tb.vvp', ...p, bench.rtl, bench.tb], {
+    cwd: dir,
+    env: simEnv(),
+    encoding: 'utf8',
+  });
   if (compile.status !== 0) throw new Error(`iverilog failed:\n${compile.stdout}${compile.stderr}`);
   const run = spawnSync('vvp', ['-n', 'tb.vvp'], { cwd: dir, env: simEnv(), encoding: 'utf8' });
   return `${run.stdout}${run.stderr}`;
 }
 
-function runVerilator(dir: string, params: Record<string, number>): string {
+function runVerilator(dir: string, params: Record<string, number>, bench: EngineBench = TORUS_BENCH): string {
   const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
   const build = spawnSync(
     'verilator',
-    ['--binary', '-Wno-fatal', '--top-module', 'tb_margolus', '-Mdir', 'obj', ...g, RTL, TB],
+    ['--binary', '-Wno-fatal', '--top-module', bench.top, '-Mdir', 'obj', ...g, bench.rtl, bench.tb],
     { cwd: dir, env: simEnv(), encoding: 'utf8' },
   );
   if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
-  const run = spawnSync(path.join(dir, 'obj', 'Vtb_margolus'), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+  const run = spawnSync(path.join(dir, 'obj', `V${bench.top}`), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
   return `${run.stdout}${run.stderr}`;
 }
 
@@ -143,6 +162,39 @@ describe('RTL Margolus engine against referenceEngine (ADR-004)', () => {
           const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-'));
           try {
             const out = run(dir, writeVectors(c, dir));
+            expect(out).toContain(`RTL PASS ${2 * c.steps}`);
+            expect(out).not.toContain('RTL FAIL');
+          } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+          }
+        }, 300_000);
+      }
+    });
+  }
+});
+
+// The scan engine (hardware/rtl/margolus_scan.v) keeps the lattice in memory and steps it one row
+// pair per clock. Its own edges: a single row pair (H = 2), a pair count that is not a power of two
+// (H = 6), the narrowest torus (W = 2) and the 64x64 the boards will run.
+const SCAN_CASES: Case[] = [
+  { rule: 'hpp_gas', width: 64, height: 64, steps: 24, phase0: 0, density: 0.3 },
+  ...CANONICAL_RULES.map((r) => ({ rule: r.id, width: 16, height: 8, steps: 12, phase0: 1 as Phase, density: 0.4 })),
+  { rule: 'critters', width: 8, height: 6, steps: 9, phase0: 0, density: 0.5 },
+  { rule: 'bbm', width: 4, height: 2, steps: 7, phase0: 1, density: 0.5 },
+  { rule: 'single_rotation', width: 2, height: 4, steps: 7, phase0: 0, density: 0.5 },
+];
+
+describe('RTL scan engine against referenceEngine (ADR-004)', () => {
+  for (const [name, available, run] of [
+    ['Icarus Verilog', hasIverilog, runIverilog],
+    ['Verilator', hasVerilator, runVerilator],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      for (const c of SCAN_CASES) {
+        it(`matches ${c.rule} on ${c.width}x${c.height} from phase ${c.phase0}, ${c.steps} steps forward and back`, () => {
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-scan-'));
+          try {
+            const out = run(dir, writeVectors(c, dir), SCAN_BENCH);
             expect(out).toContain(`RTL PASS ${2 * c.steps}`);
             expect(out).not.toContain('RTL FAIL');
           } finally {
@@ -220,13 +272,31 @@ describe('RTL board run against MargolusEngine (ADR-004)', () => {
 // rule, both seeds and both start phases go through the same RTL in simulation.
 const SIM_SUITE = BOARD_SUITE.map((r) => ({ ...r, steps: r.steps > 5000 ? 21 : 13 }));
 
-function runSuite(sim: 'iverilog' | 'verilator'): string {
+/** A suite top level, the engine it instantiates, and its testbench. */
+interface SuiteBench {
+  engine: string;
+  rtl: string;
+  tb: string;
+  top: string;
+}
+
+const TORUS_SUITE: SuiteBench = { engine: RTL, rtl: SUITE, tb: TB_SUITE, top: 'tb_board_suite' };
+const SCAN_SUITE: SuiteBench = { engine: SCAN, rtl: SCAN_TOP, tb: TB_SCAN_TOP, top: 'tb_board_scan' };
+
+function runSuite(
+  sim: 'iverilog' | 'verilator',
+  bench: SuiteBench = TORUS_SUITE,
+  runs: readonly SuiteRun[] = SIM_SUITE,
+  width = 16,
+  height = 8,
+): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nml-rtl-suite-'));
+  const { engine, rtl, tb, top } = bench;
   try {
-    const params: Record<string, string> = { W: '16', H: '8', BAUD_DIV: '8', ...suiteParams(SIM_SUITE) };
+    const params: Record<string, string> = { W: String(width), H: String(height), BAUD_DIV: '8', ...suiteParams(runs) };
     if (sim === 'iverilog') {
-      const p = Object.entries(params).flatMap(([k, v]) => ['-P', `tb_board_suite.${k}=${v}`]);
-      const compile = spawnSync('iverilog', ['-g2005', '-o', 'suite.vvp', ...p, RTL, SUITE, TB_SUITE], {
+      const p = Object.entries(params).flatMap(([k, v]) => ['-P', `${top}.${k}=${v}`]);
+      const compile = spawnSync('iverilog', ['-g2005', '-o', 'suite.vvp', ...p, engine, rtl, tb], {
         cwd: dir,
         env: simEnv(),
         encoding: 'utf8',
@@ -238,11 +308,11 @@ function runSuite(sim: 'iverilog' | 'verilator'): string {
     const g = Object.entries(params).map(([k, v]) => `-G${k}=${v}`);
     const build = spawnSync(
       'verilator',
-      ['--binary', '-Wno-fatal', '--top-module', 'tb_board_suite', '-Mdir', 'obj', ...g, RTL, SUITE, TB_SUITE],
+      ['--binary', '-Wno-fatal', '--top-module', top, '-Mdir', 'obj', ...g, engine, rtl, tb],
       { cwd: dir, env: simEnv(), encoding: 'utf8' },
     );
     if (build.status !== 0) throw new Error(`verilator failed:\n${build.stdout}${build.stderr}`);
-    const run = spawnSync(path.join(dir, 'obj', 'Vtb_board_suite'), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
+    const run = spawnSync(path.join(dir, 'obj', `V${top}`), [], { cwd: dir, env: simEnv(), encoding: 'utf8' });
     return `${run.stdout}${run.stderr}`;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -264,3 +334,29 @@ describe('RTL board suite against MargolusEngine (ADR-004)', () => {
   }
 });
 
+// The suite on the scan engine (hardware/rtl/nml_board_scan.v): all runs of every rule share one
+// bitstream, since the scan engine reads its rule when a step starts. At 16x8 with short step
+// counts, and at the boards' 64x64 with the board's own 1001-step runs (the 100,001-step runs take
+// too long to simulate here; the board checks them).
+const BOARD_SHORT_RUNS = BOARD_SUITE.filter((r) => r.steps === 1001);
+
+describe('RTL scan suite against MargolusEngine (ADR-004)', () => {
+  for (const [name, available, sim] of [
+    ['Icarus Verilog', hasIverilog, 'iverilog'],
+    ['Verilator', hasVerilator, 'verilator'],
+  ] as const) {
+    describe.skipIf(!available)(name, () => {
+      it('prints the expected line for every rule, seed and start phase, from one bitstream', () => {
+        const out = runSuite(sim, SCAN_SUITE);
+        const lines = out.match(/NML1 [0-9a-f]{2} [0-9a-f]{16} [0-9a-f]{16} [0-9a-f]{16}/g) ?? [];
+        expect(lines, out).toEqual(expectedSuiteLines(SIM_SUITE, 16, 8));
+      }, 600_000);
+
+      it('prints the board lines of the 1001-step runs on 64x64', () => {
+        const out = runSuite(sim, SCAN_SUITE, BOARD_SHORT_RUNS, 64, 64);
+        const lines = out.match(/NML1 [0-9a-f]{2} [0-9a-f]{16} [0-9a-f]{16} [0-9a-f]{16}/g) ?? [];
+        expect(lines, out).toEqual(expectedSuiteLines(BOARD_SHORT_RUNS, 64, 64));
+      }, 600_000);
+    });
+  }
+});
