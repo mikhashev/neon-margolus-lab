@@ -15,7 +15,7 @@
  * samples filled with the first samples of the excitation, fed back through a two-point average and
  * a loss factor of 0.996.
  *
- * Bore with a reed: a delay line of round(rate / pitch / 2) samples, closed at the reed, as in the
+ * Bore with a reed: a delay line of rate / pitch / 2 - 0.5 samples (fractional), closed at the reed, as in the
  * single-reed bore models of the physical-modelling literature (after Cook 1992 and Smith 1992). The
  * mouth pressure is an envelope plus 0.2 x excitation; the pressure difference across the reed sets a
  * reflection coefficient, clamp(0.7 - 0.3 x difference, -1, 1); the far end reflects -0.95 times the
@@ -72,25 +72,50 @@ export function pluckedString(excitation: readonly number[], pitch: number, samp
   return out;
 }
 
-export function reedBore(excitation: readonly number[], pitch: number, samples: number): number[] {
-  const n = Math.round(RATE / pitch / 2);
-  const line = new Array<number>(n).fill(0);
-  const attack = Math.round(0.02 * RATE);
-  const release = Math.round(0.1 * RATE);
-  const out: number[] = [];
+/** Third-order Lagrange interpolation coefficients for a delay d (best for 1 <= d <= 2). */
+export function lagrange3(d: number): [number, number, number, number] {
+  return [
+    (-(d - 1) * (d - 2) * (d - 3)) / 6,
+    (d * (d - 2) * (d - 3)) / 2,
+    (-d * (d - 1) * (d - 3)) / 2,
+    (d * (d - 1) * (d - 2)) / 6,
+  ];
+}
+
+/**
+ * The bore loop shared by the probe and the renderer, driven by the mouth pressure `mouth(i)`.
+ *
+ * One period is two passes through the bore: the open end inverts the wave, the reed does not. Each
+ * pass is the delay D plus the half sample the two-point average adds, so D = rate / pitch / 2 - 0.5,
+ * read through a third-order Lagrange fractional delay. A delay rounded to whole samples, and the
+ * half sample left out, put notes up to 46 cents flat (team chat 192).
+ */
+export function reedBoreLoop(mouth: (i: number) => number, pitch: number, samples: number): Float64Array {
+  const d = Math.max(2, RATE / pitch / 2 - 0.5);
+  const l = Math.floor(d - 1);
+  const [h0, h1, h2, h3] = lagrange3(d - l);
+  const into = new Float64Array(samples);
+  const out = new Float64Array(samples);
+  const at = (j: number) => (j >= 0 ? into[j] : 0);
   let last = 0;
   for (let i = 0; i < samples; i += 1) {
-    const envelope = 0.75 * Math.min(1, i / attack, (samples - i) / release);
-    const mouth = envelope * (1 + 0.2 * excitation[i]);
-    const boreOut = line[i % n];
+    const boreOut = h0 * at(i - l) + h1 * at(i - l - 1) + h2 * at(i - l - 2) + h3 * at(i - l - 3);
     const reflected = -0.95 * 0.5 * (boreOut + last);
     last = boreOut;
-    const difference = reflected - mouth;
+    const p = mouth(i);
+    const difference = reflected - p;
     const r = Math.max(-1, Math.min(1, 0.7 - 0.3 * difference));
-    line[i % n] = mouth + difference * r;
-    out.push(boreOut);
+    into[i] = p + difference * r;
+    out[i] = boreOut;
   }
   return out;
+}
+
+export function reedBore(excitation: readonly number[], pitch: number, samples: number): number[] {
+  const attack = Math.round(0.02 * RATE);
+  const release = Math.round(0.1 * RATE);
+  const mouth = (i: number) => 0.75 * Math.min(1, i / attack, (samples - i) / release) * (1 + 0.2 * excitation[i]);
+  return Array.from(reedBoreLoop(mouth, pitch, samples));
 }
 
 export function wav(signal: readonly number[]): Buffer {

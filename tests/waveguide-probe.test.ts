@@ -46,6 +46,35 @@ describe('scripts/waveguide-probe.ts', () => {
     }
   });
 
+  it('keeps a reed bore in tune within 2 cents from C3 to C6', () => {
+    for (const midiPitch of [48, 57, 60, 64, 67, 72, 76, 79, 84]) {
+      const f = 440 * 2 ** ((midiPitch - 69) / 12);
+      const p = RATE / f;
+      const seg = Array.from(reedBore(noise, f, N)).slice(Math.round(0.2 * RATE), Math.round(0.4 * RATE));
+      const mean = seg.reduce((a, b) => a + b, 0) / seg.length;
+      const x = seg.map((v) => v - mean);
+      const r = (lag: number) => {
+        let s = 0;
+        for (let i = 0; i + lag < x.length; i += 1) s += x[i] * x[i + lag];
+        return s;
+      };
+      // Ten periods at once, the peak found to a fraction of a sample by a parabola through it.
+      const m = 10;
+      let lag = 0;
+      let best = -Infinity;
+      for (let l = Math.round(m * p - p / 3); l <= Math.round(m * p + p / 3); l += 1) {
+        const v = r(l);
+        if (v > best) {
+          best = v;
+          lag = l;
+        }
+      }
+      const [a, b, c] = [r(lag - 1), best, r(lag + 1)];
+      const period = (lag + (0.5 * (a - c)) / (a - 2 * b + c)) / m;
+      expect(Math.abs(1200 * Math.log2(p / period))).toBeLessThan(2);
+    }
+  });
+
   it('is deterministic and writes 16-bit mono WAVs at the boards’ rate', () => {
     expect(gasExcitation(1000)).toEqual(gasExcitation(1000));
     const w = wav(pluckedString(noise, 220, 1000));

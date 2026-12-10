@@ -40,7 +40,9 @@
  *    2 Hz at 197.5 Hz of Figure 3) are picked values;
  *  - the paper's loop-filter values were measured at 44.1 kHz and are used here at RATE unchanged.
  */
-import { RATE } from './waveguide-probe.ts';
+import { RATE, lagrange3 } from './waveguide-probe.ts';
+
+export { lagrange3 };
 import type { MidiNote } from './midi.ts';
 import { noteFrequency } from './midi.ts';
 
@@ -67,16 +69,6 @@ export function loopParameters(pitch: number): { gloop: number; aloop: number; g
     aloop: k <= 23 ? -0.514 + 0.0176 * k : -0.175 + 0.00225 * k,
     gattack: 2 + (2 * (k - 1)) / 50,
   };
-}
-
-/** Third-order Lagrange interpolation coefficients for a delay d (best for 1 <= d <= 2). */
-export function lagrange3(d: number): [number, number, number, number] {
-  return [
-    (-(d - 1) * (d - 2) * (d - 3)) / 6,
-    (d * (d - 2) * (d - 3)) / 2,
-    (-d * (d - 1) * (d - 3)) / 2,
-    (d * (d - 1) * (d - 2)) / 6,
-  ];
 }
 
 /** Right half of a Hanning window of n samples: 1 down to 0. */

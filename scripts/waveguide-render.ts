@@ -31,7 +31,7 @@
  */
 import fs from 'node:fs';
 import { parseMidi, noteFrequency, type MidiFile, type MidiNote } from './midi.ts';
-import { RATE, gasExcitation, wav } from './waveguide-probe.ts';
+import { RATE, gasExcitation, reedBoreLoop, wav } from './waveguide-probe.ts';
 import { ALL_LAYERS, addClavichordNote, type ClavichordLayers } from './clavichord.ts';
 
 const RELEASE_SECS = 0.05;
@@ -62,28 +62,15 @@ export function stringVoice(note: MidiNote, excitation: readonly number[], offse
 }
 
 export function reedVoice(note: MidiNote, excitation: readonly number[], offset: number): Float64Array {
-  const f = noteFrequency(note.pitch);
-  const n = Math.max(2, Math.round(RATE / f / 2));
   const held = Math.round((note.end - note.start) * RATE);
   const release = Math.round(RELEASE_SECS * RATE);
   const attack = Math.round(0.02 * RATE);
-  const total = held + 2 * release;
-  const line = new Float64Array(n);
-  const out = new Float64Array(total);
   const level = 0.75 * (0.6 + 0.4 * (note.velocity / 127));
-  let last = 0;
-  for (let i = 0; i < total; i += 1) {
+  const mouth = (i: number) => {
     const envelope = level * Math.max(0, Math.min(1, i / attack, i < held ? 1 : 1 - (i - held) / release));
-    const mouth = envelope * (1 + 0.2 * excitation[(offset + i) % excitation.length]);
-    const boreOut = line[i % n];
-    const reflected = -0.95 * 0.5 * (boreOut + last);
-    last = boreOut;
-    const difference = reflected - mouth;
-    const r = Math.max(-1, Math.min(1, 0.7 - 0.3 * difference));
-    line[i % n] = mouth + difference * r;
-    out[i] = boreOut;
-  }
-  return out;
+    return envelope * (1 + 0.2 * excitation[(offset + i) % excitation.length]);
+  };
+  return reedBoreLoop(mouth, noteFrequency(note.pitch), held + 2 * release);
 }
 
 export interface TimingOptions {
