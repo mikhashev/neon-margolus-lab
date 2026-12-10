@@ -126,6 +126,12 @@ meanings.
 - **Meaning:** Classical forward–perturbation–backward echo test: evolve forward `steps`, flip 1 cell in a sibling clone at $t=T$, evolve both backward `steps` under the exact inverse dynamics, and measure the resulting Hamming distance and damage fraction (also called *damage spreading* in CA literature). Unlike continuous Hamiltonian echoes that perturb the backward generator, this CA echo perturbs the state once at reversal time. Today a single perturbation point; ensemble averaging is open on the board.
 - **Defined in:** [llms.txt §2](../public/llms.txt#2-scientific-observables--rule-algebra) (`measureLoschmidtEcho`); primary literature: Peres (1984) [doi:10.1103/physreva.30.1610](https://doi.org/10.1103/physreva.30.1610) ([W2086818467](https://openalex.org/W2086818467)), Veble & Prosen (2004) [doi:10.1103/physrevlett.92.034101](https://doi.org/10.1103/physrevlett.92.034101) ([W2075969248](https://openalex.org/W2075969248)), Goussev et al. (2012) [doi:10.4249/scholarpedia.11687](https://doi.org/10.4249/scholarpedia.11687) ([W3037539694](https://openalex.org/W3037539694) / [arXiv:1206.6348](https://arxiv.org/abs/1206.6348)), Derrida & Pomeau (1986) [doi:10.1209/0295-5075/1/2/001](https://doi.org/10.1209/0295-5075/1/2/001) ([W2065178468](https://openalex.org/W2065178468)), Bagnoli & Rechtman (2000) [doi:10.1007/3-540-44929-9_18](https://doi.org/10.1007/3-540-44929-9_18) ([W1482917855](https://openalex.org/W1482917855) / [arXiv:cond-mat/9811159](https://arxiv.org/abs/cond-mat/9811159)).
 
+### local particle count
+
+- **Met in:** rules
+- **Meaning:** The integer number of particles in a fixed region Ω of the lattice at one step, $N_\Omega(t) = \sum_{(x,y)\in\Omega} c(x,y)$, between 0 and $|\Omega|$, taken step after step as a series. It is a count, not a density: the local density is $N_\Omega/|\Omega|$ and, where wanted, is given as its own field. Planned as the operation `measureLocalParticleCount` returning `counts` and `area` (ROADMAP Phase 10 item 2); not in the code yet. The integer is what a board computes without floating point, what goes into its sound by **audification**, and what is compared bit for bit with TypeScript. The whole-lattice count is `liveCount` in `src/core/engine.ts`. Name chosen over `regionDensitySeries`, which called a count a density and whose phrase "region density" the lattice-gas literature does not use (Anti, team chat 137; CC, team chat 139; Mike, team chat 140).
+- **Defined in:** spatial averages of the occupation numbers over a region give the coarse-grained ("meso-averaged") fields of lattice-gas hydrodynamics, Frisch, d'Humières, Hasslacher, Lallemand, Pomeau & Rivet (1987), *Complex Systems* 1, 649–707 ([W1600883793](https://openalex.org/W1600883793)), p. 676, "meso-averaged fields by taking spatial averages" (read by Anti, team chat 137); the local particle count is the sum such an average divides by the region's size.
+
 ### component tracking
 
 - **Met in:** code, protocol
@@ -359,6 +365,24 @@ meanings.
 - **Met in:** rules, code
 - **Meaning:** One updating pass of an engine that keeps the lattice in memory and updates it piece by piece: data is read in a fixed scan order, passed through the rule table, and written back where it came from. For the Margolus engine in block RAM one scan over the row pairs of the current partition is one **step**. Chosen over "band of rows" (CC, team chat #110), which the literature does not use for this.
 - **Defined in:** [ADR-004](decisions/004-the-engine-on-independent-hardware.md) (Consequences); primary literature: Margolus, "CAM-8: a computer architecture based on cellular automata" (manuscript dated December 15, 1993; [arXiv:comp-gas/9509001](https://arxiv.org/abs/comp-gas/9509001), 1995; in *Pattern Formation and Lattice-Gas Automata*, A. Lawniczak and R. Kapral eds., AMS, 1996), section 2.1: "the parameters of the next updating scan of the space", "accessed continuously in a predictable and optimized scan order", "Data comes out of the cell-array, is passed through a lookup table, and put back exactly where it came from."
+
+### audification
+
+- **Met in:** rules
+- **Meaning:** Playing a data series directly as a sound wave, one value per audio sample. For the lab: the **local particle count** of a region, one step per sample at an audio rate such as 48 kHz, played by a board's amplifier over I2S or written to a WAV file, as in the probe of 2026-12-08 (ROADMAP Phase 10 items 1 and 4). It is not parameter mapping sonification, where properties of the data steer the parameters of a synthesizer such as pitch and loudness (Grond & Berger, chapter 15 of the same handbook); sound for a game or for music (Mike, team chat 135) may need that as well, and it is a separate question.
+- **Defined in:** Kramer (1994), *Auditory Display*, p. xxvii: "The direct playback of data samples I refer to as 'audification'"; Walker & Kramer (2004), in *Ecological Psychoacoustics* (J. G. Neuhoff, ed.), p. 152: "Audification is the direct translation of a data waveform into sound"; both as quoted in Dombois & Eckel (2011), "Audification", chapter 12 of *The Sonification Handbook* (Hermann, Hunt & Neuhoff, eds., Logos, ISBN 978-3-8325-2819-5), p. 301, [sonification.de/handbook](https://sonification.de/handbook/chapters/chapter12/). Quotes read in the chapter PDF by CC and Anti (team chat 134, 137).
+
+### board run request
+
+- **Met in:** rules
+- **Meaning:** The message the PC sends a board over its UART to start one **board run** with the **run parameters** it carries, instead of the run being fixed when the bitstream is built. Its byte format, the board's answer and its errors are the contract in [hardware/board-run-request.md](../hardware/board-run-request.md) (draft for review; ROADMAP Phase 10 item 3).
+- **Defined in:** [hardware/board-run-request.md](../hardware/board-run-request.md). Only source is this project's records: the name is built from **board run** (Anti, team chat 137; CC, team chat 139; Mike, team chat 140).
+
+### run parameters
+
+- **Met in:** rules
+- **Meaning:** The fields of a **board run request**: the rule table, its inverse, the seed of the start state, the start phase and the step count. They reach the board at run time over UART, unlike build parameters, the Verilog parameters fixed when a bitstream is built (what `node scripts/board-run.ts suite-params` produces today).
+- **Defined in:** [hardware/board-run-request.md](../hardware/board-run-request.md); after Margolus's CAM-8, where the front-end workstation "uses this tree to broadcast simulation parameters to some or all modules", Margolus, "CAM-8: a computer architecture based on cellular automata" (manuscript dated December 15, 1993; [arXiv:comp-gas/9509001](https://arxiv.org/abs/comp-gas/9509001)), p. 3 (Anti, team chat 137).
 
 ## Process
 
