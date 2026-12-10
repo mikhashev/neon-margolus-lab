@@ -30,7 +30,8 @@ module margolus_scan #(
     input  wire                 start,       // one step, taken when busy is low
     input  wire                 backward,
     output reg                  busy = 1'b0,
-    input  wire                 set_phase,   // takes new_phase when busy is low
+    input  wire                 set_phase,   // takes new_phase when busy is low; a start in
+                                             // the same clock steps from new_phase
     input  wire                 new_phase,
     output reg                  phase = 1'b0,
     input  wire                 row_we,
@@ -57,12 +58,15 @@ module margolus_scan #(
         next_pair = (i == D - 1) ? {AW{1'b0}} : i + 1'b1;
     endfunction
 
+    // The partition a step starts from: the one set_phase writes in the same clock, if it does.
+    wire step_phase = set_phase ? new_phase : phase;
+
     always @(posedge clk) begin
         if (!busy) begin
             if (set_phase) phase <= new_phase;
             if (start) begin
                 busy <= 1'b1;
-                p <= backward ? ~phase : phase;
+                p <= backward ? ~step_phase : step_phase;
                 tbl <= backward ? inv_rule : rule;
                 k <= 0;
                 reading <= 1'b1;

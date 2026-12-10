@@ -1,7 +1,9 @@
 // Testbench for margolus_scan (ADR-004 D4): loads a state through the row port, steps forward N
 // times and back N times, and after every step reads every row back and compares the lattice and
-// the phase with the states src/core/referenceEngine.ts produced. Plain Verilog-2001, run by Icarus
-// Verilog and by Verilator --binary from the same file; the files are those of tb_margolus.v.
+// the phase with the states src/core/referenceEngine.ts produced. The first step starts in the same
+// clock as a set_phase back to the phase of state 0, after the phase was set to the other one.
+// Plain Verilog-2001, run by Icarus Verilog and by Verilator --binary from the same file; the files
+// are those of tb_margolus.v.
 //
 //   RULES  : rule, inverse rule (64-bit, nibble i = table[i])
 //   STATES : state 0 (the start) .. state N, each W*H bits, cell (x, y) = bit y*W + x
@@ -105,7 +107,16 @@ module tb_margolus_scan;
         set_phase = 1'b0;
         expect_state(0, P0, 0);
 
-        for (k = 1; k <= N; k = k + 1) begin
+        // set_phase and start in one clock: the step runs from the phase set_phase writes.
+        new_phase = ~P0[0];
+        set_phase = 1'b1;
+        tick;
+        new_phase = P0[0];
+        one_step(1'b0);
+        set_phase = 1'b0;
+        expect_state(1, P0 + 1, 1);
+
+        for (k = 2; k <= N; k = k + 1) begin
             one_step(1'b0);
             expect_state(k, P0 + k, k);
         end

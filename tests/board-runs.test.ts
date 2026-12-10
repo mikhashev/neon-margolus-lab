@@ -52,15 +52,18 @@ describe('board captures of 2026-12-10', () => {
   // The scan engine runs the whole suite from one bitstream per torus size; each capture begins
   // with the UID line of the board it came from.
   const BOARD_UID = { 1: '41503543393932000000000E0034002B', 2: '41503543393932000000000E007B002C' } as const;
-  for (const [size, boards] of [
-    [64, [1, 2]],
-    [128, [1, 2]],
-    [256, [1, 2]],
+  // `scan64-again` was built after a start in the same clock as set_phase was made to step from
+  // the new phase, and captured with hardware/tang-nano-20k/capture.py.
+  for (const [name, size, boards] of [
+    ['scan64', 64, [1, 2]],
+    ['scan64-again', 64, [1, 2]],
+    ['scan128', 128, [1, 2]],
+    ['scan256', 256, [1, 2]],
   ] as const) {
-    it(`scan engine, ${size}x${size}: every board prints exactly the expected lines, under its own UID`, () => {
+    it(`scan engine, ${name}: every board prints exactly the expected lines, under its own UID`, () => {
       const expected = expectedSuiteLines(BOARD_SUITE, size, size);
       for (const board of boards) {
-        const file = `scan${size}-board${board}.txt`;
+        const file = `${name}-board${board}.txt`;
         expect(new Set(captured(file, 'NML1 ')), file).toEqual(new Set(expected));
         const uids = new Set(captured(file, 'UID=').map((l) => l.slice(4, 36)));
         expect(uids, file).toEqual(new Set([BOARD_UID[board]]));
