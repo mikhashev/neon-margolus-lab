@@ -1,7 +1,7 @@
 ---
 adr: 005
 title: "A sound is data, replayed by its PCM hash: the first sound in the web lab"
-status: proposed
+status: accepted
 date: 2026-12-11
 axis: access, measurement
 deciders: [Mike]
@@ -15,7 +15,7 @@ session: "Neon Margolus Lab group chat, 2026-12-11"
 
 # ADR-005: A sound is data, replayed by its PCM hash
 
-> **Drafted by CC, 2026-12-11, on Mike's word (team chat 45 of 2026-12-11: the sound button first, then the two videos), from the board entry `LAB-VISITORS-CANNOT-MAKE-SOUND` and team chat 349–357 of 2026-12-10. Revised the same day after reviews by Anti (team chat 52), Johnny (55) and Zcode (56–57) and Mike's choice of the free relay path (54). Proposed: nothing here is built until Mike accepts it. Items marked _(to decide)_ are questions for Mike (AGENTS.md §7).**
+> **Drafted by CC, 2026-12-11, on Mike's word (team chat 45 of 2026-12-11: the sound button first, then the two videos), from the board entry `LAB-VISITORS-CANNOT-MAKE-SOUND` and team chat 349–357 of 2026-12-10. Revised the same day after reviews by Anti (team chat 52), Johnny (55) and Zcode (56–57) and Mike's choice of the free relay path (54). Accepted by Mike the same day: decisions 1–4 in team chat 60–62, the three first-draft questions in team chat 64.**
 
 ## Context and Problem Statement
 
@@ -81,16 +81,13 @@ The blocks the first release needs move from `scripts/` into `src/core/sound/`: 
 
 `docs/GLOSSARY.md` has **audification**, **excitation**, **digital waveguide**, **commuted synthesis** and **torus tone** under Sound, and no entry for the instrument, the rendered samples or the operation. Mike agreed (team chat 62) with the four names all three reviewers agreed on: the module `src/core/sound/`, `pcmSha256` (the glossary already uses "audio" in prose for the sample rate, so `audio` would take a second role; Johnny), the operation `renderNotes`, and `soundVersion`. Each gets a glossary entry with its source when the code is written.
 
-## Decided by Mike (team chat 60–62 of 2026-12-11)
+## Decided by Mike (team chat 54, 60–64 of 2026-12-11)
 
 1. **`instrument`**, not `voice`: `"instrument": "clavichord"`, built from the glossary's own word (AGENTS.md §7; Zcode team chat 57).
 2. **Playwright with Chromium and Firefox in CI** checks the criterion of D1 on every change. Safari is not covered and not claimed.
 3. **The verifier keeps each released renderer** and replays a record with its own `soundVersion`. Mike (team chat 61): the history of renders can later follow the lineage graph of the D-PC Messenger music player (`mp.lineage/1`, `dpc-client/core/dpc_client_core/music/lineage.py` in that repository: nodes for intents and takes, `derive` edges with the relation, kept and discarded takes with reasons); a re-render under a new `soundVersion` would be one more edge. Not part of the first release.
 4. **`MAX_SOUND_CELL_STEPS`** for the CI budget of D4, set from the first render measured on a CI runner, and **`claimed.sound`** for the submission field of D5.
-
-## To decide (Mike)
-
-**Three questions from the first draft**, where all three reviewers agreed with CC: the noise of the first release is pseudo-random noise of equal variance, not noise with the gas's spectrum; no MIDI files in the first release; the gas runs live in the browser, in a Web Worker, not precomputed. Mike asked for them with examples (team chat 62); they are set out in team chat 63.
+5. **The three first-draft questions** (team chat 63–64), as all three reviewers and CC recommended: (a) the noise of the first release is pseudo-random noise of equal variance (`noiseExcitation`); noise with the gas's spectrum belongs to the separate study of whether the gas is audibly worth it; (b) notes only, up to 8; MIDI files up to 10 s in the second release; (c) the gas runs live in the browser, in a Web Worker, not precomputed.
 
 ## Consequences
 
