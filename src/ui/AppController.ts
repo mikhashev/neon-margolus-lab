@@ -53,7 +53,9 @@ import { RATE as SOUND_RATE } from '../core/sound/excitation.ts';
 import type { SoundNote } from '../core/sound/clavichord.ts';
 import { parseMidi } from '../core/sound/midi.ts';
 import { CLAIMED_SOUND_LIMITS, MAX_RENDER_NOTES, MAX_RENDER_SECS, checkRenderInput } from '../core/sound/render.ts';
+import { ExcitationGas } from './excitationGas.ts';
 import { pcmToWav } from './pcmWav.ts';
+import { drawSoundPicture, soundPicture, type SoundPicture } from './soundPicture.ts';
 
 /** Notes typed by hand on the Sound tab, played in turn; a MIDI file may carry up to MAX_RENDER_NOTES. */
 const MAX_TYPED_NOTES = 8;
@@ -228,6 +230,15 @@ export class AppController {
   private soundAudio = byId<HTMLAudioElement>('sound-audio');
   private soundResult = byId<HTMLElement>('sound-result');
   private soundUrl: string | null = null;
+  private hudSoundGas = byId<HTMLElement>('hud-sound-gas');
+  private soundPictureCanvas = byId<HTMLCanvasElement>('sound-picture');
+  private soundPictureNote = byId<HTMLElement>('sound-picture-note');
+  /** The picture of the last rendered sound, and its drawn image (Mike, team chat 177 of 2026-12-11). */
+  private soundPic: { picture: SoundPicture; cache: { image?: ImageData } } | null = null;
+  /** The gas that excites the last gas sound, shown while it plays; null for noise. */
+  private soundGas: ExcitationGas | null = null;
+  /** True while the view shows the sound's gas instead of the lab's field. */
+  private showingSoundGas = false;
   private inputSoundMidi = byId<HTMLInputElement>('input-sound-midi');
   private soundMidiInfo = byId<HTMLElement>('sound-midi-info');
   private btnSoundMidiClear = byId<HTMLButtonElement>('btn-sound-midi-clear');
@@ -305,8 +316,13 @@ export class AppController {
         }
       },
       onRender: (stepped, metrics) => {
-        this.scene.fieldRenderer.syncFromEngine(this.engine, stepped);
+        if (this.updateSoundGas()) {
+          this.scene.fieldRenderer.syncFromEngine(this.soundGas!.engine, true);
+        } else {
+          this.scene.fieldRenderer.syncFromEngine(this.engine, stepped);
+        }
         this.scene.renderFrame();
+        this.updateSoundPicturePlayhead();
         this.updateTelemetry(metrics);
         if (stepped) {
           this.refreshInspector();
@@ -835,6 +851,12 @@ export class AppController {
     this.btnMeasureDiffusion.addEventListener('click', () => void this.handleUiPhysics('diffusion'));
     this.btnMeasureLoschmidt.addEventListener('click', () => void this.handleUiPhysics('loschmidt'));
     this.btnSoundRender.addEventListener('click', () => void this.handleSoundRender());
+    this.soundPictureCanvas.addEventListener('click', (e) => {
+      const d = this.soundAudio.duration;
+      if (!Number.isFinite(d) || d <= 0) return;
+      const rect = this.soundPictureCanvas.getBoundingClientRect();
+      this.soundAudio.currentTime = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * d;
+    });
     this.inputSoundMidi.addEventListener('change', () => void this.handleSoundMidi());
     this.btnSoundMidiClear.addEventListener('click', () => this.clearSoundMidi());
 
@@ -1008,6 +1030,7 @@ export class AppController {
     this.syncLanguageUI();
     this.updatePresetDescription();
     this.refreshAttachSoundNote();
+    this.refreshSoundPictureNote();
     this.refreshRuleUI();
     this.refreshStateUI(true);
     this.updateTelemetry(this.loop.getMetrics());
@@ -1416,6 +1439,49 @@ export class AppController {
     }
   }
 
+  private refreshSoundPictureNote(): void {
+    if (!this.soundPic) return;
+    this.soundPictureNote.textContent = i18n.t(this.soundGas ? 'sound.gasNote' : 'sound.noiseNote');
+  }
+
+  /**
+   * Whether the view shows the sound's gas this frame (Mike, team chat 177 of 2026-12-11): while a gas
+   * sound plays or is paused partway, and the lab's own run is stopped. Steps the gas to the playhead and
+   * marks the excitation's window; display only, the lab's field is untouched (AGENTS.md section 2).
+   */
+  private updateSoundGas(): boolean {
+    const audio = this.soundAudio;
+    const show =
+      this.soundGas !== null && !audio.ended && (!audio.paused || audio.currentTime > 0) && !this.loop.isRunning();
+    if (show) {
+      const gas = this.soundGas!;
+      gas.advanceTo(audio.currentTime);
+      // hundreds of steps go by in a frame, so a fading trail would paint every cell: off while shown
+      if (!this.showingSoundGas) this.scene.fieldRenderer.setTrailsEnabled(false);
+      this.scene.fieldRenderer.setWindow(ExcitationGas.WINDOW);
+      this.hudSoundGas.textContent = i18n.t('sound.gasHud', { step: gas.step, count: gas.windowCount() });
+      this.hudSoundGas.classList.remove('hidden');
+      this.showingSoundGas = true;
+    } else if (this.showingSoundGas) {
+      this.scene.fieldRenderer.setWindow(null);
+      this.scene.fieldRenderer.setTrailsEnabled(this.toggleTrails.checked);
+      this.hudSoundGas.classList.add('hidden');
+      this.showingSoundGas = false;
+    }
+    return show;
+  }
+
+  private lastPlayheadDrawn = -1;
+
+  private updateSoundPicturePlayhead(): void {
+    if (!this.soundPic) return;
+    const d = this.soundAudio.duration;
+    const fraction = Number.isFinite(d) && d > 0 ? this.soundAudio.currentTime / d : 0;
+    if (Math.abs(fraction - this.lastPlayheadDrawn) < 1e-4) return;
+    this.lastPlayheadDrawn = fraction;
+    drawSoundPicture(this.soundPictureCanvas, this.soundPic.picture, fraction, this.soundPic.cache);
+  }
+
   /** Keeps a rendered sound for the submission form when it fits a catalogue record (64 notes, 10 s). */
   private rememberSoundForSubmission(
     input: { instrument: 'clavichord'; excitation: 'gas' | 'noise'; seed: number; notes: readonly SoundNote[] },
@@ -1482,6 +1548,7 @@ export class AppController {
     const notes = this.soundMidiNotes ?? pitches.map((pitch, i) => ({ pitch, velocity: 100, start: i * length, end: (i + 1) * length }));
     this.btnSoundRender.disabled = true;
     this.soundResult.textContent = i18n.t('sound.rendering');
+    this.soundGas = null; // the view goes back to the lab's field until the new sound plays
     try {
       const sound = await this.simWorker.runRenderNotes({ instrument: 'clavichord', excitation, seed, notes });
       if (this.soundUrl) URL.revokeObjectURL(this.soundUrl);
@@ -1500,6 +1567,12 @@ export class AppController {
       this.soundResult.textContent = text;
       this.soundResult.title = sound.pcmSha256;
       this.rememberSoundForSubmission({ instrument: 'clavichord', excitation, seed, notes }, sound.soundVersion, sound.pcmSha256);
+      this.soundGas = excitation === 'gas' ? new ExcitationGas(seed) : null;
+      this.soundPic = { picture: soundPicture(sound.pcm, SOUND_RATE, this.soundPictureCanvas.width), cache: {} };
+      this.soundPictureCanvas.classList.remove('hidden');
+      this.soundPictureNote.classList.remove('hidden');
+      this.refreshSoundPictureNote();
+      drawSoundPicture(this.soundPictureCanvas, this.soundPic.picture, 0, this.soundPic.cache);
       void this.soundAudio.play().catch(() => {
         // the browser may refuse to play after the wait; the player's own button still works
       });

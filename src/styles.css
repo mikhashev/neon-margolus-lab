@@ -535,6 +535,15 @@ input[type='range'] {
   width: 100%;
 }
 
+.sound-picture {
+  width: 100%;
+  height: auto;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
 .tab-btn {
   appearance: none;
   border: none;

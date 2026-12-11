@@ -241,6 +241,7 @@
           <div id="viewport-container" class="viewport-canvas-host"></div>
           <div class="viewport-hud">
             <span id="hud-hover-coords" class="mono">Cell: —</span>
+            <span id="hud-sound-gas" class="mono hidden"></span>
             <span id="hud-formula" class="mono" data-i18n="hud.formula">State → 2×2 substitution → phase shift → repeat</span>
           </div>
           <div id="toast-banner" class="toast hidden" role="status"></div>
@@ -482,6 +483,8 @@
                 Render and play
               </button>
               <audio id="sound-audio" class="sound-audio hidden" controls></audio>
+              <canvas id="sound-picture" class="sound-picture hidden" width="600" height="180"></canvas>
+              <p id="sound-picture-note" class="hint-text hidden"></p>
               <p id="sound-result" class="hint-text mono" aria-live="polite"></p>
               <p class="hint-text" data-i18n="sound.disclaimer">
                 A clavichord model after Välimäki, Laurson and Erkut (2003), excited by a toy lattice gas: not a recording. The lab certifies the hash, not the timbre.

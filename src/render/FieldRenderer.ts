@@ -20,6 +20,8 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   uniform sampler2D uStateTex;
   uniform float uShade;
+  uniform float uHasWindow;
+  uniform vec4 uWindow;
   uniform vec2 uSize;
   uniform float uPhase;
   uniform float uShowBlockGrid;
@@ -99,6 +101,18 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
+    // A window of cells marked by the view (the excitation's 16x16 window while a sound plays)
+    if (uHasWindow > 0.5) {
+      bool inWin = cellCoord.x >= uWindow.x && cellCoord.x < uWindow.x + uWindow.z
+        && cellCoord.y >= uWindow.y && cellCoord.y < uWindow.y + uWindow.w;
+      if (inWin) {
+        color = mix(color, vec3(1.0, 0.82, 0.25), alive > 0.5 ? 0.35 : 0.14);
+        bool edgeX = cellCoord.x < uWindow.x + 0.5 || cellCoord.x > uWindow.x + uWindow.z - 1.5;
+        bool edgeY = cellCoord.y < uWindow.y + 0.5 || cellCoord.y > uWindow.y + uWindow.w - 1.5;
+        if (edgeX || edgeY) color = mix(color, vec3(1.0, 0.82, 0.25), 0.35);
+      }
+    }
+
     // Hover highlight for cell under cursor
     if (uHasHover > 0.5) {
       if (abs(cellCoord.x - uHoverCell.x) < 0.25 && abs(cellCoord.y - uHoverCell.y) < 0.25) {
@@ -167,6 +181,8 @@ export class FieldRenderer {
         uHoverCell: { value: new THREE.Vector2(-1, -1) },
         uHasHover: { value: 0 },
         uShade: { value: 0 },
+        uHasWindow: { value: 0 },
+        uWindow: { value: new THREE.Vector4(0, 0, 0, 0) },
       },
     });
     // The same uniform objects, so the state texture, phase, grid, selection and hover follow on both surfaces.
@@ -323,6 +339,12 @@ export class FieldRenderer {
     }
     this.material.uniforms.uHasSelection.value = 1;
     this.material.uniforms.uSelOrigin.value.set(block.blockX, block.blockY);
+  }
+
+  /** Marks a window of cells, or none; display only (AGENTS.md section 2). */
+  public setWindow(window: { x: number; y: number; width: number; height: number } | null): void {
+    this.material.uniforms.uHasWindow.value = window ? 1 : 0;
+    if (window) this.material.uniforms.uWindow.value.set(window.x, window.y, window.width, window.height);
   }
 
   public clearSelection(): void {
