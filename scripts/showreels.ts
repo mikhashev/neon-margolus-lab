@@ -260,7 +260,60 @@ function textFilter(dir: string, prefix: string, items: Text[]): string {
   }).join(',');
 }
 
-function encoder(dir: string, audioFile: string, images: { file: string; filter: string }[], textChain: string, mp4: string, frames: number) {
+// The account mark in the top right corner of every frame (Mike, team chat 108-109 of 2026-12-11):
+// the X logo, filled from the outline X publishes for linking to an account, and the handle.
+const HANDLE = '@mikeshev4enko';
+const X_LOGO: [number, number][][] = [
+  [[714.163, 519.284], [1160.89, 0], [1055.03, 0], [667.137, 450.887], [357.328, 0], [0, 0], [468.492, 681.821], [0, 1226.37],
+    [105.866, 1226.37], [515.491, 750.218], [842.672, 1226.37], [1200, 1226.37], [714.137, 519.284]],
+  [[569.165, 687.828], [521.697, 619.934], [144.011, 79.6944], [306.615, 79.6944], [611.412, 515.685], [658.88, 583.579],
+    [1055.08, 1150.3], [892.476, 1150.3]],
+];
+
+/** The logo as a white RGBA picture `height` pixels high (PAM), filled even-odd with 4x4 samples a pixel. */
+function writeXLogo(file: string, height: number) {
+  const scale = height / 1226.37;
+  const width = Math.ceil(1200 * scale);
+  const inside = (x: number, y: number) => {
+    let odd = false;
+    for (const poly of X_LOGO) {
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+        const [xi, yi] = poly[i];
+        const [xj, yj] = poly[j];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) odd = !odd;
+      }
+    }
+    return odd;
+  };
+  const px = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let hits = 0;
+      for (let sy = 0; sy < 4; sy += 1) for (let sx = 0; sx < 4; sx += 1) if (inside((x + (sx + 0.5) / 4) / scale, (y + (sy + 0.5) / 4) / scale)) hits += 1;
+      px.set([255, 255, 255, Math.round((hits / 16) * 255)], 4 * (y * width + x));
+    }
+  }
+  fs.writeFileSync(file, Buffer.concat([Buffer.from(`P7\nWIDTH ${width}\nHEIGHT ${height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n`), px]));
+  return width;
+}
+
+/** The overlay and the text filter of the account mark, right-aligned 40 pixels from the edge. */
+function watermark(dir: string): { image: { file: string; filter: string }; text: string } {
+  const logoH = 30;
+  const logoW = writeXLogo(path.join(dir, 'x-logo.pam'), logoH);
+  fs.writeFileSync(path.join(dir, 'handle.txt'), HANDLE, 'utf8');
+  const textW = 262; // the handle's ink width in Segoe UI Bold at 32 px (rows 40-66), measured on a rendered frame
+  const x = W - 40 - textW;
+  return {
+    image: { file: path.join(dir, 'x-logo.pam'), filter: `format=rgba|overlay=${x - 14 - logoW}:38` },
+    text: `drawtext=${FONTB}:textfile=handle.txt:fontsize=32:fontcolor=white:shadowcolor=0x00000099:shadowx=2:shadowy=2:x=${x}:y=40`,
+  };
+}
+
+function encoder(dir: string, audioFile: string, pictures: { file: string; filter: string }[], textChain: string, mp4: string, frames: number) {
+  const mark = watermark(dir);
+  const images = [...pictures, mark.image];
+  textChain = `${textChain},${mark.text}`;
   const inputs = ['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${H}`, '-r', String(FPS), '-i', '-', '-i', audioFile];
   let graph = '[0:v]null[v0]';
   images.forEach((img, k) => {
@@ -319,7 +372,7 @@ async function torusTone(out: string, air: Float64Array, startsFile: string) {
     { from: T.reveal + 1, to: T.music, text: '732 Hz', size: 34, y: 1080, x: '868', font: FONT, color: '0xffd640' },
     { from: T.proof, to: T.music, text: 'Predicted before the run, then measured:\n400 starts, each dot one start.\nProved in Lean 4 for every state.', size: 42, y: 690 },
     { from: T.proof + 1, to: T.music, text: 'predicted share of the tone', size: 28, y: 632, x: '300', font: FONT, color: '0x8890a8' },
-    { from: T.proof + 1, to: T.music, text: 'measured', size: 28, y: 70, x: '60', font: FONT, color: '0x8890a8' },
+    { from: T.proof + 1, to: T.music, text: 'measured', size: 28, y: 40, x: '60', font: FONT, color: '0x8890a8' },
     { from: T.proof + 3, to: T.music, text: 'Lean 4  ·  66 theorems  ·  0 sorry', size: 32, y: 110, x: '200', font: FONTB, color: '0x5adcff' },
     { from: T.music, to: T.cta, text: 'The same gas breathes into\na clavichord and a reed.\nJ. S. Bach, Air.', size: 46, y: 680 },
     { from: T.cta, to: T.end, text: 'Try it yourself:\nopen the lab, press Sound.', size: 54, y: 640 },
@@ -362,8 +415,8 @@ async function torusTone(out: string, air: Float64Array, startsFile: string) {
       drawTorus(cv as never, splats, engine.cells, spin, 160, -40, 760, (x: number) => (rings && x === atEven ? EVEN : rings && x === atOdd ? ODD : null));
     } else {
       const x0 = 170;
-      const y0 = 60;
-      const sz = 560;
+      const y0 = 80; // the diagonal's top end stays clear of the account mark
+      const sz = 540;
       cv.rect(x0, y0 + sz, sz, 2, DIM);
       cv.rect(x0, y0, 2, sz, DIM);
       for (let i = 0; i < sz; i += 1) cv.rect(x0 + i, y0 + sz - i, 2, 2, [60, 70, 100]);
@@ -421,8 +474,8 @@ async function oneLaw(out: string, air: Float64Array, boards: string, soundTab: 
   const code = `drawbox=x=40:y=430:w=1000:h=240:color=0x141c34:t=fill:enable='gte(t,${T.lean + 1})*lt(t,${T.boards})',drawtext=${MONO}:textfile=one-law-code.txt:fontsize=27:line_spacing=14:fontcolor=0x5adcff:x=62:y=460:enable='gte(t,${T.lean + 1})*lt(t,${T.boards})'`;
   const hashes = `drawtext=${MONO}:textfile=one-law-hashes.txt:fontsize=32:line_spacing=16:fontcolor=0x5adcff:x=(w-text_w)/2:y=960:enable='gte(t,${T.boards + 3})*lt(t,${T.bach})'`;
   const images = [
-    { file: path.resolve(boards), filter: `scale=1000:-1,crop=1000:700:0:330|overlay=40:40:enable='gte(t,${T.boards})*lt(t,${T.bach})'` },
-    { file: path.resolve(soundTab), filter: `scale=-1:600|overlay=(W-w)/2:40:enable='gte(t,${T.bach})*lt(t,${T.team})'` },
+    { file: path.resolve(boards), filter: `scale=1000:-1,crop=1000:640:0:360|overlay=40:100:enable='gte(t,${T.boards})*lt(t,${T.bach})'` },
+    { file: path.resolve(soundTab), filter: `scale=-1:560|overlay=(W-w)/2:100:enable='gte(t,${T.bach})*lt(t,${T.team})'` },
   ];
   const enc = encoder(out, 'one-law-audio.wav', images, `${textFilter(out, 'one-law', texts)},${code},${hashes}`, 'one-law.mp4', frames);
 
