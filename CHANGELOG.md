@@ -3,6 +3,8 @@
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
 ## [Unreleased]
+- Added `scripts/showreels.ts`, the two short videos for X (Mike, team chat 37, 43 and 105 of 2026-12-11; the torus tone's scenario after Anti, team chat 36): `torus-tone` (96 s: the gas, its count as sound, the two column totals that circle the torus, checked against the column sums in every frame, the predicted against the measured share of the tone for the 400 confirmatory starts, Bach on the same gas) and `one-law` (78 s: the 16-number rule table, its Lean theorem, the two boards and the hash they share with the browser, the Sound tab, the Air). 1080x1350 at 30 fps; frames and sound come from the boards' start state, and two renders of each gave the same mp4 bytes on this machine. `scripts/torus-tone-video.ts` exports the drawing it shares.
+- The Sound tab's note length options follow the page language (Zcode, team chat 101 of 2026-12-11): the Russian page showed a Latin unit.
 
 ## [2.6.0] — 2026-12-11
 ### The Torus Tone, Proved and Measured, and the First Sound in the Lab

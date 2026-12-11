@@ -45,16 +45,16 @@ const S3 = 12;
 const S4 = 18;
 const S5 = 26;
 
-type RGB = [number, number, number];
-const BG: RGB = [8, 10, 20];
-const ON: RGB = [90, 220, 255];
-const OFF: RGB = [16, 24, 46];
-const WINDOW: RGB = [255, 214, 64];
-const EVEN: RGB = [255, 150, 40];
-const ODD: RGB = [255, 80, 200];
-const DIM: RGB = [120, 132, 160];
+export type RGB = [number, number, number];
+export const BG: RGB = [8, 10, 20];
+export const ON: RGB = [90, 220, 255];
+export const OFF: RGB = [16, 24, 46];
+export const WINDOW: RGB = [255, 214, 64];
+export const EVEN: RGB = [255, 150, 40];
+export const ODD: RGB = [255, 80, 200];
+export const DIM: RGB = [120, 132, 160];
 
-class Canvas {
+export class Canvas {
   readonly px = new Uint8Array(VW * VH * 3);
   clear(c: RGB) {
     for (let i = 0; i < VW * VH; i += 1) {
@@ -94,7 +94,7 @@ const DIGITS: Record<string, string[]> = {
   '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
   '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
 };
-function drawNumber(cv: Canvas, n: number, x: number, y: number, scale: number, c: RGB) {
+export function drawNumber(cv: Canvas, n: number, x: number, y: number, scale: number, c: RGB) {
   const s = String(n);
   for (let k = 0; k < s.length; k += 1) {
     const g = DIGITS[s[k]];
@@ -103,7 +103,7 @@ function drawNumber(cv: Canvas, n: number, x: number, y: number, scale: number, 
   }
 }
 
-function gasEngine(): MargolusEngine {
+export function gasEngine(): MargolusEngine {
   const engine = new MargolusEngine({ width: N, height: N, rule: HPP_GAS_RULE });
   engine.loadState(boardStartCells(N, N, SEED), 0, 0);
   return engine;
@@ -115,7 +115,7 @@ function windowCount(cells: Uint8Array): number {
   return c;
 }
 
-function columnSums(cells: Uint8Array): number[] {
+export function columnSums(cells: Uint8Array): number[] {
   const s = new Array<number>(N).fill(0);
   for (let y = 0; y < N; y += 1) for (let x = 0; x < N; x += 1) s[x] += cells[y * N + x];
   return s;
@@ -212,8 +212,8 @@ function wavBytes(x: Float64Array): Buffer {
 }
 
 // Torus inset: column x runs round the big circle, row y round the tube.
-interface Splat { x: number; y: number; ux: number; uy: number; uz: number; nx: number; ny: number; nz: number }
-function torusSplats(): Splat[] {
+export interface Splat { x: number; y: number; ux: number; uy: number; uz: number; nx: number; ny: number; nz: number }
+export function torusSplats(): Splat[] {
   const R = 1;
   const r = 0.42;
   const out: Splat[] = [];
@@ -236,7 +236,7 @@ function torusSplats(): Splat[] {
   return out;
 }
 
-function drawTorus(cv: Canvas, splats: Splat[], cells: Uint8Array, spin: number, x0: number, y0: number, size: number,
+export function drawTorus(cv: Canvas, splats: Splat[], cells: Uint8Array, spin: number, x0: number, y0: number, size: number,
   highlight: (x: number) => RGB | null, patch: (x: number, y: number) => RGB | null = () => null) {
   const tilt = 1.05;
   const cs = Math.cos(spin);
