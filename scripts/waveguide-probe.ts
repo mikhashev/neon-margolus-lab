@@ -38,14 +38,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { audificationCounts } from './audification.ts';
+import * as sound from '../src/core/sound/excitation.ts';
 
 export const RATE = 46875;
 
-/** Zero mean, unit variance. */
+/** Zero mean, unit variance: src/core/sound/excitation.ts (ADR-005 D2); a constant series is an error. */
 export function standardise(x: readonly number[]): number[] {
-  const mean = x.reduce((a, b) => a + b, 0) / x.length;
-  const sd = Math.sqrt(x.reduce((a, b) => a + (b - mean) ** 2, 0) / x.length) || 1;
-  return x.map((v) => (v - mean) / sd);
+  return Array.from(sound.standardise(x));
 }
 
 /**
@@ -55,6 +54,8 @@ export function standardise(x: readonly number[]): number[] {
  * (team chat 197-200). At 256x256 the tone is at 183 Hz, correlation 0.19 (team chat 203).
  */
 export function gasExcitation(samples: number, size = 64): number[] {
+  // The boards' lattice is the module's gas (ADR-005 D2); other sizes count with the audification script.
+  if (size === sound.GAS_SIZE) return Array.from(sound.gasExcitation(0x2545f491, samples));
   const { counts } = audificationCounts({
     rule: 'hpp_gas', width: size, height: size, seed: 0x2545f491, phase: 0,
     region: { x: 0, y: 0, width: 16, height: 16 }, samples,
@@ -92,18 +93,9 @@ export function periodicShare(x: readonly number[], period: number): number {
   return explained / x.length / variance;
 }
 
+/** xorshift32 noise of the same variance: src/core/sound/excitation.ts (ADR-005 D2). */
 export function noiseExcitation(samples: number, seed = 1): number[] {
-  let s = seed >>> 0;
-  const out: number[] = [];
-  for (let i = 0; i < samples; i += 1) {
-    s ^= s << 13;
-    s >>>= 0;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    s >>>= 0;
-    out.push(s / 0xffffffff - 0.5);
-  }
-  return standardise(out);
+  return Array.from(sound.noiseExcitation(seed, samples));
 }
 
 export function pluckedString(excitation: readonly number[], pitch: number, samples: number): number[] {

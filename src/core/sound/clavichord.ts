@@ -158,8 +158,29 @@ export function knockSample(gas: ArrayLike<number>, offset: number): Float64Arra
   return out;
 }
 
-/** Adds one note to `mix`: its two strings, the attack term, the release knock and its soundbox response. */
-export function addClavichordNote(mix: Float64Array, note: SoundNote, gas: ArrayLike<number>, offset: number): void {
+/** The parts of one note before mixing: the two strings, the attack term and the release knock. */
+export interface ClavichordParts {
+  /** the two string models' output */
+  strings: Float64Array;
+  /** the attack-sharpness term of Equation 3, (gattack - 1) times the excitation */
+  attack: Float64Array;
+  /** the release knock, scaled by KNOCK_GAIN and the velocity */
+  knock: Float64Array;
+  /** where the knock starts, in samples from the note's start */
+  knockAt: number;
+}
+
+/** The layers of a note that can be heard apart in the scripts' listening tests (team chat 181 of 2026-12-10). */
+export interface ClavichordLayers {
+  attack: boolean;
+  soundbox: boolean;
+  knock: boolean;
+}
+
+export const ALL_LAYERS: ClavichordLayers = { attack: true, soundbox: true, knock: true };
+
+/** The strings, the attack term and the release knock of one note; addClavichordNote adds its soundbox response. */
+export function clavichordNote(note: SoundNote, gas: ArrayLike<number>, offset: number): ClavichordParts {
   const f = noteFrequency(note.pitch);
   const { gloop, aloop, gattack } = loopParameters(note.pitch);
   const held = Math.max(1, Math.round((note.end - note.start) * RATE));
@@ -191,12 +212,38 @@ export function addClavichordNote(mix: Float64Array, note: SoundNote, gas: Array
   for (let i = 0; i < total; i += 1) in2[i] = INPUT_GAIN * x[i] + COUPLING * s1[i];
   const s2 = stringModel(in2, delay2, gloop, aloop, held);
 
-  const at = Math.round(note.start * RATE);
-  for (let i = 0; i < total && at + i < mix.length; i += 1) {
-    mix[at + i] += OUTPUT_GAIN * (s1[i] + s2[i]) + (gattack - 1) * x[i] * INPUT_GAIN;
+  const strings = new Float64Array(total);
+  const attack = new Float64Array(total);
+  for (let i = 0; i < total; i += 1) {
+    strings[i] = OUTPUT_GAIN * (s1[i] + s2[i]);
+    attack[i] = (gattack - 1) * x[i] * INPUT_GAIN;
   }
-  const knock = knockSample(gas, offset + 7919);
-  for (let i = 0; i < knock.length && at + held + i < mix.length; i += 1) mix[at + held + i] += KNOCK_GAIN * velocity * knock[i];
-  const soundbox = soundboxSample(gas, offset + 31_337);
-  for (let i = 0; i < soundbox.length && at + i < mix.length; i += 1) mix[at + i] += SOUNDBOX_GAIN * velocity * soundbox[i];
+  const knock = knockSample(gas, offset + 7919).map((v) => KNOCK_GAIN * velocity * v);
+  return { strings, attack, knock, knockAt: held };
+}
+
+/**
+ * Adds one note to `mix`: its two strings, the attack term, the release knock and its soundbox
+ * response; `layers` leaves parts out for the scripts' listening tests (a render uses them all).
+ */
+export function addClavichordNote(
+  mix: Float64Array,
+  note: SoundNote,
+  gas: ArrayLike<number>,
+  offset: number,
+  layers: ClavichordLayers = ALL_LAYERS,
+): void {
+  const at = Math.round(note.start * RATE);
+  const parts = clavichordNote(note, gas, offset);
+  const velocity = note.velocity / 127;
+  for (let i = 0; i < parts.strings.length && at + i < mix.length; i += 1) {
+    mix[at + i] += parts.strings[i] + (layers.attack ? parts.attack[i] : 0);
+  }
+  if (layers.knock) {
+    for (let i = 0; i < parts.knock.length && at + parts.knockAt + i < mix.length; i += 1) mix[at + parts.knockAt + i] += parts.knock[i];
+  }
+  if (layers.soundbox) {
+    const soundbox = soundboxSample(gas, offset + 31_337);
+    for (let i = 0; i < soundbox.length && at + i < mix.length; i += 1) mix[at + i] += SOUNDBOX_GAIN * velocity * soundbox[i];
+  }
 }
