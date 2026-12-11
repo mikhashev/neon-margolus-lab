@@ -430,6 +430,9 @@ export async function runPlan(
       let done = 0;
       let failed = false;
       const pool: Worker[] = [];
+      // Workers the pool stopped itself once the queue ran dry: their exit (code 1 after terminate) is
+      // not a crash (Zcode, team chat 39 of 2026-12-11: without this the run aborted on HEAD).
+      const retired = new Set<Worker>();
       const stop = (err: Error) => {
         if (failed) return;
         failed = true;
@@ -438,7 +441,10 @@ export async function runPlan(
       };
       const feed = (w: Worker) => {
         if (next < tasks.length) w.postMessage({ ...tasks[next++], periods, windowAt });
-        else void w.terminate();
+        else {
+          retired.add(w);
+          void w.terminate();
+        }
       };
       const n = Math.min(workers, tasks.length);
       for (let i = 0; i < n; i += 1) {
@@ -456,7 +462,9 @@ export async function runPlan(
         });
         w.on('error', (e) => stop(e instanceof Error ? e : new Error(String(e))));
         w.on('exit', (code) => {
-          if (!failed && done < tasks.length && code !== 0) stop(new Error(`a worker exited with code ${code}`));
+          if (!failed && done < tasks.length && code !== 0 && !retired.has(w)) {
+            stop(new Error(`a worker exited with code ${code}`));
+          }
         });
         feed(w);
       }
@@ -531,6 +539,8 @@ async function main() {
 
 if (!isMainThread && (workerData as { role?: string } | null)?.role === 'local-count-worker') {
   parentPort?.on('message', (t: Task & { periods: number; windowAt: 'edge' | 'origin' }) => {
+    // For the test of a worker that dies without an error event: exit at this task id.
+    if (process.env.NEON_TEST_WORKER_EXIT_AT === String(t.id)) process.exit(1);
     try {
       parentPort?.postMessage({ id: t.id, row: runStart(t.config, t.seed, t.periods, t.windowAt) });
     } catch (e) {

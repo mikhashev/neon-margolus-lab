@@ -45,6 +45,25 @@ describe('scripts/local-count-periodic-part.ts', () => {
     expect(seq.map((rows) => rows.length)).toEqual([3, 3]);
   });
 
+  it('finishes when a worker runs out of tasks while another still computes', async () => {
+    // The light start ends first and its worker is retired while the heavy one still runs; that
+    // retirement used to abort the run (Zcode, team chat 39 of 2026-12-11).
+    const plan = [{ size: 8, window: 4, density: 0.5 }, { size: 64, window: 8, density: 0.5 }];
+    const seq = await runPlan(plan, 1, 64, 'edge', 1);
+    const pool = await runPlan(plan, 1, 64, 'edge', 2);
+    expect(JSON.stringify(pool)).toBe(JSON.stringify(seq));
+  }, 60_000);
+
+  it('stops the run when a worker dies without an error event', async () => {
+    const plan = [{ size: 16, window: 4, density: 0.5 }];
+    process.env.NEON_TEST_WORKER_EXIT_AT = '1';
+    try {
+      await expect(runPlan(plan, 4, 8, 'edge', 2)).rejects.toThrow(/exited with code 1/);
+    } finally {
+      delete process.env.NEON_TEST_WORKER_EXIT_AT;
+    }
+  }, 60_000);
+
   it('runs a small start without an H0 mismatch, on the edge window, and summarises it', () => {
     const rows = [1, 2, 3].map((seed) => runStart({ size: 16, window: 4, density: 0.5 }, seed, 8, 'edge'));
     for (const r of rows) {
