@@ -22,6 +22,7 @@ import {
   estimateSubmissionCellSteps,
   extractSubmissionJsonFromMarkdown,
   isEnsembleFormSubmission,
+  recordComputeClass,
   sanitizeCodeSpan,
   sanitizeIssueTitle,
   sanitizeMarkdownInline,
@@ -200,7 +201,7 @@ function collectAndVerifyCommunityFiles(benchmarkTasks: readonly BenchmarkTaskCo
     const res = verifySubmission(parsed, {
       // ADR-002 D4: a published ensemble is re-verified under its own class, so the catalogue
       // never refuses a record it holds.
-      computeClass: isEnsembleFormSubmission(parsed) ? 'ensemble' : 'submission',
+      computeClass: recordComputeClass(parsed),
       formalSpec,
       benchmarkTasks,
       allowCorrections: true,
@@ -399,10 +400,14 @@ function runVerifyIssue(args: CliArgs): number {
       const parsed: unknown = JSON.parse(rawJson);
       // ADR-002 D4: an ensemble runs under the ensemble class, any other submission under the
       // submission class; `--compute-class ensemble` cannot widen the budget of another form.
+      // ADR-005 D4: a record with claimed.sound runs under the sound class in the submission job.
       const isEnsemble = isEnsembleFormSubmission(parsed);
       if (isEnsemble) hypothesisForm = 'ensemble';
-      computeClass =
-        args.computeClass === 'submission' || !isEnsemble ? 'submission' : 'ensemble';
+      computeClass = isEnsemble
+        ? args.computeClass === 'submission'
+          ? 'submission'
+          : 'ensemble'
+        : recordComputeClass(parsed);
       const budget = COMPUTE_CLASS_CELL_STEPS[computeClass];
       estimatedCellSteps = estimateSubmissionCellSteps(parsed, { benchmarkTasks }) ?? undefined;
       if (estimatedCellSteps !== undefined && estimatedCellSteps > budget) {
@@ -579,7 +584,19 @@ function runVerifyIssue(args: CliArgs): number {
           ]
         : []),
       `| Reversibility (${submission.reversibilityCheckSteps} steps) | \`${c.reversibilityPassed ? 'PASS' : 'FAIL'}\` |`,
+      ...(c.sound
+        ? [
+            `| Sound | ${c.sound.notes.length} notes on the \`${c.sound.instrument}\`, excitation \`${c.sound.excitation}\`, seed \`${c.sound.seed}\`: pcmSha256 \`${c.sound.pcmSha256.slice(0, 16)}...\` rendered again in CI, equal (soundVersion \`${sanitizeCodeSpan(c.sound.soundVersion)}\`, ADR-005); the hash is certified, not the timbre |`,
+          ]
+        : []),
       '',
+      ...(computeClass === 'sound'
+        ? [
+            // ADR-005 D4: MAX_SOUND_CELL_STEPS is re-set from these runner times.
+            `**Sound compute:** class \`sound\`, ${String(estimatedCellSteps ?? 'unknown')} estimated cell-steps, ${formatSeconds(elapsedMs)} on this runner.`,
+            '',
+          ]
+        : []),
       ...(hypothesisForm === 'ensemble'
         ? [
             `**Ensemble compute:** class \`${computeClass}\`, ${ensemble?.membersTotal ?? 0} members, ${String(estimatedCellSteps ?? 'unknown')} estimated cell-steps, ${formatSeconds(elapsedMs)} on this runner.`,

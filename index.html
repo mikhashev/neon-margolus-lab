@@ -392,6 +392,13 @@
                 <label for="textarea-submit-hypothesis" data-i18n="snap.submitHypothesisLabel">Hypothesis or observation</label>
                 <textarea id="textarea-submit-hypothesis" rows="3" maxlength="2000" data-i18n-placeholder="snap.submitHypothesisPlaceholder" placeholder="State what you tested and what pattern or invariant emerged."></textarea>
               </div>
+              <div class="toggle-list">
+                <label class="toggle-row">
+                  <span data-i18n="snap.attachSound">Attach the last sound from the Sound tab</span>
+                  <input id="toggle-attach-sound" type="checkbox" disabled data-agent-id="attach-sound" />
+                </label>
+              </div>
+              <p id="attach-sound-note" class="hint-text">Render a sound of up to 64 notes ending by 10 s on the Sound tab to attach it; CI renders it again and compares its hash.</p>
               <button id="btn-submit-relay" type="button" class="btn btn-amber full-width" data-i18n="snap.submitRelayBtn" data-agent-id="submit-relay">
                 Direct Submit (No GitHub Login)
               </button>

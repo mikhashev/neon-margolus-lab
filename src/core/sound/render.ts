@@ -123,6 +123,17 @@ export function canonicalPcm(mix: Float64Array): { pcm: Uint8Array; clippedCount
   return { pcm, clippedCount };
 }
 
+export type SoundRenderer = (input: RenderNotesInput, limits?: SoundLimits) => RenderNotesResult;
+
+/**
+ * Each released renderer by its `soundVersion`: the verifier replays a record with the renderer of
+ * the record's own version (ADR-005, decision 3). A change to the output bytes adds a version and
+ * keeps the old renderer here, frozen, rather than changing it.
+ */
+export function soundRenderer(soundVersion: string): SoundRenderer | undefined {
+  return soundVersion === SOUND_VERSION ? renderNotes : undefined;
+}
+
 export function renderNotes(input: RenderNotesInput, limits: SoundLimits = RENDER_LIMITS): RenderNotesResult {
   const notes = checkRenderInput(input, limits);
   const exc = excitation(input.excitation, input.seed);

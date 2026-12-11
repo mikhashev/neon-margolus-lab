@@ -9,6 +9,7 @@ import {
   type FormalSpecReference,
   estimateSubmissionCellSteps,
   formatSubmissionIssueMarkdown,
+  hasClaimedSound,
   isEnsembleFormSubmission,
   sanitizeIssueTitle,
   verifySubmission,
@@ -270,6 +271,21 @@ export async function handleRelayRequest(
         code: 'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY',
         error:
           'An ensemble-form checkableHypothesis is verified in CI only, never on the anonymous relay. Submit it through a GitHub Issue (ADR-002 D4).',
+      },
+      env,
+    );
+  }
+
+  // ADR-005 D1, D4: a sound is rendered in CI only, whatever its excitation: even noise takes more CPU
+  // than the free plan's 10 ms (Anti, team chat 141 of 2026-12-11).
+  if (hasClaimedSound(candidate)) {
+    return jsonResponse(
+      422,
+      {
+        ok: false,
+        code: 'E_SOUND_NOT_ALLOWED_ON_RELAY',
+        error:
+          'A record with claimed.sound is verified in CI only, never on the anonymous relay: CI renders the sound again and compares pcmSha256. Submit it through a GitHub Issue (ADR-005 D1).',
       },
       env,
     );

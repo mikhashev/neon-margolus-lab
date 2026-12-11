@@ -209,7 +209,7 @@ meanings.
 ### verified
 
 - **Met in:** screen, protocol, rules
-- **Meaning:** The badge certifies that the submitted numbers reproduce under replay, not that the hypothesis holds. Three levels, each saying who computed the number: **reproduced** (state hash, observables, reversibility), **graded** (the dynamical claims recomputed), and **scored** (the task's findings recomputed and `outcome` computed by the verifier; a target level, not shipped, and no existing record may be shown as it). Beside every level: the hypothesis is not assessed. The field `verificationTier` and its four values keep their names.
+- **Meaning:** The badge certifies that the submitted numbers reproduce under replay, not that the hypothesis holds. Three levels, each saying who computed the number: **reproduced** (state hash, observables, reversibility), **graded** (the dynamical claims recomputed), and **scored** (the task's findings recomputed and `outcome` computed by the verifier; a target level, not shipped, and no existing record may be shown as it). Beside every level: the hypothesis is not assessed. The field `verificationTier` and its four values keep their names. A record's sound (`claimed.sound`) reproduces when CI renders it again with the renderer of its `soundVersion` and `pcmSha256` is equal: the hash is certified, not the timbre (ADR-005 D1, D5).
 - **Defined in:** [ADR-001](decisions/001-what-the-verified-badge-certifies.md) (accepted, team chat #128), D1 and D2; [AGENTS.md §6](../AGENTS.md#6-reasoning-discipline-checked-at-the-moment-of-action) (last paragraph).
 
 ### runPassport
@@ -245,7 +245,7 @@ meanings.
 ### relay
 
 - **Met in:** code, protocol, screen
-- **Meaning:** The anonymous HTTP submission endpoint (a Cloudflare Worker): `POST /submit` opens a GitHub Issue without the submitter holding GitHub credentials. Enforces the cell-step guard of the `relay` compute class, duplicates and rate limits, and refuses an ensemble-form record: the relay never judges an ensemble.
+- **Meaning:** The anonymous HTTP submission endpoint (a Cloudflare Worker): `POST /submit` opens a GitHub Issue without the submitter holding GitHub credentials. Enforces the cell-step guard of the `relay` compute class, duplicates and rate limits, and refuses an ensemble-form record and a record with `claimed.sound` (`E_SOUND_NOT_ALLOWED_ON_RELAY`, gas or noise): the relay never judges an ensemble and never renders a sound, which CI does (ADR-002 D4, ADR-005 D1).
 - **Defined in:** [llms.txt §6](../public/llms.txt#6-submitting-experiments-to-the-community-database-for-ai-agents--humans); code at `worker/src/index.ts`.
 
 ### checkable hypothesis
@@ -293,8 +293,8 @@ meanings.
 ### compute class
 
 - **Met in:** rules, code
-- **Meaning:** Which of three cell-step budgets judges a record: `relay` (`25,000,000`, the anonymous relay), `submission` (`50,000,000`, CI, any record) and `ensemble` (`250,000,000`, CI, ensemble-form records only, in a job of their own). The verifier takes the class as an argument and never falls back from `ensemble` to `submission`; the relay never runs an ensemble. The ensemble limit is re-set from the first run measured on a CI runner.
-- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D4); code at [src/core/submission.ts](../src/core/submission.ts) (`ComputeClass`, `COMPUTE_CLASS_CELL_STEPS`).
+- **Meaning:** Which of four cell-step budgets judges a record: `relay` (`25,000,000`, the anonymous relay), `submission` (`50,000,000`, CI, any record), `ensemble` (`250,000,000`, CI, ensemble-form records only, in a job of their own) and `sound` (`2,000,000,000`, CI, records with `claimed.sound`; one gas excitation is `1,920,000,000`, ADR-005 D4). The verifier takes the class as an argument and never falls back from `ensemble` to `submission`; the relay never runs an ensemble and never renders a sound. The ensemble and sound limits are re-set from the first run measured on a CI runner.
+- **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D4), [ADR-005](decisions/005-a-sound-is-data-replayed-by-its-pcm-hash.md) (D4); code at [src/core/submission.ts](../src/core/submission.ts) (`ComputeClass`, `COMPUTE_CLASS_CELL_STEPS`, `MAX_SOUND_CELL_STEPS`).
 
 ### plan
 
@@ -427,6 +427,12 @@ meanings.
 - **Met in:** code, protocol
 - **Meaning:** The byte form of a lab sound that is hashed (ADR-005 D3.4): each sample x of the float mix becomes `Math.round(x × 8192)` clamped to [−32768, 32767], 16-bit signed little-endian, mono, at 46,875 samples per second (the boards' rate); full scale at |x| = 4, one scale for every render, not normalised to a file's peak. A sample is counted in `clippedCount` when the clamp changes it: x × 8192 above 32767 or below −32768 (x = −4 is exactly −32768 and not clipped). `pcmSha256` is SHA-256 over these bytes only; a WAV header written around them is not hashed. `src/core/sound/render.ts` (`canonicalPcm`).
 - **Defined in:** PCM, pulse-code modulation, is the format the WAV header names with format code 1 (`audificationWav` in `scripts/audification.ts` writes it); "canonical" is the project's word for the one byte form it fixes, as in the canonical order of notes before a render.
+
+### claimed.sound
+
+- **Met in:** code, protocol
+- **Meaning:** The sound a record carries (ADR-005 D5): `{ instrument, excitation, seed, notes, soundVersion, pcmSha256 }`, up to 64 notes ending by 10 s, never the PCM. `buildSubmission` with `sound` renders it in the Web Worker and attaches it; CI renders it again under the `sound` compute class and compares `pcmSha256`; the relay refuses it. A render on the Sound tab or through `renderNotes` may be longer (2048 notes, 240 s); only the shorter one goes into a record (Mike, team chat 144 of 2026-12-11).
+- **Defined in:** Project-coined, beside `claimed.physics` (Mike, team chat 62 of 2026-12-11); code at `src/core/submission.ts` (`SubmissionClaimedSound`, `validateClaimedSound`).
 
 ### instrument
 

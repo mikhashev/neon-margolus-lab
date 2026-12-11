@@ -567,6 +567,30 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     expect(subData.githubIssueUrl).toContain('template=experiment_submission.yml');
     expect(subData.githubPrFileUrl).toContain('public%2Fexperiments%2Fcommunity%2F');
 
+    // ADR-005 D5: buildSubmission renders a sound and attaches it with its hash; the relay path refuses it
+    const soundNotes = [{ pitch: 60, velocity: 100, start: 0, end: 0.5 }];
+    const withSound = await bridge.execute({
+      op: 'buildSubmission',
+      hypothesis: 'The same notes and seed give the same PCM hash in CI.',
+      sound: { excitation: 'noise', seed: 7, notes: soundNotes },
+    });
+    expect(withSound.ok).toBe(true);
+    const sound = (withSound.data as { submission: { claimed: { sound: Record<string, unknown> } } }).submission.claimed.sound;
+    expect(sound).toMatchObject({ instrument: 'clavichord', excitation: 'noise', seed: 7, soundVersion: '1' });
+    expect(sound.pcmSha256).toMatch(/^[0-9a-f]{64}$/);
+    const tooMany = await bridge.execute({
+      op: 'buildSubmission',
+      hypothesis: 'The same notes and seed give the same PCM hash in CI.',
+      sound: { excitation: 'noise', seed: 7, notes: Array(65).fill(soundNotes[0]) },
+    });
+    expect(tooMany.code).toBe('E_SOUND_NOTES');
+    const viaRelay = await bridge.execute({
+      op: 'submitExperiment',
+      hypothesis: 'The same notes and seed give the same PCM hash in CI.',
+      sound: { excitation: 'noise', seed: 7, notes: soundNotes },
+    } as never);
+    expect(viaRelay.code).toBe('E_SOUND_NOT_ALLOWED_ON_RELAY');
+
     // physicsOptions.modeDiffusion is the former name of modeRelaxationDiffusion: still accepted,
     // written under the new name; both at once conflict (Mike #290, option A)
     const diffusion = { modeIndex: 1, steps: 10, sampleEvery: 5, trials: 1 };

@@ -29,6 +29,7 @@ import { exportConfig, exportSnapshot, parseAndValidateImport } from '../core/se
 import {
   type BuildSubmissionInput,
   buildSubmissionFromEngine,
+  type SubmissionClaimedSound,
   type BuiltSubmissionBundle,
   type CommunityCatalogIndex,
   type CommunityIndexEntry,
@@ -51,7 +52,7 @@ import { SimWorkerClient } from '../workers/SimWorkerClient.ts';
 import { RATE as SOUND_RATE } from '../core/sound/excitation.ts';
 import type { SoundNote } from '../core/sound/clavichord.ts';
 import { parseMidi } from '../core/sound/midi.ts';
-import { MAX_RENDER_NOTES, MAX_RENDER_SECS } from '../core/sound/render.ts';
+import { CLAIMED_SOUND_LIMITS, MAX_RENDER_NOTES, MAX_RENDER_SECS, checkRenderInput } from '../core/sound/render.ts';
 
 /** Notes typed by hand on the Sound tab, played in turn; a MIDI file may carry up to MAX_RENDER_NOTES. */
 const MAX_TYPED_NOTES = 8;
@@ -264,6 +265,12 @@ export class AppController {
   private btnSubmitRelay = byId<HTMLButtonElement>('btn-submit-relay');
   private btnCopySubmission = byId<HTMLButtonElement>('btn-copy-submission');
   private submitStatusEl = byId<HTMLElement>('submit-status');
+  private toggleAttachSound = byId<HTMLInputElement>('toggle-attach-sound');
+  private attachSoundNote = byId<HTMLElement>('attach-sound-note');
+  /** The last sound rendered on the Sound tab, if it fits a catalogue record (ADR-005 D5). */
+  private lastClaimedSound: SubmissionClaimedSound | null = null;
+  /** What the note under the attach box says: no sound yet, one ready, or one too long for a record. */
+  private attachSoundState: 'none' | 'ready' | 'tooLong' = 'none';
 
   private agentCmdInput = byId<HTMLTextAreaElement>('agent-cmd-input');
   private btnAgentExec = byId<HTMLButtonElement>('btn-agent-exec');
@@ -325,6 +332,7 @@ export class AppController {
     this.bindEvents();
     this.syncLanguageUI();
     this.updatePresetDescription();
+    this.refreshAttachSoundNote();
     this.refreshRuleUI();
     this.refreshStateUI(true);
     this.scene.fieldRenderer.syncFromEngine(this.engine, false);
@@ -997,6 +1005,7 @@ export class AppController {
     i18n.setLocale(locale, persist);
     this.syncLanguageUI();
     this.updatePresetDescription();
+    this.refreshAttachSoundNote();
     this.refreshRuleUI();
     this.refreshStateUI(true);
     this.updateTelemetry(this.loop.getMetrics());
@@ -1404,6 +1413,41 @@ export class AppController {
     }
   }
 
+  /** Keeps a rendered sound for the submission form when it fits a catalogue record (64 notes, 10 s). */
+  private rememberSoundForSubmission(
+    input: { instrument: 'clavichord'; excitation: 'gas' | 'noise'; seed: number; notes: readonly SoundNote[] },
+    soundVersion: string,
+    pcmSha256: string,
+  ): void {
+    try {
+      const notes = checkRenderInput(input, CLAIMED_SOUND_LIMITS);
+      this.lastClaimedSound = { instrument: 'clavichord', excitation: input.excitation, seed: input.seed, notes, soundVersion, pcmSha256 };
+      this.toggleAttachSound.disabled = false;
+      this.attachSoundState = 'ready';
+    } catch {
+      this.lastClaimedSound = null;
+      this.toggleAttachSound.checked = false;
+      this.toggleAttachSound.disabled = true;
+      this.attachSoundState = 'tooLong';
+    }
+    this.refreshAttachSoundNote();
+  }
+
+  private refreshAttachSoundNote(): void {
+    const s = this.lastClaimedSound;
+    this.attachSoundNote.textContent =
+      this.attachSoundState === 'ready' && s
+        ? i18n.t('snap.attachSoundReady', { notes: s.notes.length, hash: s.pcmSha256.slice(0, 16) })
+        : this.attachSoundState === 'tooLong'
+          ? i18n.t('snap.attachSoundTooLong')
+          : i18n.t('snap.attachSoundNone');
+  }
+
+  /** The sound to attach to a record, when the box is ticked (ADR-005 D5). */
+  private soundToAttach(): SubmissionClaimedSound | undefined {
+    return this.toggleAttachSound.checked && this.lastClaimedSound ? this.lastClaimedSound : undefined;
+  }
+
   private clearSoundMidi(): void {
     this.soundMidiNotes = null;
     this.inputSoundMidi.value = '';
@@ -1452,6 +1496,7 @@ export class AppController {
       }
       this.soundResult.textContent = text;
       this.soundResult.title = sound.pcmSha256;
+      this.rememberSoundForSubmission({ instrument: 'clavichord', excitation, seed, notes }, sound.soundVersion, sound.pcmSha256);
       void this.soundAudio.play().catch(() => {
         // the browser may refuse to play after the wait; the player's own button still works
       });
@@ -1851,6 +1896,7 @@ export class AppController {
       return;
     }
     const revSteps = Math.min(2000, Math.max(1, Number(this.selectTestSteps.value) || 100));
+    const sound = this.soundToAttach();
     const bundle: BuiltSubmissionBundle = buildSubmissionFromEngine(this.engine, this.params, {
       title: this.inputSubmitTitle.value,
       author: this.inputSubmitAuthor.value,
@@ -1858,6 +1904,7 @@ export class AppController {
       hypothesis: this.textareaSubmitHypothesis.value,
       reversibilityCheckSteps: revSteps,
       labVersion: AGENT_PROTOCOL_VERSION,
+      ...(sound ? { sound } : {}),
     });
 
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -1991,6 +2038,12 @@ export class AppController {
       this.submitStatusEl.textContent = msg;
       this.submitStatusEl.classList.remove('hidden');
       this.showToast(msg);
+      return;
+    }
+    if (this.soundToAttach()) {
+      // ADR-005 D1: the relay never renders a sound; the record goes through a GitHub Issue.
+      this.submitStatusEl.textContent = i18n.t('snap.attachSoundRelay');
+      this.submitStatusEl.classList.remove('hidden');
       return;
     }
     const revSteps = Math.min(2000, Math.max(1, Number(this.selectTestSteps.value) || 100));

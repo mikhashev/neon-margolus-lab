@@ -30,7 +30,8 @@ export type ConditionErrorCode =
   | 'E_UNKNOWN_CONDITION_METRIC'
   | 'E_INVALID_CONDITION_SCHEMA'
   | 'E_COMPUTE_LIMIT'
-  | 'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY';
+  | 'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY'
+  | 'E_SOUND_NOT_ALLOWED_ON_RELAY';
 
 export interface AggregatePredicate {
   op: ConditionOp;

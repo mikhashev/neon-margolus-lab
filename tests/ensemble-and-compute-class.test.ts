@@ -841,6 +841,17 @@ describe('Ensemble-form checkable hypothesis, compute classes and memberResults 
     expect(large.status).toBe(422);
     expect(large.body.code).toBe('E_ENSEMBLE_NOT_ALLOWED_ON_RELAY');
 
+    // ADR-005 D1, D4: a record with claimed.sound is refused the same way, with noise as well as gas
+    const withSound = structuredClone(threeMemberSubmission()) as unknown as Record<string, unknown>;
+    delete withSound.checkableHypothesis;
+    (withSound.claimed as Record<string, unknown>).sound = {
+      instrument: 'clavichord', excitation: 'noise', seed: 7, notes: [{ pitch: 60, velocity: 90, start: 0, end: 1 }],
+      soundVersion: '1', pcmSha256: '0'.repeat(64),
+    };
+    const sound = await refusalOf(withSound);
+    expect(sound.status).toBe(422);
+    expect(sound.body.code).toBe('E_SOUND_NOT_ALLOWED_ON_RELAY');
+
     expect(fetchCalls).toEqual([]);
   });
 

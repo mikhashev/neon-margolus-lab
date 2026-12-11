@@ -35,6 +35,9 @@ import { applyPreset } from './presets.ts';
 import { runReversibilitySelfTest } from './reversibilityTest.ts';
 import { validateRule } from './rules.ts';
 import { LAB_VERSION, compareLabVersions, parseLabVersion } from './version.ts';
+import type { SoundNote } from './sound/clavichord.ts';
+import { EXCITATION_SAMPLES, GAS_SIZE } from './sound/excitation.ts';
+import { CLAIMED_SOUND_LIMITS, SoundError, checkRenderInput, soundRenderer } from './sound/render.ts';
 import { exportSnapshot, parseAndValidateImport } from './serialization.ts';
 import type {
   FieldSize,
@@ -59,17 +62,27 @@ export const MAX_CI_CELL_STEPS = 50_000_000;
  * run measured on a CI runner (`elapsedMs` and `estimatedCellSteps` are written by `--verify-issue`).
  */
 export const MAX_ENSEMBLE_CELL_STEPS = 250_000_000;
+/**
+ * ADR-005 D4: a record with a sound (`claimed.sound`) is verified in CI under its own class. One gas
+ * excitation is 468,750 steps of the 64x64 lattice (SOUND_GAS_CELL_STEPS, 1.92e9); the rest of the
+ * record gets 80e6, more than the submission class. Re-set from the first render on a CI runner
+ * (Mike, team chat 145 of 2026-12-11).
+ */
+export const MAX_SOUND_CELL_STEPS = 2_000_000_000;
+/** Cell-steps of one gas excitation (ADR-005 D3.3); a noise excitation costs none. */
+export const SOUND_GAS_CELL_STEPS = EXCITATION_SAMPLES * GAS_SIZE * GAS_SIZE;
 
 /**
  * ADR-002 D4, three compute classes chosen explicitly: the anonymous relay, one submission in CI,
  * and an ensemble plan in its own CI job.
  */
-export type ComputeClass = 'relay' | 'submission' | 'ensemble';
+export type ComputeClass = 'relay' | 'submission' | 'ensemble' | 'sound';
 
 export const COMPUTE_CLASS_CELL_STEPS: Readonly<Record<ComputeClass, number>> = {
   relay: MAX_EDGE_CELL_STEPS,
   submission: MAX_CI_CELL_STEPS,
   ensemble: MAX_ENSEMBLE_CELL_STEPS,
+  sound: MAX_SOUND_CELL_STEPS,
 };
 
 /**
@@ -88,9 +101,23 @@ export const IMPORTED_SUBMISSION_VERIFICATION: Readonly<
  * The class a verification runs under: the caller's, or else `ensemble` for an ensemble-form
  * submission, so that an ensemble is never held to the single-submission limit (ADR-002 D4).
  */
+/**
+ * The class a record is verified under in CI by what it carries: `ensemble` for an ensemble-form
+ * hypothesis (ADR-002 D4), `sound` for a record with `claimed.sound` (ADR-005 D4), else `submission`.
+ */
+export function recordComputeClass(candidate: unknown): ComputeClass {
+  if (isEnsembleFormSubmission(candidate)) return 'ensemble';
+  return hasClaimedSound(candidate) ? 'sound' : 'submission';
+}
+
+/** True when `candidate` carries a sound, `claimed.sound` (ADR-005 D5): CI renders it, the relay never does. */
+export function hasClaimedSound(candidate: unknown): boolean {
+  return isPlainObject(candidate) && isPlainObject(candidate.claimed) && candidate.claimed.sound !== undefined;
+}
+
 export function resolveComputeClass(candidate: unknown, options?: VerifySubmissionOptions): ComputeClass {
   if (options?.computeClass !== undefined) return options.computeClass;
-  return isEnsembleFormSubmission(candidate) ? 'ensemble' : 'submission';
+  return recordComputeClass(candidate);
 }
 
 /** True when `candidate` carries a checkable hypothesis of the `ensemble` form. */
@@ -384,6 +411,65 @@ export interface SubmissionClaimedMetrics {
   activePerimeterEdges: number;
   reversibilityPassed: boolean;
   physics?: SubmissionClaimedPhysics;
+  sound?: SubmissionClaimedSound;
+}
+
+/**
+ * A sound attached to a record (ADR-005 D5): what makes it and the hash of its canonical PCM, never
+ * the PCM. Up to 64 notes ending by 10 s (CLAIMED_SOUND_LIMITS). CI renders it again with the
+ * renderer of its `soundVersion` and compares `pcmSha256`.
+ */
+export interface SubmissionClaimedSound {
+  instrument: 'clavichord';
+  excitation: 'gas' | 'noise';
+  seed: number;
+  notes: SoundNote[];
+  soundVersion: string;
+  pcmSha256: string;
+}
+
+/** Checks the shape of `claimed.sound`; returns it with the notes in canonical order, or undefined. */
+export function validateClaimedSound(raw: unknown, errors: string[]): SubmissionClaimedSound | undefined {
+  if (!isPlainObject(raw)) {
+    errors.push('Field "claimed.sound" must be a JSON object.');
+    return undefined;
+  }
+  const allowed = new Set(['instrument', 'excitation', 'seed', 'notes', 'soundVersion', 'pcmSha256']);
+  const extra = Object.keys(raw).filter((k) => !allowed.has(k));
+  if (extra.length > 0) {
+    errors.push(`Field "claimed.sound" has unknown keys: ${extra.join(', ')}. It never carries the PCM itself (ADR-005 D5).`);
+    return undefined;
+  }
+  if (typeof raw.soundVersion !== 'string' || soundRenderer(raw.soundVersion) === undefined) {
+    errors.push(`Field "claimed.sound.soundVersion" names no renderer this verifier keeps (got ${JSON.stringify(raw.soundVersion)}).`);
+    return undefined;
+  }
+  if (typeof raw.pcmSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(raw.pcmSha256)) {
+    errors.push('Field "claimed.sound.pcmSha256" must be 64 lowercase hexadecimal characters.');
+    return undefined;
+  }
+  try {
+    const notes = checkRenderInput(
+      {
+        instrument: raw.instrument as 'clavichord',
+        excitation: raw.excitation as 'gas' | 'noise',
+        seed: raw.seed as number,
+        notes: raw.notes as SoundNote[],
+      },
+      CLAIMED_SOUND_LIMITS,
+    );
+    return {
+      instrument: 'clavichord',
+      excitation: raw.excitation as 'gas' | 'noise',
+      seed: raw.seed as number,
+      notes,
+      soundVersion: raw.soundVersion,
+      pcmSha256: raw.pcmSha256,
+    };
+  } catch (e) {
+    errors.push(`Field "claimed.sound": ${e instanceof SoundError ? e.message : 'notes must be an array of { pitch, velocity, start, end }.'}`);
+    return undefined;
+  }
 }
 
 export const MIN_HYPOTHESIS_LENGTH = 15;
@@ -518,6 +604,8 @@ export interface BuildSubmissionInput {
   runPassport?: SubmissionRunPassportInput;
   benchmarkRun?: SubmissionBenchmarkRun;
   formalProof?: SubmissionFormalProof;
+  /** A sound already rendered by the caller (in the Web Worker), with its pcmSha256 (ADR-005 D5). */
+  sound?: SubmissionClaimedSound;
 }
 
 export interface BuiltSubmissionBundle {
@@ -1515,11 +1603,16 @@ export function estimateSubmissionCellSteps(
     }
   }
 
+  // ADR-005 D4: a sound with the gas costs one excitation; noise costs no cell-steps.
+  const soundCellSteps =
+    isPlainObject(claimed) && isPlainObject(claimed.sound) && claimed.sound.excitation === 'gas' ? SOUND_GAS_CELL_STEPS : 0;
+
   return (
     width * height * (presetSteps + 2 * revSteps + dynamicalSteps) +
     benchCellSteps +
     hypCellSteps +
-    ensembleCellSteps
+    ensembleCellSteps +
+    soundCellSteps
   );
 }
 
@@ -1759,6 +1852,12 @@ export function buildSubmissionFromEngine(
     reversibilityPassed: rev.passed,
     physics: extractClaimedPhysics(probe, input.physicsOptions, computedPhysicsNotes),
   };
+  if (input.sound !== undefined) {
+    const soundErrors: string[] = [];
+    const sound = validateClaimedSound(input.sound, soundErrors);
+    if (!sound) throw new Error(soundErrors.join(' '));
+    claimed.sound = sound;
+  }
 
   const allowNonReversible = !analysis.isReversible;
   let reproduction: SubmissionReproduction | null = null;
@@ -2626,6 +2725,10 @@ export function verifySubmission(
   if (!isPlainObject(raw.claimed)) {
     errors.push('Field "claimed" must be a JSON object.');
   }
+  let validatedSound: SubmissionClaimedSound | undefined;
+  if (isPlainObject(raw.claimed) && raw.claimed.sound !== undefined) {
+    validatedSound = validateClaimedSound(raw.claimed.sound, errors);
+  }
 
   if (errors.length > 0) {
     return {
@@ -2644,6 +2747,15 @@ export function verifySubmission(
         'An ensemble-form checkableHypothesis is verified in CI only, never on the anonymous relay; submit it through a GitHub Issue (ADR-002 D4).',
       ],
       errorCode: 'E_ENSEMBLE_NOT_ALLOWED_ON_RELAY',
+      computeClass,
+    };
+  }
+  // ADR-005 D1, D4: the relay never renders a sound, whatever its excitation; CI does.
+  if (computeClass === 'relay' && validatedSound) {
+    return {
+      valid: false,
+      errors: ['A record with claimed.sound is verified in CI only, never on the anonymous relay; submit it through a GitHub Issue (ADR-005 D1).'],
+      errorCode: 'E_SOUND_NOT_ALLOWED_ON_RELAY',
       computeClass,
     };
   }
@@ -2792,6 +2904,21 @@ export function verifySubmission(
         errors,
         computedPhysicsNotes,
       );
+    }
+  }
+
+  if (validatedSound) {
+    const render = soundRenderer(validatedSound.soundVersion)!;
+    try {
+      const again = render(validatedSound, CLAIMED_SOUND_LIMITS);
+      recomputed.sound = { ...validatedSound, pcmSha256: again.pcmSha256 };
+      if (again.pcmSha256 !== validatedSound.pcmSha256) {
+        errors.push(
+          `claimed.sound.pcmSha256 mismatch: claimed "${validatedSound.pcmSha256}", rendered again "${again.pcmSha256}" (soundVersion ${validatedSound.soundVersion}).`,
+        );
+      }
+    } catch (e) {
+      errors.push(`claimed.sound could not be rendered again: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 

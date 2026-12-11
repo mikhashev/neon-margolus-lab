@@ -5,10 +5,20 @@ import { RATE as SOUND_SAMPLE_RATE } from '../core/sound/excitation.ts';
 import {
   MAX_INCLUDED_PCM_SECS,
   SoundError,
+  CLAIMED_SOUND_LIMITS,
   checkRenderInput,
   type RenderNotesInput,
   type RenderNotesResult,
 } from '../core/sound/render.ts';
+import type { SoundNote } from '../core/sound/clavichord.ts';
+
+/** The sound `buildSubmission` renders and attaches as `claimed.sound` (ADR-005 D5). */
+interface SubmissionSoundArgs {
+  instrument?: 'clavichord';
+  excitation: 'gas' | 'noise';
+  seed: number;
+  notes: SoundNote[];
+}
 import {
   type BuildSubmissionInput,
   type BuiltSubmissionBundle,
@@ -115,6 +125,7 @@ export type AgentCommand =
       runPassport?: SubmissionRunPassportInput;
       benchmarkRun?: SubmissionBenchmarkRun;
       formalProof?: SubmissionFormalProof;
+      sound?: SubmissionSoundArgs;
     }
   | {
       op: 'submitExperiment';
@@ -385,9 +396,9 @@ export const AGENT_PROTOCOL_SCHEMA = {
     setView: '{ camera?: "flat"|"3d", resetView?: boolean, showBlockGrid?: boolean, trailsEnabled?: boolean }',
     setLanguage: '{ locale: "en"|"ru"|"zh", persist?: boolean (default false for API calls) }',
     buildSubmission:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeRelaxationDiffusion? (former name modeDiffusion, still accepted), loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof } — packages current state + verified metrics, claimed.physics, optional self-reported runPassport, replay-verified benchmarkRun & formalProof attestation into submission JSON, stateHash, and pre-filled GitHub Issue/PR links',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeRelaxationDiffusion? (former name modeDiffusion, still accepted), loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof, sound?: { instrument?: "clavichord", excitation: "gas"|"noise", seed: 1..4294967295, notes: 1..64 notes ending by 10 s } } — packages current state + verified metrics, claimed.physics, optional self-reported runPassport, replay-verified benchmarkRun & formalProof attestation into submission JSON, stateHash, and pre-filled GitHub Issue/PR links; with sound, renders it in the Web Worker and attaches claimed.sound (the notes, instrument, excitation, seed, soundVersion and pcmSha256, never the PCM), which CI renders again under the sound compute class (ADR-005 D5)',
     submitExperiment:
-      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeRelaxationDiffusion? (former name modeDiffusion, still accepted), loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof, relayUrl?: string } — packages and POSTs verified submission (including PASS or FAIL benchmarkRun) directly to the anonymous HTTP relay',
+      '{ title?: string (3..120), author?: string (1..64), authorType?: "human"|"agent" (default "agent"), hypothesis: string (required >=15 chars, non-placeholder), reversibilityCheckSteps?: integer (1..2000, default 100), physicsOptions?: { radialBins?, tracking?, modeRelaxationDiffusion? (former name modeDiffusion, still accepted), loschmidtEcho? }, references?: SubmissionReference[], runPassport?: SubmissionRunPassportInput, benchmarkRun?: SubmissionBenchmarkRun, formalProof?: SubmissionFormalProof, relayUrl?: string } — packages and POSTs verified submission (including PASS or FAIL benchmarkRun) directly to the anonymous HTTP relay; a sound is refused with E_SOUND_NOT_ALLOWED_ON_RELAY (use buildSubmission with sound and its GitHub Issue link)',
     listCommunityExperiments:
       '{} — fetches ./experiments/community/index.json listing CI-verified community experiments',
     measurePhysics:
@@ -1409,6 +1420,32 @@ export class AgentBridge {
         }
         case 'buildSubmission': {
           const meta = validateSubmissionMetaArgs(cmd);
+          if (cmd.sound !== undefined) {
+            // ADR-005 D5: rendered here in the Web Worker, attached with its hash; CI renders it again.
+            const s = cmd.sound as Partial<SubmissionSoundArgs> | null;
+            const input: RenderNotesInput = {
+              instrument: (s?.instrument ?? 'clavichord') as RenderNotesInput['instrument'],
+              excitation: s?.excitation as RenderNotesInput['excitation'],
+              seed: s?.seed as number,
+              notes: s?.notes as SoundNote[],
+            };
+            let notes: SoundNote[];
+            try {
+              notes = checkRenderInput(input, CLAIMED_SOUND_LIMITS);
+            } catch (e) {
+              if (e instanceof SoundError) throw new AgentProtocolError(e.code, `sound: ${e.message}`);
+              throw new AgentProtocolError('E_SOUND_NOTES', 'Field "sound.notes" must be an array of { pitch, velocity, start, end }.');
+            }
+            const rendered = await this.host.renderNotes(input);
+            meta.sound = {
+              instrument: 'clavichord',
+              excitation: input.excitation,
+              seed: input.seed,
+              notes,
+              soundVersion: rendered.soundVersion,
+              pcmSha256: rendered.pcmSha256,
+            };
+          }
           try {
             const bundle = this.host.buildSubmission(meta);
             return { ok: true, op, data: bundle, state: this.host.getState() };
@@ -1420,6 +1457,12 @@ export class AgentBridge {
           }
         }
         case 'submitExperiment': {
+          if ((cmd as { sound?: unknown }).sound !== undefined) {
+            throw new AgentProtocolError(
+              'E_SOUND_NOT_ALLOWED_ON_RELAY',
+              'A record with a sound is verified in CI only, never on the anonymous relay: use buildSubmission with sound and its GitHub Issue link (ADR-005 D1).',
+            );
+          }
           const meta = validateSubmissionMetaArgs(cmd);
           let relayUrl: string | undefined;
           if (cmd.relayUrl !== undefined) {
