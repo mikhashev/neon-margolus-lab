@@ -8,7 +8,7 @@
  *   node scripts/torus-tone-video.ts --out <dir> --prelude <file.wav> [--variant plain|explained|both]
  *
  * <file.wav> is a 16-bit mono render at 46,875 Hz, e.g. from scripts/waveguide-render.ts with
- * --string clavichord --gas-size 256. Writes <dir>/audio.wav, the caption files and
+ * --string clavichord --gas-size 256; the score and the exact command are in docs/sound/scores/README.md. Writes <dir>/audio.wav, the caption files and
  * <dir>/torus-tone.mp4 (1080x1080, 30 fps, H.264 + AAC) through ffmpeg. Frames and audio are computed
  * from the boards' start state, so a re-run gives the same pictures and the same sound.
  *
