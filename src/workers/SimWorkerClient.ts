@@ -12,6 +12,8 @@ import {
   trackConnectedComponents,
 } from '../core/physics.ts';
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
+import { EXCITATION_SAMPLES, GAS_SIZE } from '../core/sound/excitation.ts';
+import { renderNotes, type RenderNotesInput, type RenderNotesResult } from '../core/sound/render.ts';
 import type {
   ComponentTrackingResult,
   DensityPerturbationResult,
@@ -127,6 +129,8 @@ const MAX_WORKER_CRASHES = 2;
 
 /** An upper estimate of the cell-steps a request runs, for its time limit. */
 function estimateRequestCellSteps(req: SimWorkerRequest): number {
+  // a sound runs the 64x64 gas for the whole excitation, whatever its notes (ADR-005 D3.3)
+  if (req.kind === 'renderNotes') return EXCITATION_SAMPLES * GAS_SIZE * GAS_SIZE;
   const cells = req.width * req.height;
   switch (req.kind) {
     case 'testReversibility':
@@ -436,6 +440,25 @@ export class SimWorkerClient {
     } catch (err) {
       if (isTerminalWorkerError(err)) throw toCallerError(err);
       return measureModeDiffusion(engine, options);
+    }
+  }
+
+  /** A sound (ADR-005): rendered in the worker, so the page keeps running for the 2 s it takes. */
+  public async runRenderNotes(input: RenderNotesInput): Promise<RenderNotesResult> {
+    const worker = this.ensureWorker();
+    if (!worker) {
+      return renderNotes(input);
+    }
+    const req: SimWorkerRequest = { id: this.nextRequestId(), kind: 'renderNotes', input };
+    try {
+      const resp = await this.postToWorker(worker, req, []);
+      if (resp.ok && resp.kind === 'renderNotes') {
+        return resp.result;
+      }
+      throw new Error('Unexpected worker response for renderNotes.');
+    } catch (err) {
+      if (isTerminalWorkerError(err)) throw toCallerError(err);
+      return renderNotes(input);
     }
   }
 

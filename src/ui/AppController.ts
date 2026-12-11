@@ -576,6 +576,9 @@ export class AppController {
       measureDensityPerturbation: (opts) => {
         return this.simWorker.runDensityPerturbation(this.engine, opts);
       },
+      renderNotes: (input) => {
+        return this.simWorker.runRenderNotes(input);
+      },
       measureLoschmidtEcho: (opts) => {
         if (!this.engine.inverseRule) {
           throw new AgentProtocolError(

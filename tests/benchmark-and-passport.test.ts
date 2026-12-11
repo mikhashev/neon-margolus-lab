@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { renderNotes } from '../src/core/sound/render.ts';
 import { runHeadlessExperiment, parseCliArgs } from '../scripts/run-experiment.ts';
 import {
   AGENT_PROTOCOL_ID,
@@ -784,6 +785,7 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
       measureDensityPerturbation: (opts) => measureDensityPerturbation(hostEngine, opts),
       measureLoschmidtEcho: (opts) => measureLoschmidtEcho(hostEngine, opts),
       trackComponents: (opts) => trackConnectedComponents(hostEngine, opts),
+      renderNotes: (input) => renderNotes(input),
       setView: (opts) => {
         if (opts.camera) camera = opts.camera;
         if (opts.showBlockGrid !== undefined) showBlockGrid = opts.showBlockGrid;

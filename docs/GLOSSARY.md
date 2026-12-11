@@ -343,7 +343,7 @@ meanings.
 ### scope
 
 - **Met in:** protocol, code
-- **Meaning:** What an operation acts on: for example `current-field`, `session-ui`, `rule-ensemble-probe`. Paired with `usesCurrentField`, which says whether the loaded lattice is read at all.
+- **Meaning:** What an operation acts on, one of six values: `current-field` (the loaded lattice), `rule-config` (the rule table), `rule-ensemble-probe` (fresh fields made from the active rule, averaged; the loaded lattice is not read), `catalog-io` (experiments and records in and out), `session-ui` (the page: view, language, speed) and `sound` (a sound computed from the operation's own notes and seed, ADR-005; the lattice on screen is neither read nor changed). For `sound` the object is the artefact the operation makes, not a part of the lab's state (Johnny, team chat 80 of 2026-12-11). Paired with `usesCurrentField`, which says whether the loaded lattice is read at all. The state snapshot every answer carries (`includeState`) is not a sign of the scope (Ark, team chat 79).
 - **Defined in:** [public/agent-protocol.json](../public/agent-protocol.json) (every operation carries both); [AGENTS.md §4](../AGENTS.md#4-agent-protocol-contract-sync).
 
 ## Hardware
@@ -407,7 +407,7 @@ meanings.
 ### commuted synthesis
 
 - **Met in:** code
-- **Meaning:** Waveguide synthesis in which the response of an instrument's body is folded into the excitation instead of filtering the string's output: the body and the string are linear, so their order can be swapped ("commuted"). In the clavichord synthesizer of Välimäki, Laurson & Erkut the excitations are recordings with the string's partials removed (inverse filtering), and the long ring of the soundbox is a separate sample triggered with every note. `scripts/clavichord.ts` follows the paper's structure (two coupled strings per key, its loop filter and attack sharpness, a soundbox sample and a release knock) but makes every excitation and sample from the gas, since the lab has no recordings; which parts come from the paper is listed in the file (team chat 174-179).
+- **Meaning:** Waveguide synthesis in which the response of an instrument's body is folded into the excitation instead of filtering the string's output: the body and the string are linear, so their order can be swapped ("commuted"). In the clavichord synthesizer of Välimäki, Laurson & Erkut the excitations are recordings with the string's partials removed (inverse filtering), and the long ring of the soundbox is a separate sample triggered with every note. `scripts/clavichord.ts`, and since ADR-005 `src/core/sound/clavichord.ts` for the web lab, follow the paper's structure (two coupled strings per key, its loop filter and attack sharpness, a soundbox sample and a release knock) but makes every excitation and sample from the gas, since the lab has no recordings; which parts come from the paper is listed in the file (team chat 174-179).
 - **Defined in:** Välimäki, Laurson & Erkut (2003), "Commuted Waveguide Synthesis of the Clavichord", *Computer Music Journal* 27(1), 71–82, [doi:10.1162/01489260360613353](https://doi.org/10.1162/01489260360613353), read in full: "uses the principle of commuted waveguide synthesis where the soundbox's response is incorporated in the excitation signal" (p. 71), and "by using inverse-filtered clavichord signals as excitation for the synthesis model" (p. 74).
 
 ### digital waveguide
@@ -421,6 +421,24 @@ meanings.
 - **Met in:** code
 - **Meaning:** The signal that drives a **digital waveguide**: the initial contents of a string's delay line (a pluck or strike), or the noise added to the blowing pressure of a bore. In this lab an excitation can come from the gas, the **local particle count** of a region taken step by step, or from a pseudo-random generator; the waveguide probe compares the two by ear. The gas is an excitation here, not a model of the instrument's air or string.
 - **Defined in:** J. O. Smith III, *Physical Audio Signal Processing*, [The Karplus-Strong Algorithm](https://ccrma.stanford.edu/~jos/pasp/Karplus_Strong_Algorithm.html), on delay-line initial conditions of random numbers: "This is a very energetic excitation"; noise added to a flute model's drive: Chafe (1993), "Adding pulsed noise to a flute physical model", *J. Acoust. Soc. Am.* 94(3), 1833, [doi:10.1121/1.407784](https://doi.org/10.1121/1.407784) (abstract). "Breath noise" was proposed as a term (team chat 158) and is not used until a source that uses it is read.
+
+### canonical PCM
+
+- **Met in:** code, protocol
+- **Meaning:** The byte form of a lab sound that is hashed (ADR-005 D3.4): each sample x of the float mix becomes `Math.round(x × 8192)` clamped to [−32768, 32767], 16-bit signed little-endian, mono, at 46,875 samples per second (the boards' rate); full scale at |x| = 4, one scale for every render, not normalised to a file's peak. A sample is counted in `clippedCount` when the clamp changes it: x × 8192 above 32767 or below −32768 (x = −4 is exactly −32768 and not clipped). `pcmSha256` is SHA-256 over these bytes only; a WAV header written around them is not hashed. `src/core/sound/render.ts` (`canonicalPcm`).
+- **Defined in:** PCM, pulse-code modulation, is the format the WAV header names with format code 1 (`audificationWav` in `scripts/audification.ts` writes it); "canonical" is the project's word for the one byte form it fixes, as in the canonical order of notes before a render.
+
+### instrument
+
+- **Met in:** code, protocol
+- **Meaning:** The field of `renderNotes` and of a sound record that names the fixed synthesis chain a note is played on; today only `"clavichord"`, the chain of `src/core/sound/clavichord.ts` after Välimäki, Laurson & Erkut (2003), driven by an **excitation**. A model built from published sources, not a recording or a sample of a real instrument; whether it sounds like one is not certified (ADR-001 D2). Chosen over `voice` because the glossary already said "instrument" (Mike, team chat 60 of 2026-12-11).
+- **Defined in:** the word as this glossary already used it under **excitation** ("not a model of the instrument's air or string") and **commuted synthesis**; ADR-005 D1 and the Names section.
+
+### soundVersion
+
+- **Met in:** code, protocol
+- **Meaning:** The version of the lab's sound code (`SOUND_VERSION` in `src/core/sound/render.ts`, now `"1"`), carried by every `renderNotes` result and every sound record. Any change that changes the output bytes for some input changes it, and the verifier keeps each released renderer, so a record is replayed with its own version (ADR-005 D3.5; Mike, team chat 61 of 2026-12-11).
+- **Defined in:** Project-coined, built like `labVersion` (the lab's version a record carries).
 
 ### torus tone
 

@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { renderNotes } from '../src/core/sound/render.ts';
 import {
   AGENT_PROTOCOL_ID,
   AGENT_PROTOCOL_SCHEMA,
@@ -209,6 +211,7 @@ function createMockHost(relayUrl?: string): AgentLabHost {
       return measureLoschmidtEcho(engine, opts);
     },
     trackComponents: (opts) => trackConnectedComponents(engine, opts),
+    renderNotes: (input) => renderNotes(input),
     setView: (opts) => {
       if (opts.camera) camera = opts.camera;
       if (opts.showBlockGrid !== undefined) showBlockGrid = opts.showBlockGrid;
@@ -303,7 +306,7 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     };
     expect(manifest.protocol).toBe(AGENT_PROTOCOL_ID);
     expect(manifest.version).toBe(AGENT_PROTOCOL_VERSION);
-    expect(manifest.operations.length).toBe(35);
+    expect(manifest.operations.length).toBe(36);
     expect(manifest.responseSchemas.postMessageResponse.payload).toBeUndefined();
     for (const code of [
       'E_INVALID_BATCH',
@@ -473,6 +476,39 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     expect(acceptedImport.state.isReversible).toBe(false);
     expect(acceptedImport.state.rule).toEqual(nonRevRule);
   });
+
+  it('renders notes to the pinned PCM hash and refuses bad sound input with codes (renderNotes, ADR-005)', async () => {
+    const bridge = new AgentBridge(createMockHost());
+    const notes = [
+      { pitch: 64, velocity: 90, start: 0.5, end: 1 },
+      { pitch: 60, velocity: 100, start: 0, end: 0.5 },
+      { pitch: 67, velocity: 80, start: 1, end: 1.6 },
+    ];
+    const res = await bridge.execute({ op: 'renderNotes', excitation: 'noise', seed: 7, notes, includePcm: true });
+    expect(res.ok, JSON.stringify(res)).toBe(true);
+    const data = res.data as {
+      pcmSha256: string; sampleCount: number; sampleRate: number; clippedCount: number;
+      periodicShare: number | null; soundVersion: string; pcmBase64: string;
+    };
+    expect(data.pcmSha256).toBe('9fa2c47487e4281d59b4b7dbfeeb553629a14032610f64b81260e8094d094cfc');
+    expect(data.sampleRate).toBe(46875);
+    expect(data.sampleCount).toBe(309375);
+    expect(data.soundVersion).toBe('1');
+    expect(data.periodicShare).toBeNull();
+    expect(Buffer.from(data.pcmBase64, 'base64').length).toBe(2 * data.sampleCount);
+    expect(createHash('sha256').update(Buffer.from(data.pcmBase64, 'base64')).digest('hex')).toBe(data.pcmSha256);
+    const plain = await bridge.execute({ op: 'renderNotes', excitation: 'noise', seed: 7, notes });
+    expect((plain.data as Record<string, unknown>).pcmBase64).toBeUndefined();
+
+    const code = async (cmd: Record<string, unknown>) => (await bridge.execute({ op: 'renderNotes', ...cmd } as never)).code;
+    expect(await code({ excitation: 'noise', seed: 0, notes })).toBe('E_SOUND_SEED');
+    expect(await code({ excitation: 'pink', seed: 7, notes })).toBe('E_SOUND_EXCITATION');
+    expect(await code({ instrument: 'piano', excitation: 'noise', seed: 7, notes })).toBe('E_SOUND_INSTRUMENT');
+    expect(await code({ excitation: 'noise', seed: 7 })).toBe('E_SOUND_NOTES');
+    expect(await code({ excitation: 'noise', seed: 7, notes: [{ pitch: 60, velocity: 90, start: 0, end: 11 }] })).toBe('E_SOUND_NOTE');
+    expect(await code({ excitation: 'noise', seed: 7, notes, includePcm: 'yes' })).toBe('E_INVALID_TYPE');
+    expect(AGENT_PROTOCOL_SCHEMA.operationScopes.renderNotes).toEqual({ scope: 'sound', usesCurrentField: false });
+  }, 30_000);
 
   it('executes scientific batch operations cleanly', async () => {
     const bridge = new AgentBridge(createMockHost());

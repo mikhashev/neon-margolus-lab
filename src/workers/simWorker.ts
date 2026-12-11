@@ -12,6 +12,7 @@ import {
   trackConnectedComponents,
 } from '../core/physics.ts';
 import { runReversibilitySelfTest } from '../core/reversibilityTest.ts';
+import { renderNotes, type RenderNotesInput, type RenderNotesResult } from '../core/sound/render.ts';
 import type {
   ComponentTrackingResult,
   DensityPerturbationResult,
@@ -25,6 +26,12 @@ import type {
 } from '../core/types.ts';
 
 export type SimWorkerRequest =
+  | {
+      id: number;
+      kind: 'renderNotes';
+      /** ADR-005: a sound from its own notes and seed; the lattice on screen is not used */
+      input: RenderNotesInput;
+    }
   | {
       id: number;
       kind: 'testReversibility';
@@ -110,6 +117,12 @@ export type SimWorkerRequest =
 export type SimWorkerResponse =
   | {
       id: number;
+      kind: 'renderNotes';
+      ok: true;
+      result: RenderNotesResult;
+    }
+  | {
+      id: number;
       kind: 'testReversibility';
       ok: true;
       result: ReversibilityTestResult;
@@ -168,7 +181,7 @@ interface WorkerScopeLike {
 
 const workerScope = globalThis as unknown as WorkerScopeLike;
 
-function createRehydratedEngine(req: SimWorkerRequest): MargolusEngine {
+function createRehydratedEngine(req: Exclude<SimWorkerRequest, { kind: 'renderNotes' }>): MargolusEngine {
   const engine = new MargolusEngine({
     width: req.width,
     height: req.height,
@@ -183,6 +196,14 @@ function createRehydratedEngine(req: SimWorkerRequest): MargolusEngine {
 workerScope.onmessage = (ev: MessageEvent<SimWorkerRequest>) => {
   const req = ev.data;
   try {
+    if (req.kind === 'renderNotes') {
+      const result = renderNotes(req.input);
+      workerScope.postMessage(
+        { id: req.id, kind: 'renderNotes', ok: true, result } satisfies SimWorkerResponse,
+        [result.pcm.buffer],
+      );
+      return;
+    }
     const engine = createRehydratedEngine(req);
 
     if (req.kind === 'testReversibility') {

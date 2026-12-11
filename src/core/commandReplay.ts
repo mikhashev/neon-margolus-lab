@@ -99,6 +99,8 @@ const NON_REPLAYABLE_OPS = new Set([
   'listCommunityExperiments',
   'buildSubmission',
   'submitExperiment',
+  // a sound runs 1.9e9 cell-steps of gas; it is checked through its own record, not a command log (ADR-005)
+  'renderNotes',
 ]);
 
 function normalizeCommandObject(rawCmd: unknown): Record<string, unknown> {
@@ -943,7 +945,9 @@ export function replayCommandLog(
 
       if (NON_REPLAYABLE_OPS.has(op)) {
         errors.push(
-          `commandLog[${idx}] uses non-replayable operation "${op}"; capture loaded starting state in initialState instead.`,
+          op === 'renderNotes'
+            ? `commandLog[${idx}] uses renderNotes, which a command log does not replay; a sound is checked through its own record (ADR-005).`
+            : `commandLog[${idx}] uses non-replayable operation "${op}"; capture loaded starting state in initialState instead.`,
         );
         stepResults.push({
           ok: false,

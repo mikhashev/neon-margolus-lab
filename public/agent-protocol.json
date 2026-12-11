@@ -1,6 +1,6 @@
 {
   "protocol": "neon-margolus-agent-v1",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "name": "Neon — Reversible Margolus Cellular Automaton Lab",
   "modelScope": "Verifiable statistical-mechanics workbench for reversible 2x2 Margolus cellular automata on a finite torus. BASE_RULE (1<->8, 2<->4, 6<->9) is the exact lookup table of Norman Margolus's 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity walls). Does not model real-world elementary particles, gravity, or cosmology.",
   "license": "MIT",
@@ -60,6 +60,13 @@
     "E_ENSEMBLE_NOT_ALLOWED_ON_RELAY",
     "E_STATE_CHANGED",
     "E_ORIGIN_NOT_ALLOWED",
+    "E_SOUND_INSTRUMENT",
+    "E_SOUND_EXCITATION",
+    "E_SOUND_SEED",
+    "E_SOUND_NOTES",
+    "E_SOUND_NOTE",
+    "E_SOUND_RUNAWAY",
+    "E_EXCITATION_CONSTANT",
     "E_PAYLOAD_TOO_LARGE",
     "E_METHOD_NOT_ALLOWED",
     "E_NOT_FOUND",
@@ -69,7 +76,8 @@
   ],
   "errorCodeNotes": {
     "E_INVALID_BATCH": "Returned when batch() receives an empty or non-array commands argument.",
-    "E_NON_REPLAYABLE_OP": "Returned during offline benchmarkRun commandLog replay when a command invokes a non-replayable meta operation (loadExperiment, buildSubmission, submitExperiment).",
+    "E_NON_REPLAYABLE_OP": "Returned during offline benchmarkRun commandLog replay when a command invokes a non-replayable meta operation (loadExperiment, buildSubmission, submitExperiment) or renderNotes, whose sound is checked through its own record (ADR-005).",
+    "E_SOUND_NOTES": "Returned by renderNotes when notes is not an array of 1 to 8 { pitch, velocity, start, end } objects; E_SOUND_NOTE when one note is out of range (pitch an integer 0..127, velocity 1..127, 0 <= start < end <= 10 s, finite); E_SOUND_INSTRUMENT, E_SOUND_EXCITATION and E_SOUND_SEED for an instrument other than clavichord, an excitation other than gas or noise, and a seed that is not an integer 1..4294967295 (0 makes xorshift32 stand still); E_SOUND_RUNAWAY when a sample is NaN, infinite or above 1e6 before scaling (no PCM is returned); E_EXCITATION_CONSTANT when an excitation has no variance.",
     "E_RULE_NOT_REVERSIBLE": "Returned when loading or importing a non-bijective rule table without allowNonReversible: true.",
     "E_NOT_REVERSIBLE": "Returned when attempting backward stepping, reverse direction, or reverse playback while the active rule is non-reversible.",
     "E_HYPOTHESIS_VERDICT_FORBIDDEN": "Returned (HTTP 422 on relay, or validation failure) when checkableHypothesis contains a self-reported verdict key (verdict, holds, outcome, passed, status, result, submittedOutcome).",
@@ -448,6 +456,17 @@
       "connectivity": "4 (default) | 8",
       "maxMatchDistance": "optional number >= 1",
       "note": "Non-mutating toroidal connected-component velocity & momentum tracker across deltaSteps forward steps in background Web Worker."
+    },
+    {
+      "op": "renderNotes",
+      "scope": "sound",
+      "usesCurrentField": false,
+      "instrument": "\"clavichord\" (default; the only instrument)",
+      "excitation": "\"gas\" | \"noise\" (required)",
+      "seed": "integer 1..4294967295 (required)",
+      "notes": "1..8 objects { pitch: integer 0..127, velocity: integer 1..127, start: seconds, end: seconds }, 0 <= start < end <= 10",
+      "includePcm": "boolean (default false)",
+      "note": "Sound (ADR-005): renders the notes, sorted by (start, end, pitch, velocity), on a clavichord waveguide model after Valimaki, Laurson & Erkut (2003), excited by the 64x64 hpp_gas local particle count of the 16x16 region at (0, 0) from the boards' start state (xorshift32 from seed, phase 0), 468,750 steps, or by xorshift32 noise of the same length, in background Web Worker; the sound rings 5 s past the last note. Canonical PCM: round(x * 8192) clamped to 16 bits, little-endian mono at 46,875 Hz; the render path uses only operations ECMA-262 specifies exactly, so pcmSha256 (SHA-256 of the PCM bytes) is the same in every engine. Returns soundVersion, pcmSha256, sampleCount, sampleRate, clippedCount, periodicShare (the excitation's share of variance repeating at the torus period; gas only, else null) and, with includePcm, pcmBase64. Does not read or change the lattice. A model built from published sources, not a recording; whether it sounds like a clavichord is not certified."
     }
   ],
   "communityCatalogPath": "experiments/community/index.json",

@@ -84,9 +84,9 @@ describe('src/core/sound/render.ts (ADR-005 D3, D4)', () => {
   }, 60_000);
 
   it('writes canonical PCM: round(x * 8192) clamped, clipped samples counted, runaway refused', () => {
-    const { pcm, clippedCount } = canonicalPcm(new Float64Array([0, 1 / PCM_SCALE, -0.5 / PCM_SCALE, 3.99, 4.5, -5]));
+    const { pcm, clippedCount } = canonicalPcm(new Float64Array([0, 1 / PCM_SCALE, -0.5 / PCM_SCALE, 3.99, 4.5, -5, -4]));
     const view = new DataView(pcm.buffer);
-    expect([0, 1, 2, 3, 4, 5].map((i) => view.getInt16(i * 2, true))).toEqual([0, 1, 0, 32686, 32767, -32768]);
+    expect([0, 1, 2, 3, 4, 5, 6].map((i) => view.getInt16(i * 2, true))).toEqual([0, 1, 0, 32686, 32767, -32768, -32768]);
     expect(clippedCount).toBe(2);
     expect(() => canonicalPcm(new Float64Array([0, Number.NaN]))).toThrow(/E_SOUND_RUNAWAY/);
     expect(() => canonicalPcm(new Float64Array([2e6]))).toThrow(/E_SOUND_RUNAWAY/);

@@ -1,6 +1,8 @@
 import { modeIndicesProblem } from '../core/physics.ts';
 import { CANONICAL_RULES, resolveRuleName, validateRule } from '../core/rules.ts';
 import { ImportValidationError } from '../core/serialization.ts';
+import { RATE as SOUND_SAMPLE_RATE } from '../core/sound/excitation.ts';
+import { SoundError, checkRenderInput, type RenderNotesInput, type RenderNotesResult } from '../core/sound/render.ts';
 import {
   type BuildSubmissionInput,
   type BuiltSubmissionBundle,
@@ -48,7 +50,8 @@ export type AgentOperationScope =
   | 'rule-ensemble-probe'
   | 'rule-config'
   | 'catalog-io'
-  | 'session-ui';
+  | 'session-ui'
+  | 'sound';
 
 export class AgentProtocolError extends Error {
   public readonly code: string;
@@ -144,6 +147,14 @@ export type AgentCommand =
       seed?: string;
     }
   | { op: 'measureLoschmidtEcho'; steps?: number; sampleEvery?: number; x?: number; y?: number }
+  | {
+      op: 'renderNotes';
+      instrument?: string;
+      excitation: string;
+      seed: number;
+      notes: Array<{ pitch: number; velocity: number; start: number; end: number }>;
+      includePcm?: boolean;
+    }
   | {
       op: 'trackComponents';
       deltaSteps?: number;
@@ -261,6 +272,7 @@ export interface AgentLabHost {
     x?: number;
     y?: number;
   }): LoschmidtEchoResult | Promise<LoschmidtEchoResult>;
+  renderNotes(input: RenderNotesInput): RenderNotesResult | Promise<RenderNotesResult>;
   trackComponents(opts: {
     deltaSteps?: number;
     connectivity?: 4 | 8;
@@ -329,6 +341,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     measureDensityPerturbation: { scope: 'rule-ensemble-probe' as AgentOperationScope, usesCurrentField: false },
     measureLoschmidtEcho: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
     trackComponents: { scope: 'current-field' as AgentOperationScope, usesCurrentField: true },
+    renderNotes: { scope: 'sound' as AgentOperationScope, usesCurrentField: false },
   } as Record<string, { scope: AgentOperationScope; usesCurrentField: boolean }>,
   transports: [
     'window.NEON_AGENT.execute(command)',
@@ -381,6 +394,8 @@ export const AGENT_PROTOCOL_SCHEMA = {
       '{ steps?: 1..2000 (default 100), sampleEvery?: 1..steps (default 1), x?: integer, y?: integer } — forward T steps -> 1-bit flip at (x,y) -> backward T steps Hamming divergence (requires reversible rule)',
     trackComponents:
       '{ deltaSteps?: 1..64 (default 2), connectivity?: 4|8 (default 4), maxMatchDistance?: number >= 1 } — non-mutating equal-mass toroidal connected-component tracker returning per-cluster dx, dy, vx, vy, px, py and totalTrackedMomentum',
+    renderNotes:
+      '{ instrument?: "clavichord" (default), excitation: "gas"|"noise", seed: integer 1..4294967295, notes: Array<{ pitch: integer 0..127, velocity: integer 1..127, start: seconds, end: seconds }> (1..8 notes, 0 <= start < end <= 10), includePcm?: boolean (default false) } — sound (usesCurrentField: false, ADR-005): renders the notes on a clavichord waveguide model excited by the 64x64 hpp_gas local particle count from the boards\' start state (seed) or by xorshift32 noise, to canonical 16-bit PCM at 46,875 Hz; returns soundVersion, pcmSha256 (SHA-256 of the PCM bytes, the same in every engine), sampleCount, sampleRate, clippedCount, periodicShare (gas only) and, with includePcm, pcmBase64. A model built from published sources, not a recording; whether it sounds like a clavichord is not certified',
   },
 };
 
@@ -1612,6 +1627,38 @@ export class AgentBridge {
           });
           return { ok: true, op, data: echo, state: this.host.getState() };
         }
+        case 'renderNotes': {
+          const input: RenderNotesInput = {
+            instrument: (cmd.instrument ?? 'clavichord') as RenderNotesInput['instrument'],
+            excitation: cmd.excitation as RenderNotesInput['excitation'],
+            seed: cmd.seed,
+            notes: cmd.notes,
+          };
+          try {
+            checkRenderInput(input);
+          } catch (e) {
+            if (e instanceof SoundError) throw new AgentProtocolError(e.code, e.message);
+            throw new AgentProtocolError('E_SOUND_NOTES', 'Field "notes" must be an array of { pitch, velocity, start, end }.');
+          }
+          if (cmd.includePcm !== undefined && typeof cmd.includePcm !== 'boolean') {
+            throw new AgentProtocolError('E_INVALID_TYPE', 'Field "includePcm" must be a boolean.');
+          }
+          const sound = await this.host.renderNotes(input);
+          return {
+            ok: true,
+            op,
+            data: {
+              soundVersion: sound.soundVersion,
+              pcmSha256: sound.pcmSha256,
+              sampleCount: sound.sampleCount,
+              sampleRate: SOUND_SAMPLE_RATE,
+              clippedCount: sound.clippedCount,
+              periodicShare: sound.periodicShare,
+              ...(cmd.includePcm ? { pcmBase64: bytesToBase64(sound.pcm) } : {}),
+            },
+            state: this.host.getState(),
+          };
+        }
         case 'trackComponents': {
           const deltaSteps = cmd.deltaSteps ?? 2;
           if (!Number.isInteger(deltaSteps) || deltaSteps < 1 || deltaSteps > 64) {
@@ -1834,4 +1881,21 @@ export class AgentBridge {
       }
     });
   }
+}
+
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Standard base64 (RFC 4648, with padding), without btoa, which the worker and Node lack in older versions. */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i];
+    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const n = (a << 16) | (b << 8) | c;
+    out += BASE64_ALPHABET[(n >> 18) & 63] + BASE64_ALPHABET[(n >> 12) & 63];
+    out += i + 1 < bytes.length ? BASE64_ALPHABET[(n >> 6) & 63] : '=';
+    out += i + 2 < bytes.length ? BASE64_ALPHABET[n & 63] : '=';
+  }
+  return out;
 }

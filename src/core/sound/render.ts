@@ -99,7 +99,7 @@ export function canonicalPcm(mix: Float64Array): { pcm: Uint8Array; clippedCount
       throw new SoundError('E_SOUND_RUNAWAY', `sample ${i} is ${String(x)}; the render stopped.`);
     }
     const scaled = x * PCM_SCALE;
-    if (Math.abs(scaled) > 32767) clippedCount += 1;
+    if (scaled > 32767 || scaled < -32768) clippedCount += 1; // what the clamp changes (Anti, team chat 85)
     view.setInt16(i * 2, Math.max(-32768, Math.min(32767, Math.round(scaled))), true);
   }
   return { pcm, clippedCount };
