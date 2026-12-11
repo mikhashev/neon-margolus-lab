@@ -11,11 +11,13 @@ describe('the gas shown while a sound plays (src/ui/excitationGas.ts)', () => {
     for (const s of [0, 1, 7, 500, 1999]) {
       gas.advanceTo(s / 46875 + 1e-9);
       expect(gas.step).toBe(s);
-      expect(gas.windowCount()).toBe(counts[s]);
+      expect(gas.regionCount()).toBe(counts[s]);
     }
-    // a jump back starts again from the boards' start state
+    // a small step back is taken backwards (the rule is reversible), a large one starts again
+    gas.advanceTo(1990 / 46875 + 1e-9);
+    expect([gas.step, gas.regionCount()]).toEqual([1990, counts[1990]]);
     gas.advanceTo(3 / 46875 + 1e-9);
-    expect([gas.step, gas.windowCount()]).toEqual([3, counts[3]]);
+    expect([gas.step, gas.regionCount()]).toEqual([3, counts[3]]);
   });
 
   it('catches a far jump up over several frames, and loops every 10 s', () => {
@@ -42,5 +44,17 @@ describe('the picture of a sound (src/ui/soundPicture.ts)', () => {
     expect(Math.abs(((best + 1) * rate) / 1024 - 1000)).toBeLessThan(rate / 1024);
     expect(pic.wave[2 * col + 1]).toBeCloseTo(0.5, 2);
     expect(pic.wave[2 * col]).toBeCloseTo(-0.5, 2);
+  });
+
+  it('draws silence black, and a very quiet tone darker than a loud one (Zcode, team chat 181)', () => {
+    const rate = 46875;
+    const pcm = new Uint8Array(2 * rate);
+    const view = new DataView(pcm.buffer);
+    // first half silent, second half a tone of 1 unit in 32768
+    for (let i = Math.floor(rate / 2); i < rate; i += 1) view.setInt16(2 * i, Math.round(Math.sin((2 * Math.PI * 1000 * i) / rate)), true);
+    const pic = soundPicture(pcm, rate, 20);
+    const column = (c: number) => Array.from(pic.spectrum.subarray(c * pic.bins, (c + 1) * pic.bins));
+    expect(Math.max(...column(2))).toBe(0);
+    expect(Math.max(...column(15))).toBeLessThan(0.5);
   });
 });

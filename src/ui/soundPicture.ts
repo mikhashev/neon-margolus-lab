@@ -6,6 +6,12 @@
  */
 const FFT_SIZE = 1024;
 const MAX_HZ = 5000;
+/**
+ * A column is scaled to its own loudest bin, but to no less than this log10 power, about 60 dB under a
+ * full-scale tone (log10 power 4.8 with this window): silence stays black and a tone at the last bit
+ * dark, while a quiet passage still shows its lines.
+ */
+const SILENCE = -1.2;
 
 export interface SoundPicture {
   columns: number;
@@ -78,6 +84,9 @@ export function soundPicture(pcm: Uint8Array, rate: number, columns: number): So
       spectrum[c * bins + b] = m;
       if (b === 0 || m > top) top = m;
     }
+    // a column scales to its own loudest bin, but never to one below SILENCE: silence stays black
+    // (Zcode, team chat 181 of 2026-12-11; scripts/showreels.ts floors it the same way)
+    top = Math.max(top, SILENCE);
     for (let b = 0; b < bins; b += 1) {
       // 4 decades below the column's loudest bin is black
       spectrum[c * bins + b] = Math.max(0, Math.min(1, 1 + (spectrum[c * bins + b] - top) / 4));

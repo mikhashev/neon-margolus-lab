@@ -21,8 +21,8 @@ export class ExcitationGas {
     this.reset();
   }
 
-  /** The window whose count is the excitation: GAS_REGION x GAS_REGION cells at (0, 0). */
-  static readonly WINDOW = { x: 0, y: 0, width: GAS_REGION, height: GAS_REGION };
+  /** The region whose count is the excitation: GAS_REGION x GAS_REGION cells at (0, 0) (ADR-005 D3.3). */
+  static readonly REGION = { x: 0, y: 0, width: GAS_REGION, height: GAS_REGION };
 
   get step(): number {
     return this.stepped;
@@ -37,8 +37,16 @@ export class ExcitationGas {
    * Steps toward the sample played at `seconds`, at most `maxSteps` in one call, so a jump of the
    * playhead is caught up over a few frames instead of freezing one.
    */
-  advanceTo(seconds: number, maxSteps = 6000): number {
+  advanceTo(seconds: number, maxSteps = 2000): number {
     const target = Math.floor(Math.max(0, seconds) * RATE) % EXCITATION_SAMPLES;
+    if (target < this.stepped && this.stepped - target <= maxSteps) {
+      // a small step back of the audio clock: the rule is reversible, so step back (Zcode, team chat 182)
+      while (this.stepped > target) {
+        this.engine.stepBackward();
+        this.stepped -= 1;
+      }
+      return this.stepped;
+    }
     if (target < this.stepped) this.reset();
     const n = Math.min(target - this.stepped, maxSteps);
     for (let i = 0; i < n; i += 1) this.engine.stepForward();
@@ -46,8 +54,8 @@ export class ExcitationGas {
     return this.stepped;
   }
 
-  /** The particles in the window now: the excitation's raw count at this step. */
-  windowCount(): number {
+  /** The particles in the region now: the excitation's raw count at this step. */
+  regionCount(): number {
     let n = 0;
     for (let y = 0; y < GAS_REGION; y += 1) {
       for (let x = 0; x < GAS_REGION; x += 1) n += this.engine.cells[y * GAS_SIZE + x];

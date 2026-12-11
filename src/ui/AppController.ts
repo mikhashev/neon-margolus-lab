@@ -1192,6 +1192,11 @@ export class AppController {
 
   private handlePointerDown(ev: PointerEvent): void {
     if (ev.button !== 0) return;
+    if (this.showingSoundGas) {
+      // the view shows the sound's gas, not the lab's field: a click must not edit a field nobody sees
+      this.showToast(i18n.t('sound.gasPointer'));
+      return;
+    }
     const cell = this.scene.pickCell(ev.clientX, ev.clientY);
     if (!cell) return;
 
@@ -1217,7 +1222,7 @@ export class AppController {
   }
 
   private handlePointerMove(ev: PointerEvent): void {
-    const cell = this.scene.pickCell(ev.clientX, ev.clientY);
+    const cell = this.showingSoundGas ? null : this.scene.pickCell(ev.clientX, ev.clientY);
     if (!cell) {
       this.hoverCell = null;
       this.scene.fieldRenderer.setHoverCell(null, null);
@@ -1451,22 +1456,27 @@ export class AppController {
    */
   private updateSoundGas(): boolean {
     const audio = this.soundAudio;
-    const show =
-      this.soundGas !== null && !audio.ended && (!audio.paused || audio.currentTime > 0) && !this.loop.isRunning();
+    // only while the sound actually plays: paused, the view is the lab's field again, so a step or an
+    // edit made then is seen (Zcode, team chat 181)
+    const show = this.soundGas !== null && !audio.paused && !audio.ended && !this.loop.isRunning();
     if (show) {
       const gas = this.soundGas!;
       gas.advanceTo(audio.currentTime);
-      // hundreds of steps go by in a frame, so a fading trail would paint every cell: off while shown
-      if (!this.showingSoundGas) this.scene.fieldRenderer.setTrailsEnabled(false);
-      this.scene.fieldRenderer.setWindow(ExcitationGas.WINDOW);
-      this.hudSoundGas.textContent = i18n.t('sound.gasHud', { step: gas.step, count: gas.windowCount() });
+      // hundreds of steps go by in a frame, so a fading trail would paint every cell: off while shown,
+      // every frame, so the trails box cannot turn them back on meanwhile
+      this.scene.fieldRenderer.setTrailsEnabled(false);
+      this.scene.fieldRenderer.setMarkedRegion(ExcitationGas.REGION);
+      this.hudSoundGas.textContent = i18n.t('sound.gasHud', { step: gas.step, count: gas.regionCount() });
       this.hudSoundGas.classList.remove('hidden');
       this.showingSoundGas = true;
     } else if (this.showingSoundGas) {
-      this.scene.fieldRenderer.setWindow(null);
+      this.scene.fieldRenderer.setMarkedRegion(null);
       this.scene.fieldRenderer.setTrailsEnabled(this.toggleTrails.checked);
       this.hudSoundGas.classList.add('hidden');
       this.showingSoundGas = false;
+      // the view changed size twice, which cleared the selected block's mark: draw it again
+      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+      this.refreshInspector();
     }
     return show;
   }
