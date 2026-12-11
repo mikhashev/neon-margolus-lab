@@ -14,7 +14,8 @@
  * (2 * count - area) * 32768 / area, rounded and clamped to -32768..32767. Half the region is the
  * mean count at density 1/2, the density of the boards' start state, which is why it is the centre.
  * For an area that is a power of two this is a shift, (count - area / 2) << (16 - log2 area), which is
- * what the board computes (hardware/rtl/nml_board_audification.v, Anti, team chat 160).
+ * what the board computes (hardware/rtl/nml_board_audification.v, Anti, team chat 160); the board
+ * needs an area of at least 2, since for one cell area / 2 is 0 in its integer arithmetic.
  *
  *   node scripts/audification.ts board-line [same options]   # the NMLA line the board sends
  */
@@ -90,7 +91,11 @@ export function audificationWav(counts: readonly number[], area: number, rate: n
  */
 export function expectedAudificationLine(o: AudificationOptions): string {
   const area = o.region.width * o.region.height;
-  if (area & (area - 1)) throw new Error(`The board needs a region whose area is a power of two, not ${area}.`);
+  // Area 1 is a power of two, but the board's shift centres it on 1 / 2 rounded down to 0: it would
+  // play 0 for an empty cell where audificationSample gives -32768 (Zcode, team chat 210 of 2026-12-10).
+  if (area < 2 || area & (area - 1)) {
+    throw new Error(`The board needs a region whose area is a power of two of at least 2, not ${area}.`);
+  }
   const meta = resolveRuleName(o.rule);
   if (!meta) throw new Error(`Unknown rule "${o.rule}".`);
   const { counts } = audificationCounts(o);

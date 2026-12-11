@@ -574,6 +574,10 @@ describe('RTL audification against scripts/audification.ts (ADR-004)', () => {
     { rule: 'critters', width: 16, height: 8, seed: 0x9e3779b9, phase: 1 as const, region: { x: 2, y: 1, width: 8, height: 4 }, samples: 33 },
     // a height that is not a power of two, so the region's rows must wrap by comparison, not overflow
     { rule: 'bbm', width: 16, height: 12, seed: 0x1234567, phase: 0 as const, region: { x: 14, y: 10, width: 4, height: 4 }, samples: 30 },
+    // a 2x2 region across both edges, whose count reaches 4 and 0: the clamp to 32767 and the bottom
+    // -32768; two laps, so the board must start again from the seed with a fresh hash and play
+    // silence between them (Zcode, team chat 210 of 2026-12-10: three surviving mutants)
+    { rule: 'hpp_gas', width: 16, height: 8, seed: 0x2545f491, phase: 0 as const, region: { x: 15, y: 7, width: 2, height: 2 }, samples: 24, laps: 2 },
   ];
   for (const [name, available, sim] of [
     ['Icarus Verilog', hasIverilog, 'iverilog'],
@@ -581,25 +585,34 @@ describe('RTL audification against scripts/audification.ts (ADR-004)', () => {
   ] as const) {
     describe.skipIf(!available)(name, () => {
       for (const c of cases) {
-        it(`plays the counts of ${c.rule} in a ${c.region.width}x${c.region.height} region over I2S and sends their hash`, () => {
+        const laps = ('laps' in c ? c.laps : undefined) ?? 1;
+        it(`plays the counts of ${c.rule} in a ${c.region.width}x${c.region.height} region over I2S and sends their hash${laps > 1 ? `, ${laps} laps` : ''}`, () => {
           const table = resolveRuleName(c.rule)!.table;
           const rule = [...table].reverse().map((v) => v.toString(16)).join('');
           const out = runAudification(sim, {
             W: String(c.width), H: String(c.height), RULE: `64'h${rule}`, SEED: `32'h${c.seed.toString(16)}`,
             PHASE: `1'b${c.phase}`, X: String(c.region.x), Y: String(c.region.y), RW: String(c.region.width),
             RH: String(c.region.height), SAMPLES: `32'd${c.samples}`, BCK_HALF: '2', BAUD_DIV: '8',
+            LINES: String(laps),
           });
           const expected = audificationCounts(c).counts.map((n) =>
             (audificationSample(n, c.region.width * c.region.height) & 0xffff).toString(16).padStart(4, '0'),
           );
+          if (c.region.width * c.region.height === 4) expect(expected).toEqual(expect.arrayContaining(['7fff', '8000']));
           const pcm = out.split(/\r?\n/).filter((l) => l.startsWith('PCM ')).map((l) => l.slice(4));
-          const at = pcm.findIndex((_, i) => expected.every((e, k) => pcm[i + k] === e));
-          expect(at, out).toBeGreaterThanOrEqual(0);
+          let from = 0;
+          for (let lap = 0; lap < laps; lap += 1) {
+            const at = pcm.findIndex((_, i) => i >= from && expected.every((e, k) => pcm[i + k] === e));
+            expect(at, `lap ${lap + 1}\n${out}`).toBeGreaterThanOrEqual(0);
+            // after the last sample the board draws the start state again and plays silence meanwhile
+            expect(pcm[at + expected.length], `lap ${lap + 1}`).toBe('0000');
+            from = at + expected.length;
+          }
           expect(out).not.toContain('MISMATCH');
           expect(out).not.toContain('PA_EN LOW');
           const lines = out.split(/\r?\n/).filter((l) => l.startsWith('LINE ')).map((l) => l.slice(5));
-          expect(lines).toEqual([expectedAudificationLine(c)]);
-          expect(out).toContain('TB DONE 1');
+          expect(lines).toEqual(Array(laps).fill(expectedAudificationLine(c)));
+          expect(out).toContain(`TB DONE ${laps}`);
         }, 300_000);
       }
     });

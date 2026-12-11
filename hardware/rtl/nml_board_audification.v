@@ -12,8 +12,10 @@
 //
 // the six sizes as 4 hex digits, the rest as in NML2 lines, countsHash the 64-bit FNV-1a of the counts
 // fed as 4 bytes little-endian each, and starts again from the seed. While it draws the start state it
-// plays silence. The region's area RW * RH must be a power of two: a sample is (count - area / 2)
-// shifted to 16 bits, (2 * count - area) * 32768 / area, clamped to 32767, as scripts/audification.ts.
+// plays silence. The region's area RW * RH must be a power of two of at least 2: a sample is
+// (count - area / 2) shifted to 16 bits, (2 * count - area) * 32768 / area, clamped to 32767, as
+// scripts/audification.ts. For one cell area / 2 is 0 here, so an empty cell would play 0, not -32768;
+// scripts/audification.ts board-line refuses that region.
 //
 // I2S as in Sipeed's audio example for this board: the bit clock is the 27 MHz clock divided by
 // 2 * BCK_HALF (18: 1.5 MHz), a frame is 16 bits left then 16 right (the same sample in both), so the

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { MargolusEngine } from '../src/core/engine.ts';
-import { measureLocalParticleCount } from '../src/core/observables.ts';
+import { LOCAL_PARTICLE_COUNT_MAX_STEPS, measureLocalParticleCount } from '../src/core/observables.ts';
 import { referenceApplyPartition } from '../src/core/referenceEngine.ts';
 import { resolveRuleName } from '../src/core/rules.ts';
 import { computeStateHash } from '../src/core/submission.ts';
-import { audificationCounts, audificationWav, countsHash } from '../scripts/audification.ts';
+import {
+  audificationCounts,
+  audificationSample,
+  audificationWav,
+  countsHash,
+  expectedAudificationLine,
+} from '../scripts/audification.ts';
 import { boardStartCells } from '../scripts/board-run.ts';
 
 const W = 24;
@@ -75,6 +81,18 @@ describe('measureLocalParticleCount', () => {
     expect(hashOf(engine)).toBe(hashOf(twin));
   });
 
+  it('puts back a step count and a phase that are not zero', () => {
+    // Every other test starts from step 0 on phase 0, where restoring zeros would pass as well
+    // (Zcode, team chat 210 of 2026-12-10: two surviving mutants).
+    const engine = new MargolusEngine({ width: W, height: H, rule: [...resolveRuleName('critters')!.table] });
+    engine.loadState(boardStartCells(W, H, 0x51ed270b), 1, 7);
+    const before = hashOf(engine);
+    measureLocalParticleCount(engine, { x: 5, y: 3, width: 6, height: 5 }, 11);
+    expect(engine.nextPhase).toBe(1);
+    expect(engine.stepCount).toBe(7);
+    expect(hashOf(engine)).toBe(before);
+  });
+
   it('is deterministic', () => {
     const a = measureLocalParticleCount(engineWith('rotation_cw', 77), { x: 1, y: 1, width: 16, height: 8 }, 30);
     const b = measureLocalParticleCount(engineWith('rotation_cw', 77), { x: 1, y: 1, width: 16, height: 8 }, 30);
@@ -90,11 +108,16 @@ describe('measureLocalParticleCount', () => {
     const engine = engineWith('hpp_gas', 5);
     const before = hashOf(engine);
     expect(() => measureLocalParticleCount(engine, { x: 0, y: 0, width: W + 1, height: 1 }, 1)).toThrow(/region.width/);
+    expect(() => measureLocalParticleCount(engine, { x: 0, y: 0, width: 0, height: 1 }, 1)).toThrow(/region.width/);
     expect(() => measureLocalParticleCount(engine, { x: 0, y: 0, width: 1, height: 0 }, 1)).toThrow(/region.height/);
     expect(() => measureLocalParticleCount(engine, { x: W, y: 0, width: 1, height: 1 }, 1)).toThrow(/region.x/);
     expect(() => measureLocalParticleCount(engine, { x: 0, y: -1, width: 1, height: 1 }, 1)).toThrow(/region.y/);
     expect(() => measureLocalParticleCount(engine, { x: 0, y: 0, width: 1, height: 1 }, 1.5)).toThrow(/steps/);
     expect(() => measureLocalParticleCount(engine, { x: 0, y: 0, width: 1, height: 1 }, -1)).toThrow(/steps/);
+    expect(LOCAL_PARTICLE_COUNT_MAX_STEPS).toBe(1_000_000);
+    expect(() =>
+      measureLocalParticleCount(engine, { x: 0, y: 0, width: 1, height: 1 }, LOCAL_PARTICLE_COUNT_MAX_STEPS + 1),
+    ).toThrow(/steps/);
     expect(hashOf(engine)).toBe(before);
   });
 });
@@ -115,6 +138,24 @@ describe('scripts/audification.ts', () => {
     expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
     expect(wav.readUInt32LE(24)).toBe(48000);
     expect([wav.readInt16LE(44), wav.readInt16LE(46), wav.readInt16LE(48)]).toEqual([-32768, 0, 32767]);
+    expect(wav.readUInt32LE(28)).toBe(96000); // byte rate: rate x 2 bytes, mono
+    expect(wav.readUInt16LE(32)).toBe(2); // block align
+    expect(wav.readUInt32LE(40)).toBe(6);
+  });
+
+  it('rounds the sample of an area that is not a power of two to the nearest integer', () => {
+    // (2 * 1 - 3) * 32768 / 3 = -10922.67 and (2 * 2 - 3) * 32768 / 3 = 10922.67
+    expect(audificationSample(1, 3)).toBe(-10923);
+    expect(audificationSample(2, 3)).toBe(10923);
+    expect(audificationSample(0, 3)).toBe(-32768);
+    expect(audificationSample(3, 3)).toBe(32767);
+  });
+
+  it('refuses a board line for a region of one cell, which the board would centre on 0', () => {
+    const o = { rule: 'hpp_gas', width: 16, height: 8, seed: 0x2545f491, phase: 0 as const, samples: 4 };
+    expect(() => expectedAudificationLine({ ...o, region: { x: 13, y: 6, width: 1, height: 1 } })).toThrow(/at least 2/);
+    expect(() => expectedAudificationLine({ ...o, region: { x: 0, y: 0, width: 3, height: 1 } })).toThrow(/power of two/);
+    expect(expectedAudificationLine({ ...o, region: { x: 0, y: 0, width: 2, height: 1 } })).toMatch(/^NMLA /);
   });
 
   it('starts from the boards\u2019 start state and steps once per sample', () => {
