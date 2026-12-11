@@ -40,7 +40,7 @@ Mike, team chat 9 of 2026-12-11 (criterion (a) of team chat 357 of 2026-12-10), 
 3. picks the excitation: the gas, or pseudo-random noise of the same variance (`noiseExcitation`), with a seed;
 4. listens, and may submit the notes, the choices and a hypothesis.
 
-The relay checks the record's form and accepts it; **CI renders it again** and marks it `reproduced` when the PCM hash is equal (ADR-001), as for ensembles (ADR-002 D4; `E_ENSEMBLE_NOT_ALLOWED_ON_RELAY`, `worker/src/index.ts:265–273`). The status arrives after the CI run, not in the answer to `POST /submit`. The lab's own numbers about the sound, such as its torus-tone share, are measurements; whether it sounds like a clavichord is not certified (ADR-001 D2).
+The relay does not render a sound: it refuses the record with a code and points to an Issue, as it does for ensembles; **CI renders it again** and marks it `reproduced` when the PCM hash is equal (ADR-001), as for ensembles (ADR-002 D4; `E_ENSEMBLE_NOT_ALLOWED_ON_RELAY`, `worker/src/index.ts:265–273`). The status arrives after the CI run, not in the answer to `POST /submit`. The lab's own numbers about the sound, such as its torus-tone share, are measurements; whether it sounds like a clavichord is not certified (ADR-001 D2).
 
 **Done when** a test shows one PCM hash in Chrome, in Firefox and in the CI run, for both excitations (criterion of team chat 357 of 2026-12-10, "on the relay" changed to "in CI" by Mike's choice of the free path, team chat 54).
 
@@ -52,7 +52,7 @@ The blocks the first release needs move from `scripts/` into `src/core/sound/`: 
 
 ### D3. The reproducibility contract
 
-1. **Arithmetic, as an allow-list.** The render path uses only `+`, `−`, `×`, `÷`, `%`, comparisons, `Math.floor`, `Math.round`, `Math.trunc`, `Math.abs`, `Math.min`, `Math.max`, `Math.sign`, `Math.imul`, `Math.sqrt` and constants such as `Math.PI`. A test refuses every other `Math.*` and `**` in the module's source (Zcode: an allow-list, not a deny-list; the code also uses `Math.log10` and could use `Math.random`).
+1. **Arithmetic, as an allow-list.** The code in `src/core/sound/`, where the render path lives once the blocks have moved (D2), uses only `+`, `−`, `×`, `÷`, `%`, comparisons, `Math.floor`, `Math.round`, `Math.trunc`, `Math.abs`, `Math.min`, `Math.max`, `Math.sign`, `Math.imul`, `Math.sqrt` and constants such as `Math.PI`. A test refuses every other use of `Math`, `**`, and imports from outside the folder, in every file of the folder (Zcode: an allow-list, not a deny-list; the scripts also use `Math.log10` and could use `Math.random`; Anti, Johnny and Zcode, team chat 69–71: aliases, bracket access, subfolders and imports must not slip through).
 2. **Where a transcendental value is needed** (CC's recommendation; Anti and Zcode agree):
    - **tables of literals** where the input is an integer: the 128 note frequencies (`noteFrequency`, now `440 * 2 ** ((pitch − 69) / 12)`) and the 128 values of the excitation filter's `alpha = 1 − exp(−2π·cutoff/RATE)`, which depends only on the velocity (`scripts/clavichord.ts:167`);
    - **multiplication by a constant per sample** for the exponential decays, which now call `Math.exp` per sample (the soundbox and the knock, `:124`, `:136`), with the constant written as a literal;

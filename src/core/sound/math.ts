@@ -6,22 +6,25 @@
  *
  * Method: Cody–Waite range reduction with a two-part constant, then a fixed Taylor polynomial evaluated
  * by Horner's rule, in a fixed order. Accuracy is a few units in the last place over the ranges the
- * sound code uses (tests/sound-math.test.ts compares with references computed to 40 digits); exactness
- * is not the goal, the same bits everywhere is.
+ * sound code uses (tests/sound-math.test.ts compares with references computed to 80 digits); exactness
+ * is not the goal, the same bits everywhere is. Near a zero of cos or sin the error is absolute, about
+ * |x| * 3.5e-27 from the reduction constant, so at |x| ~ 1e6 a value of 1e-5 can be a few units off.
  */
 
-// ln 2 split so that k * LN2_HI is exact for |k| < 2^20 (the split of fdlibm's e_exp.c).
+// ln 2 split as in fdlibm's e_exp.c: the low 21 bits of LN2_HI's significand are zero, so k * LN2_HI is
+// exact for |k| < 2^21; LN2_HI + LN2_LO differs from ln 2 by 1.2e-26.
 const LN2_HI = 6.93147180369123816490e-1;
 const LN2_LO = 1.90821492927058770002e-10;
 const INV_LN2 = 1.44269504088896338700e0;
 
-// pi / 2 split the same way: PIO2_HI has 33 significant bits, so k * PIO2_HI is exact for |k| < 2^20.
+// pi / 2 split as in fdlibm's e_rem_pio2.c (pio2_1, pio2_1t): the low 22 bits of PIO2_HI's significand are
+// zero, so k * PIO2_HI is exact for |k| < 2^22; PIO2_HI + PIO2_LO differs from pi / 2 by 3.5e-27.
 const PIO2_HI = 1.57079632673412561417e0;
 const PIO2_LO = 6.07710050650619224932e-11;
 const INV_PIO2 = 6.36619772367581382433e-1;
 
-const EXP_TERMS = 14; // |r| <= ln2 / 2: the first omitted term r^14 / 14! is below 4e-18
-const SINCOS_TERMS = 11; // |r| <= pi / 4: the first omitted term r^22 / 22! is below 1e-23
+const EXP_TERMS = 14; // terms up to r^13 / 13!; |r| <= ln2 / 2, the first omitted term r^14 / 14! is 4.1e-18
+const SINCOS_TERMS = 11; // terms up to r^22 / 22!; |r| <= pi / 4, the first omitted term r^24 / 24! is below 5e-27
 
 /** e^x for |x| <= 700. */
 export function exp(x: number): number {
@@ -38,9 +41,18 @@ export function exp(x: number): number {
   return p * scale;
 }
 
-/** 2^y for |y| <= 1000: e^(y ln 2). */
+/**
+ * 2^y for |y| <= 1000. The integer part is taken out first, so 2^n is exact for an integer n and the
+ * fraction's product with ln 2 is not rounded at a large |y| (Anti, Zcode, team chat 69 and 71).
+ */
 export function exp2(y: number): number {
-  return exp(y * (LN2_HI + LN2_LO));
+  if (!(y >= -1000 && y <= 1000)) throw new RangeError(`exp2: argument out of range (got: ${String(y)}).`);
+  const n = Math.round(y);
+  const f = y - n;
+  let scale = 1;
+  if (n > 0) for (let i = 0; i < n; i += 1) scale *= 2;
+  else for (let i = 0; i < -n; i += 1) scale *= 0.5;
+  return exp(f * LN2_HI + f * LN2_LO) * scale;
 }
 
 function cosPoly(r: number): number {
