@@ -12,7 +12,8 @@ export const SOUND_VERSION = '1';
 /**
  * Limits of a render in the browser and through `renderNotes`: a whole Bach piece from a MIDI file
  * (Mike, team chat 140 and 144 of 2026-12-11; the amendment of ADR-005). A render's cost is the gas
- * (1.8 s, whatever the notes) plus about 3 ms of clavichord a note.
+ * (1.8 s, whatever the notes) plus about 4 ms of clavichord per second of each note (Zcode, team chat
+ * 150): the two scores take 1.5 s and 3.0 s, while 2048 notes all held to 240 s would take half an hour.
  */
 export const MAX_RENDER_NOTES = 2048;
 export const MAX_RENDER_SECS = 240;

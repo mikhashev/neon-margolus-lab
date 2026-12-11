@@ -87,28 +87,43 @@ export const COMPUTE_CLASS_CELL_STEPS: Readonly<Record<ComputeClass, number>> = 
 
 /**
  * How an imported record is verified before the lab loads it (`parseAndValidateImport`): in the
- * `submission` class, without the members of an ensemble (ADR-002 D4).
+ * `submission` class, without the members of an ensemble (ADR-002 D4) and without rendering its
+ * sound again, whose shape is still checked (ADR-005 D5; CI renders it; Anti and Zcode, team chat
+ * 149-150 of 2026-12-11: a gas sound kept a published record out of the lab).
  */
 export const IMPORTED_SUBMISSION_VERIFICATION: Readonly<
-  Required<Pick<VerifySubmissionOptions, 'allowCorrections' | 'computeClass' | 'evaluateEnsemble'>>
+  Required<Pick<VerifySubmissionOptions, 'allowCorrections' | 'computeClass' | 'evaluateEnsemble' | 'evaluateSound'>>
 > = Object.freeze({
   allowCorrections: true,
   computeClass: 'submission',
   evaluateEnsemble: false,
+  evaluateSound: false,
 });
 
 /**
- * The class a verification runs under: the caller's, or else `ensemble` for an ensemble-form
- * submission, so that an ensemble is never held to the single-submission limit (ADR-002 D4).
- */
-/**
  * The class a record is verified under in CI by what it carries: `ensemble` for an ensemble-form
- * hypothesis (ADR-002 D4), `sound` for a record with `claimed.sound` (ADR-005 D4), else `submission`.
+ * hypothesis (ADR-002 D4), `sound` for a record whose `claimed.sound` is excited by the gas (ADR-005
+ * D4), else `submission`. A noise sound costs no cell-steps, so it stays in the `submission` class:
+ * the sound class must never widen what the lattice may cost (Anti and Zcode, team chat 149-150).
  */
 export function recordComputeClass(candidate: unknown): ComputeClass {
   if (isEnsembleFormSubmission(candidate)) return 'ensemble';
-  return hasClaimedSound(candidate) ? 'sound' : 'submission';
+  return hasGasSound(candidate) ? 'sound' : 'submission';
 }
+
+function hasGasSound(candidate: unknown): boolean {
+  return (
+    isPlainObject(candidate) &&
+    isPlainObject(candidate.claimed) &&
+    isPlainObject(candidate.claimed.sound) &&
+    candidate.claimed.sound.excitation === 'gas'
+  );
+}
+
+/**
+ * The class a verification runs under: the caller's, or else the record's own (recordComputeClass),
+ * so that an ensemble is never held to the single-submission limit (ADR-002 D4).
+ */
 
 /** True when `candidate` carries a sound, `claimed.sound` (ADR-005 D5): CI renders it, the relay never does. */
 export function hasClaimedSound(candidate: unknown): boolean {
@@ -527,6 +542,11 @@ export interface VerifySubmissionOptions {
    * needs the record's own state (importing a submission into the lab).
    */
   evaluateEnsemble?: boolean;
+  /**
+   * `false` checks the shape of `claimed.sound` without rendering it again and without counting its
+   * gas, for a caller that only loads the record's lattice (importing a submission into the lab).
+   */
+  evaluateSound?: boolean;
   formalSpec?: FormalSpecReference;
   benchmarkTasks?: readonly BenchmarkTaskConditionSpec[];
   /**
@@ -1477,6 +1497,8 @@ export interface SubmissionCellStepOptions {
   benchmarkTasks?: readonly BenchmarkTaskConditionSpec[];
   /** `false` leaves the members out, for a caller that will not run them. */
   includeEnsemble?: boolean;
+  /** `false` leaves the sound's gas out, for a caller that will not render it. */
+  includeSound?: boolean;
 }
 
 /**
@@ -1604,8 +1626,7 @@ export function estimateSubmissionCellSteps(
   }
 
   // ADR-005 D4: a sound with the gas costs one excitation; noise costs no cell-steps.
-  const soundCellSteps =
-    isPlainObject(claimed) && isPlainObject(claimed.sound) && claimed.sound.excitation === 'gas' ? SOUND_GAS_CELL_STEPS : 0;
+  const soundCellSteps = options?.includeSound !== false && hasGasSound(candidate) ? SOUND_GAS_CELL_STEPS : 0;
 
   return (
     width * height * (presetSteps + 2 * revSteps + dynamicalSteps) +
@@ -2766,6 +2787,7 @@ export function verifySubmission(
     estimatedWork = estimateSubmissionCellSteps(raw, {
       benchmarkTasks: options?.benchmarkTasks,
       includeEnsemble: options?.evaluateEnsemble !== false,
+      includeSound: options?.evaluateSound !== false,
     });
     if (estimatedWork === null) {
       errors.push(
@@ -2776,6 +2798,20 @@ export function verifySubmission(
     if (estimatedWork > budgetLimit) {
       errors.push(
         `Estimated verification work (${estimatedWork} cell-steps) exceeds compute budget (${budgetLimit} cell-steps, class "${computeClass}").`,
+      );
+      return {
+        valid: false,
+        errors,
+        errorCode: 'E_COMPUTE_LIMIT',
+        computeClass,
+        estimatedCellSteps: estimatedWork,
+      };
+    }
+    // ADR-005 D4: the sound class pays for the gas, never for more lattice than any record gets.
+    const soundGas = options?.evaluateSound !== false && hasGasSound(raw) ? SOUND_GAS_CELL_STEPS : 0;
+    if (computeClass === 'sound' && options?.maxCellSteps === undefined && estimatedWork - soundGas > MAX_CI_CELL_STEPS) {
+      errors.push(
+        `Estimated verification work without the sound (${estimatedWork - soundGas} cell-steps) exceeds the submission budget (${MAX_CI_CELL_STEPS} cell-steps): the sound class pays for the gas only.`,
       );
       return {
         valid: false,
@@ -2907,7 +2943,7 @@ export function verifySubmission(
     }
   }
 
-  if (validatedSound) {
+  if (validatedSound && options?.evaluateSound !== false) {
     const render = soundRenderer(validatedSound.soundVersion)!;
     try {
       const again = render(validatedSound, CLAIMED_SOUND_LIMITS);

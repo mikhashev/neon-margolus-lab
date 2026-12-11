@@ -149,6 +149,47 @@ describe('src/core/sound/render.ts (ADR-005 D3, D4)', () => {
   }, 30_000);
 });
 
+/** A one-track Standard MIDI File from raw track bytes; `declared` overrides the track length. */
+function smf(track: number[], opts: { division?: number; declared?: number } = {}): Uint8Array {
+  const division = opts.division ?? 480;
+  const len = opts.declared ?? track.length;
+  return new Uint8Array([
+    0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, (division >> 8) & 0xff, division & 0xff,
+    0x4d, 0x54, 0x72, 0x6b, (len >>> 24) & 0xff, (len >>> 16) & 0xff, (len >>> 8) & 0xff, len & 0xff,
+    ...track,
+  ]);
+}
+
+describe('src/core/sound/midi.ts on files a visitor may load (Anti and Zcode, team chat 149-150 of 2026-12-11)', () => {
+  it('stops at the end of the file when a track claims to be longer, without growing memory', () => {
+    const started = Date.now();
+    const midi = parseMidi(smf([0x00, 0x90, 60, 100, 0x60, 0x80, 60, 0], { declared: 3_000_000 }));
+    expect(midi.notes.map((n) => [n.pitch, n.start, n.end])).toEqual([[60, 0, 0.1]]);
+    // an event cut off by the end of the file is refused, not read as zeros
+    expect(() => parseMidi(smf([0x00, 0x90, 60], { declared: 3_000_000 }))).toThrow(/ends inside an event/);
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it('refuses a time division of 0 and a file shorter than a header', () => {
+    expect(() => parseMidi(smf([0x00, 0xff, 0x2f, 0x00], { division: 0 }))).toThrow(/time division is 0/);
+    expect(() => parseMidi(new Uint8Array([0x4d, 0x54, 0x68, 0x64]))).toThrow(/shorter than a header/);
+  });
+
+  it('keeps the first 256 characters of a very long track name', () => {
+    const name = Array(300_000).fill(0x41);
+    const len = [0x80 | ((name.length >> 14) & 0x7f), 0x80 | ((name.length >> 7) & 0x7f), name.length & 0x7f];
+    const midi = parseMidi(smf([0x00, 0xff, 0x03, ...len, ...name, 0x00, 0xff, 0x2f, 0x00]));
+    expect(midi.trackNames[0]).toHaveLength(256);
+  });
+
+  it('pairs two note-ons of one key in one tick in file order, whatever the engine, and counts unpaired ones', () => {
+    // two note-ons of C4 at tick 0 (velocity 100, then 60), offs at 240 and 480, and an extra unpaired D4
+    const midi = parseMidi(smf([0x00, 0x90, 60, 100, 0x00, 60, 60, 0x00, 62, 90, 0x81, 0x70, 0x80, 60, 0, 0x81, 0x70, 60, 0, 0x00, 0xff, 0x2f, 0x00]));
+    expect(midi.notes.map((n) => [n.velocity, n.end])).toEqual([[100, 0.25], [60, 0.5]]);
+    expect(midi.unpairedNotes).toBe(1);
+  });
+});
+
 describe('src/core/sound/midi.ts', () => {
   it('reads both scores of docs/sound/scores into notes the render accepts', () => {
     for (const [file, count] of [['bach_wtk1_prelude1.mid', 549], ['bach_air_bwv1068_strings_own.mid', 973]] as const) {

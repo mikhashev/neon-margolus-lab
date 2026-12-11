@@ -18,6 +18,7 @@ import {
   recordComputeClass,
   verifySubmission,
 } from '../src/core/submission.ts';
+import { parseAndValidateImport } from '../src/core/serialization.ts';
 import type { SnapshotParams } from '../src/core/types.ts';
 
 const NOTES = [
@@ -52,7 +53,7 @@ describe('claimed.sound (ADR-005 D5)', () => {
     const res = verifySubmission(sub);
     expect(res.errors).toEqual([]);
     expect(res.valid).toBe(true);
-    expect(res.computeClass).toBe('sound');
+    expect(res.computeClass).toBe('submission'); // noise costs no cell-steps: no wider class
     expect(res.recomputed?.sound?.pcmSha256).toBe(noise.pcmSha256);
   }, 30_000);
 
@@ -98,7 +99,42 @@ describe('claimed.sound (ADR-005 D5)', () => {
     expect(base + SOUND_GAS_CELL_STEPS).toBeLessThanOrEqual(MAX_SOUND_CELL_STEPS);
     expect(recordComputeClass(plain)).toBe('submission');
     expect(recordComputeClass(gasSub)).toBe('sound');
+    expect(recordComputeClass(build(noise))).toBe('submission');
   });
+
+  it('a sound never widens what the lattice may cost (Anti and Zcode, team chat 149-150)', () => {
+    // 128x128 preset run 500 steps, reversibility 2000: 73.7e6 cell-steps of lattice, above the 50e6 of a record
+    const engine = new MargolusEngine({ width: 128, height: 128, rule: [...HPP_GAS_RULE] });
+    const params: SnapshotParams = { seed: 'big', density: 0.2, preset: 'random', edited: false };
+    applyPreset(engine, params.preset, params.seed, params.density);
+    for (let i = 0; i < 500; i += 1) engine.stepForward();
+    const big = (sound?: SubmissionClaimedSound) =>
+      buildSubmissionFromEngine(engine, params, {
+        hypothesis: 'The same notes and seed give the same PCM hash in CI.',
+        labVersion: '2.6.0',
+        reversibilityCheckSteps: 2000,
+        ...(sound ? { sound } : {}),
+      }).submission;
+    const lattice = estimateSubmissionCellSteps(big())!;
+    expect(lattice).toBe(128 * 128 * (500 + 2 * 2000));
+    expect(verifySubmission(big(), { estimateOnly: true }).errorCode).toBe('E_COMPUTE_LIMIT');
+    expect(verifySubmission(big(noise), { estimateOnly: true }).errorCode).toBe('E_COMPUTE_LIMIT');
+    const gas = verifySubmission(big({ ...noise, excitation: 'gas' }), { estimateOnly: true });
+    expect(gas.errorCode).toBe('E_COMPUTE_LIMIT');
+    expect(gas.computeClass).toBe('sound');
+    expect(gas.errors.join(' ')).toMatch(/the sound class pays for the gas only/);
+  });
+
+  it('the lab imports a record with a gas sound without rendering it, and still checks its shape', () => {
+    const sub = build(claimedSound('gas', 0x2545f491));
+    const started = Date.now();
+    const imported = parseAndValidateImport(JSON.stringify(sub));
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(imported.snapshot?.width).toBe(32);
+    const bad = structuredClone(sub);
+    bad.claimed.sound!.pcmSha256 = 'nothex';
+    expect(() => parseAndValidateImport(JSON.stringify(bad))).toThrow(/64 lowercase hexadecimal/);
+  }, 60_000);
 
   it('a gas sound verifies under the sound class and not under the submission class', () => {
     const sub = build(claimedSound('gas', 0x2545f491));

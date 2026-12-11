@@ -293,7 +293,7 @@ meanings.
 ### compute class
 
 - **Met in:** rules, code
-- **Meaning:** Which of four cell-step budgets judges a record: `relay` (`25,000,000`, the anonymous relay), `submission` (`50,000,000`, CI, any record), `ensemble` (`250,000,000`, CI, ensemble-form records only, in a job of their own) and `sound` (`2,000,000,000`, CI, records with `claimed.sound`; one gas excitation is `1,920,000,000`, ADR-005 D4). The verifier takes the class as an argument and never falls back from `ensemble` to `submission`; the relay never runs an ensemble and never renders a sound. The ensemble and sound limits are re-set from the first run measured on a CI runner.
+- **Meaning:** Which of four cell-step budgets judges a record: `relay` (`25,000,000`, the anonymous relay), `submission` (`50,000,000`, CI, any record), `ensemble` (`250,000,000`, CI, ensemble-form records only, in a job of their own) and `sound` (`2,000,000,000`, CI, records whose `claimed.sound` is excited by the gas; the gas is `1,920,000,000` and the rest of the record is still held to the `submission` budget, so the class never widens what the lattice may cost; a noise sound stays in `submission`, ADR-005 D4). The verifier takes the class as an argument and never falls back from `ensemble` to `submission`; the relay never runs an ensemble and never renders a sound. The ensemble and sound limits are re-set from the first run measured on a CI runner.
 - **Defined in:** [ADR-002](decisions/002-a-hypothesis-is-assessed-only-in-a-checkable-form.md) (D4), [ADR-005](decisions/005-a-sound-is-data-replayed-by-its-pcm-hash.md) (D4); code at [src/core/submission.ts](../src/core/submission.ts) (`ComputeClass`, `COMPUTE_CLASS_CELL_STEPS`, `MAX_SOUND_CELL_STEPS`).
 
 ### plan

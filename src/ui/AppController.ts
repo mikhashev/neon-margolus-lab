@@ -53,10 +53,12 @@ import { RATE as SOUND_RATE } from '../core/sound/excitation.ts';
 import type { SoundNote } from '../core/sound/clavichord.ts';
 import { parseMidi } from '../core/sound/midi.ts';
 import { CLAIMED_SOUND_LIMITS, MAX_RENDER_NOTES, MAX_RENDER_SECS, checkRenderInput } from '../core/sound/render.ts';
+import { pcmToWav } from './pcmWav.ts';
 
 /** Notes typed by hand on the Sound tab, played in turn; a MIDI file may carry up to MAX_RENDER_NOTES. */
 const MAX_TYPED_NOTES = 8;
-import { pcmToWav } from './pcmWav.ts';
+/** A MIDI file larger than this is refused before it is read (Anti, team chat 149 of 2026-12-11). */
+const MAX_MIDI_FILE_BYTES = 1_000_000;
 
 type PointerTool = 'inspect' | 'draw' | 'erase';
 
@@ -1394,6 +1396,7 @@ export class AppController {
     const file = this.inputSoundMidi.files?.[0];
     if (!file) return;
     try {
+      if (file.size > MAX_MIDI_FILE_BYTES) throw new Error(i18n.t('sound.midiTooBig', { mb: MAX_MIDI_FILE_BYTES / 1_000_000 }));
       const midi = parseMidi(new Uint8Array(await file.arrayBuffer()));
       const playable = midi.notes
         .filter((n) => n.end > n.start && n.end <= MAX_RENDER_SECS)
@@ -1403,7 +1406,7 @@ export class AppController {
       this.soundMidiNotes = notes;
       const secs = notes.reduce((a, n) => Math.max(a, n.end), 0);
       let info = i18n.t('sound.midiInfo', { name: file.name, notes: notes.length, secs: secs.toFixed(1) });
-      const dropped = midi.notes.length - notes.length;
+      const dropped = midi.notes.length - notes.length + midi.unpairedNotes;
       if (dropped > 0) info += i18n.t('sound.midiCut', { dropped, secs: MAX_RENDER_SECS, max: MAX_RENDER_NOTES });
       this.soundMidiInfo.textContent = info;
       this.btnSoundMidiClear.classList.remove('hidden');
