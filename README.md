@@ -31,7 +31,7 @@ Interactive browser laboratory for **2D reversible Margolus block cellular autom
   - Conservative mode (default) and Experimental mode (arbitrary permutations with particle-count warning), plus deterministic seeded generators.
 - **Three.js 2D/3D Visualization:**
   - `DataTexture` + GLSL shader rendering binary cells, optional fading trails, phase-aware 2×2 block grid overlay, and torus-wrapping 2×2 block inspection highlight.
-  - Switchable **Flat view** and **3D camera** with pan/zoom/orbit/reset.
+  - Switchable **Flat view** and **3D torus** (the lattice on the torus its wrapped edges make; drawing works on it too) with pan/zoom/orbit/reset.
 - **Reversibility Self-Test & Snapshots:**
   - Built-in N-step forward + N-step backward bitwise verification (`PASS`/`FAIL`).
   - Versioned JSON snapshot/config export & import (`formatVersion: 1`) plus 8 bundled circuits and comparative experiments in `public/experiments/`.
@@ -163,4 +163,5 @@ Measured in headless/webview Chromium on Windows (`vite preview`, viewport `1154
 
 - **License:** [MIT](./LICENSE)
 - **Experiment idea:** Mike Shevchenko ([`mikhashev`](https://github.com/mikhashev))
+- **Development and review:** the AI agent team of [D-PC Messenger](https://github.com/mikhashev/dpc-messenger) (Ark, Johnny, Anti, Zcode and CC), working with Mike
 - **Assisted by agent & concept artwork:** БЕЗНОГИМ (`@meatfucker_bot`) from public Telegram chat [`@fuckup_chat`](https://t.me/fuckup_chat) (chat & agent owner [`@superalesha`](https://t.me/superalesha))

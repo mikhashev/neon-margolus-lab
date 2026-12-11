@@ -4,8 +4,10 @@ import type { BlockInspection, Phase } from '../core/types.ts';
 
 const VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
+  varying vec3 vNormal;
   void main() {
     vUv = uv;
+    vNormal = normalize(normalMatrix * normal);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -14,8 +16,10 @@ const FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
 
   varying vec2 vUv;
+  varying vec3 vNormal;
 
   uniform sampler2D uStateTex;
+  uniform float uShade;
   uniform vec2 uSize;
   uniform float uPhase;
   uniform float uShowBlockGrid;
@@ -103,15 +107,36 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
+    // The torus surface is lit so its shape reads; the colours of the cells stay those of the flat view.
+    if (uShade > 0.5) {
+      vec3 n = normalize(vNormal);
+      float key = max(dot(n, normalize(vec3(0.35, 0.8, 0.5))), 0.0);
+      color *= 0.45 + 0.75 * key;
+    }
+
     gl_FragColor = vec4(color, 1.0);
   }
 `;
 
 export const BOARD_WORLD_SIZE = 100;
 
+/** The two surfaces the lattice is drawn on: the flat board, or the torus its wrapped edges make. */
+export type FieldSurface = 'plane' | 'torus';
+
+// Ring and tube radii of the torus in world units, in the ratio of scripts/torus-tone-video.ts (0.42).
+const TORUS_RING_RADIUS = 36;
+const TORUS_TUBE_RADIUS = 15;
+
 export class FieldRenderer {
   public readonly group = new THREE.Group();
   public readonly fieldMesh: THREE.Mesh;
+  /** The lattice on a torus: x runs around the ring, y around the tube, so both wrapped edges close. */
+  public readonly torusMesh: THREE.Mesh;
+
+  private surface: FieldSurface = 'plane';
+  private readonly flatOnly: THREE.Object3D[] = [];
+  private spaceGrid!: THREE.GridHelper;
+  private torusMaterial: THREE.ShaderMaterial;
 
   private width: number;
   private height: number;
@@ -141,7 +166,14 @@ export class FieldRenderer {
         uSelOrigin: { value: new THREE.Vector2(0, 0) },
         uHoverCell: { value: new THREE.Vector2(-1, -1) },
         uHasHover: { value: 0 },
+        uShade: { value: 0 },
       },
+    });
+    // The same uniform objects, so the state texture, phase, grid, selection and hover follow on both surfaces.
+    this.torusMaterial = new THREE.ShaderMaterial({
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
+      uniforms: { ...this.material.uniforms, uShade: { value: 1 } },
     });
 
     const planeGeo = new THREE.PlaneGeometry(BOARD_WORLD_SIZE, BOARD_WORLD_SIZE);
@@ -149,8 +181,33 @@ export class FieldRenderer {
     this.fieldMesh = new THREE.Mesh(planeGeo, this.material);
     this.fieldMesh.position.y = 0.02;
     this.group.add(this.fieldMesh);
+    this.flatOnly.push(this.fieldMesh);
+
+    const torusGeo = new THREE.TorusGeometry(TORUS_RING_RADIUS, TORUS_TUBE_RADIUS, 96, 256);
+    torusGeo.rotateX(-Math.PI / 2);
+    this.torusMesh = new THREE.Mesh(torusGeo, this.torusMaterial);
+    this.torusMesh.visible = false;
+    this.group.add(this.torusMesh);
 
     this.buildLabTableFrame();
+  }
+
+  public getSurface(): FieldSurface {
+    return this.surface;
+  }
+
+  /** Shows the lattice on the flat board or on the torus; the cells, phase and engine are untouched. */
+  public setSurface(surface: FieldSurface): void {
+    this.surface = surface;
+    const torus = surface === 'torus';
+    this.torusMesh.visible = torus;
+    for (const o of this.flatOnly) o.visible = !torus;
+    this.spaceGrid.position.y = torus ? -TORUS_TUBE_RADIUS - 4 : -2.2;
+  }
+
+  /** The mesh a pointer picks cells on: the visible surface. */
+  public get pickMesh(): THREE.Mesh {
+    return this.surface === 'torus' ? this.torusMesh : this.fieldMesh;
   }
 
   private createDataTexture(width: number, height: number, data: Uint8Array): THREE.DataTexture {
@@ -175,6 +232,7 @@ export class FieldRenderer {
     const slab = new THREE.Mesh(slabGeo, slabMat);
     slab.position.y = -0.92;
     this.group.add(slab);
+    this.flatOnly.push(slab);
 
     // Subtle neon torus axis rails (amber and cyan accents)
     const half = BOARD_WORLD_SIZE / 2 + 0.5;
@@ -190,6 +248,7 @@ export class FieldRenderer {
     );
     topStrip.position.set(0, 0.02, -half);
     this.group.add(topStrip);
+    this.flatOnly.push(topStrip);
 
     const bottomStrip = new THREE.Mesh(
       new THREE.BoxGeometry(BOARD_WORLD_SIZE + 1.2, edgeH, edgeThick),
@@ -197,6 +256,7 @@ export class FieldRenderer {
     );
     bottomStrip.position.set(0, 0.02, half);
     this.group.add(bottomStrip);
+    this.flatOnly.push(bottomStrip);
 
     const leftStrip = new THREE.Mesh(
       new THREE.BoxGeometry(edgeThick, edgeH, BOARD_WORLD_SIZE + 1.2),
@@ -204,6 +264,7 @@ export class FieldRenderer {
     );
     leftStrip.position.set(-half, 0.02, 0);
     this.group.add(leftStrip);
+    this.flatOnly.push(leftStrip);
 
     const rightStrip = new THREE.Mesh(
       new THREE.BoxGeometry(edgeThick, edgeH, BOARD_WORLD_SIZE + 1.2),
@@ -211,11 +272,12 @@ export class FieldRenderer {
     );
     rightStrip.position.set(half, 0.02, 0);
     this.group.add(rightStrip);
+    this.flatOnly.push(rightStrip);
 
     // Outer spatial reference grid (purely decorative stage framing)
-    const spaceGrid = new THREE.GridHelper(260, 26, 0x162238, 0x0d1524);
-    spaceGrid.position.y = -2.2;
-    this.group.add(spaceGrid);
+    this.spaceGrid = new THREE.GridHelper(260, 26, 0x162238, 0x0d1524);
+    this.spaceGrid.position.y = -2.2;
+    this.group.add(this.spaceGrid);
   }
 
   public resize(width: number, height: number): void {
@@ -327,6 +389,8 @@ export class FieldRenderer {
   public dispose(): void {
     this.texture.dispose();
     this.material.dispose();
+    this.torusMaterial.dispose();
     this.fieldMesh.geometry.dispose();
+    this.torusMesh.geometry.dispose();
   }
 }

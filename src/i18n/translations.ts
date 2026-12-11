@@ -16,7 +16,7 @@ export const TRANSLATIONS = {
     'unit.sps': 'steps/s',
 
     'cam.flat': 'Flat view',
-    'cam.3d': '3D camera',
+    'cam.3d': '3D torus',
     'cam.reset': 'Reset view',
 
     'time.heading': 'Time Control',
@@ -267,6 +267,7 @@ export const TRANSLATIONS = {
       'This is a discrete research workbench for reversible 2×2 Margolus automata, inspired by Zuse’s digital physics and Fredkin–Toffoli–Margolus reversible computation. The base rule (<code>1↔8, 2↔4, 6↔9</code>) is the exact lookup table of Margolus’s 1984 Billiard-Ball Model CA (with 2-cell tandem balls and stationary mixed-parity 2×2 walls). It does not model real-world elementary particles, gravity, or cosmology.',
     'about.creditsTitle': 'Credits',
     'about.creditsIdea': 'Experiment idea: <strong>Mike Shevchenko (mikhashev)</strong> — <a href="https://github.com/mikhashev" target="_blank" rel="noopener">github.com/mikhashev</a>',
+    'about.creditsTeam': 'Development and review: the AI agent team of <a href="https://github.com/mikhashev/dpc-messenger" target="_blank" rel="noopener">D-PC Messenger</a> (Ark, Johnny, Anti, Zcode and CC), working with Mike.',
     'about.creditsAgent':
       'Development assistance: agent <strong>@meatfucker_bot</strong> from public Telegram chat <a href="https://t.me/fuckup_chat" target="_blank" rel="noopener">@fuckup_chat</a> (chat &amp; agent owner <a href="https://t.me/superalesha" target="_blank" rel="noopener">@superalesha</a>).',
 
@@ -321,7 +322,7 @@ export const TRANSLATIONS = {
     'unit.sps': 'шаг/с',
 
     'cam.flat': 'Плоский вид',
-    'cam.3d': '3D-камера',
+    'cam.3d': '3D-тор',
     'cam.reset': 'Сброс вида',
 
     'time.heading': 'Ход времени',
@@ -572,6 +573,7 @@ export const TRANSLATIONS = {
       'Это исследовательский стенд для обратимых 2×2-автоматов Марголуса, вдохновлённый цифровой физикой Цузе и обратимыми вычислениями Фредкина–Тоффоли–Марголуса. Базовое правило (<code>1↔8, 2↔4, 6↔9</code>) является точной таблицей бильярдного клеточного автомата Марголуса 1984 года (с 2-клеточными шарами и неподвижными 2×2-зеркалами смешанной чётности). Оно не моделирует реальные элементарные частицы, гравитацию или космологию.',
     'about.creditsTitle': 'Авторы и благодарности',
     'about.creditsIdea': 'Идея эксперимента: <strong>Mike Shevchenko (mikhashev)</strong> — <a href="https://github.com/mikhashev" target="_blank" rel="noopener">github.com/mikhashev</a>',
+    'about.creditsTeam': 'Разработка и проверка: команда ИИ-агентов <a href="https://github.com/mikhashev/dpc-messenger" target="_blank" rel="noopener">D-PC Messenger</a> (Ark, Johnny, Anti, Zcode и CC) вместе с Mike.',
     'about.creditsAgent':
       'Помогал агент <strong>@meatfucker_bot</strong> из публичного Telegram-чата <a href="https://t.me/fuckup_chat" target="_blank" rel="noopener">@fuckup_chat</a> (владелец чата и агента <a href="https://t.me/superalesha" target="_blank" rel="noopener">@superalesha</a>).',
 
@@ -626,7 +628,7 @@ export const TRANSLATIONS = {
     'unit.sps': '步/秒',
 
     'cam.flat': '平面视图',
-    'cam.3d': '3D 视角',
+    'cam.3d': '3D 环面',
     'cam.reset': '重置视角',
 
     'time.heading': '时间控制',
@@ -876,6 +878,7 @@ export const TRANSLATIONS = {
       '这是一个面向可逆 2×2 Margolus 元胞自动机的离散物理实验台，受 Zuse 数字物理与 Fredkin–Toffoli–Margolus 可逆计算启发。基础规则 (<code>1↔8, 2↔4, 6↔9</code>) 正是 Margolus 1984 年台球模型元胞自动机 (BBM-CA) 的精确查找表（包含双细胞串联台球与混合奇偶性静止 2×2 反射壁）。该模型不声称模拟真实基本粒子、引力或宇宙学。',
     'about.creditsTitle': '致谢与署名',
     'about.creditsIdea': '实验构想：<strong>Mike Shevchenko (mikhashev)</strong> — <a href="https://github.com/mikhashev" target="_blank" rel="noopener">github.com/mikhashev</a>',
+    'about.creditsTeam': '开发与审查：<a href="https://github.com/mikhashev/dpc-messenger" target="_blank" rel="noopener">D-PC Messenger</a> 的 AI 智能体团队（Ark、Johnny、Anti、Zcode 和 CC）与 Mike 合作完成。',
     'about.creditsAgent':
       '开发协助：来自公开 Telegram 群组 <a href="https://t.me/fuckup_chat" target="_blank" rel="noopener">@fuckup_chat</a> 的智能体 <strong>@meatfucker_bot</strong>（群主及智能体所有者 <a href="https://t.me/superalesha" target="_blank" rel="noopener">@superalesha</a>）。',
 

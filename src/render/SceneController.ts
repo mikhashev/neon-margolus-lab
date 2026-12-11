@@ -83,6 +83,9 @@ export class SceneController {
 
   public setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
+    // The 3D view shows the lattice on the torus its wrapped edges make (Mike, team chat 106 of
+    // 2026-12-11: the tilted board did not show what a 3D view leads one to expect).
+    this.fieldRenderer.setSurface(mode === '3d' ? 'torus' : 'plane');
     if (mode === 'flat') {
       this.controls.enableRotate = false;
       this.controls.mouseButtons = {
@@ -108,7 +111,7 @@ export class SceneController {
         TWO: THREE.TOUCH.DOLLY_PAN,
       };
       this.controls.minPolarAngle = 0.08;
-      this.controls.maxPolarAngle = Math.PI * 0.45;
+      this.controls.maxPolarAngle = Math.PI * 0.85;
     }
     this.resetView();
   }
@@ -138,7 +141,7 @@ export class SceneController {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const hits = this.raycaster.intersectObject(this.fieldRenderer.fieldMesh, false);
+    const hits = this.raycaster.intersectObject(this.fieldRenderer.pickMesh, false);
     if (hits.length === 0 || !hits[0].uv) {
       return null;
     }
