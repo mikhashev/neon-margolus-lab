@@ -90,7 +90,7 @@ The blocks the first release needs move from `scripts/` into `src/core/sound/`: 
 
 ## To decide (Mike)
 
-**Three questions from the first draft**, where all three reviewers agreed with CC: the noise of the first release is pseudo-random noise of equal variance, not noise with the gas's spectrum; no MIDI files in the first release; the gas runs live in the browser, in a Web Worker, not precomputed. Mike asked for them with examples (team chat 62); they are set out in team chat 64.
+**Three questions from the first draft**, where all three reviewers agreed with CC: the noise of the first release is pseudo-random noise of equal variance, not noise with the gas's spectrum; no MIDI files in the first release; the gas runs live in the browser, in a Web Worker, not precomputed. Mike asked for them with examples (team chat 62); they are set out in team chat 63.
 
 ## Consequences
 
