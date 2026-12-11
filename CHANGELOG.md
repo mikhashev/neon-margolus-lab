@@ -3,6 +3,7 @@
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
 ## [Unreleased]
+- Without WebGL the page says so instead of staying blank (Mike, team chat 161 of 2026-12-11): `src/main.ts` checks for a WebGL context before the lab starts and shows, in English, Russian or Chinese, that the lab needs WebGL and how to turn it on; the controls, which would not work, are hidden. Starting the lab without the lattice view, so the tabs, the sound and the agent protocol work anyway, is its own board entry. `scripts/browser-sound-hash.ts --no-webgl` turns WebGL off to exercise its worker path: Chromium and Firefox give the three hashes of Node that way too.
 - The browser check of 2.7.0 failed in CI on Firefox: headless Firefox on the Linux runner has no WebGL, so the page cannot start and `window.NEON_AGENT` never appears (reproduced in the `mcr.microsoft.com/playwright:v1.66.0-noble` image: "WebGL creation failed"). `scripts/browser-sound-hash.ts` now sends the same request to the same built Web Worker directly when, and only when, a browser has no WebGL, and its line says so. In that image Chromium (through the page) and Firefox (through the worker) gave the three hashes of Node. The lab itself still does not start without WebGL, sound included.
 
 ## [2.7.0] — 2026-12-11

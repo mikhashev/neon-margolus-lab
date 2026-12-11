@@ -3,7 +3,7 @@
  * in Node, for both excitations (Mike, team chat 62-64 of 2026-12-11: Playwright with Chromium and
  * Firefox in CI; Safari is not covered and not claimed).
  *
- *   npm run build && node scripts/browser-sound-hash.ts [--browsers chromium,firefox]
+ *   npm run build && node scripts/browser-sound-hash.ts [--browsers chromium,firefox] [--no-webgl]
  *
  * Serves dist/ on a local port, calls renderNotes through window.NEON_AGENT in each browser (the
  * render runs in the page's Web Worker, as for a visitor) and compares every hash with the render of
@@ -82,6 +82,7 @@ async function main() {
   const arg = process.argv.indexOf('--browsers');
   const names = arg >= 0 ? process.argv[arg + 1].split(',') : ['chromium', 'firefox'];
   const types: Record<string, BrowserType> = { chromium, firefox };
+  const noWebGlFlag = process.argv.includes('--no-webgl');
 
   const expected = CASES.map((c) => renderNotes(c.input).pcmSha256);
   const site = await serve();
@@ -90,7 +91,14 @@ async function main() {
     for (const name of names) {
       const type = types[name];
       if (!type) throw new Error(`Unknown browser "${name}"; use chromium and/or firefox.`);
-      const browser = await type.launch();
+      // --no-webgl turns WebGL off, to exercise the worker path where a CI runner has none
+        const browser = await type.launch(
+          noWebGlFlag
+            ? name === 'chromium'
+              ? { args: ['--disable-3d-apis'] }
+              : { firefoxUserPrefs: { 'webgl.disabled': true } }
+            : {},
+        );
       try {
         const page = await browser.newPage();
         const errors: string[] = [];
@@ -99,7 +107,8 @@ async function main() {
         const appStarted = await page
           .waitForFunction(() => (window as unknown as { NEON_AGENT?: unknown }).NEON_AGENT !== undefined, null, { timeout: 30_000 })
           .then(() => true, () => false);
-        const noWebGl = !appStarted && errors.some((e) => /WebGL/.test(e));
+        // the page says it needs WebGL (src/main.ts), or an older build throws on it
+        const noWebGl = !appStarted && ((await page.$('.no-webgl')) !== null || errors.some((e) => /WebGL/.test(e)));
         if (!appStarted && !noWebGl) {
           failures += 1;
           console.log(`FAIL  ${name}: the page did not start: ${errors.join(' | ') || 'no window.NEON_AGENT after 30 s'}`);
