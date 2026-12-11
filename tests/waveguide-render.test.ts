@@ -71,6 +71,34 @@ describe('scripts/waveguide-render.ts', () => {
     expect(rms(held + 4000, held + 5000)).toBeLessThan(0.01 * rms(held - 1000, held));
   });
 
+  it('keeps a string note in tune within 1 cent from C2 to G6', () => {
+    // The delay was rounded to whole samples: -10 to +23 cents (Zcode, team chat 210 of 2026-12-10).
+    for (const pitch of [36, 43, 48, 55, 60, 64, 67, 71, 72, 76, 77, 79, 84, 91]) {
+      const note = { track: 0, channel: 0, pitch, velocity: 100, start: 0, end: 1 };
+      const p = RATE / noteFrequency(pitch);
+      const x = Array.from(stringVoice(note, excitation, 0).slice(4000, 4000 + 8192));
+      const r = (lag: number) => {
+        let s = 0;
+        for (let i = 0; i + lag < x.length; i += 1) s += x[i] * x[i + lag];
+        return s;
+      };
+      // ten periods at once, the peak found to a fraction of a sample by a parabola through it
+      const m = Math.min(10, Math.floor(4000 / p));
+      let lag = 0;
+      let best = -Infinity;
+      for (let l = Math.round(m * p - p / 3); l <= Math.round(m * p + p / 3); l += 1) {
+        const v = r(l);
+        if (v > best) {
+          best = v;
+          lag = l;
+        }
+      }
+      const [a, b, c] = [r(lag - 1), best, r(lag + 1)];
+      const period = (lag + (0.5 * (a - c)) / (a - 2 * b + c)) / m;
+      expect(Math.abs(1200 * Math.log2(p / period)), `MIDI ${pitch}`).toBeLessThan(1);
+    }
+  });
+
   it('sounds a reed note near its pitch', () => {
     const note = { track: 1, channel: 0, pitch: 57, velocity: 100, start: 0, end: 1 };
     const v = reedVoice(note, excitation, 0);

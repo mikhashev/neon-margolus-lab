@@ -30,10 +30,13 @@
  * from the boards' start state; --gas-size takes a larger lattice, whose own tone at rate / size lies
  * lower), standardised; note k takes its excitation from its own place in it.
  *
- * String voice: Karplus-Strong, a delay line of round(rate / f - 0.5) samples (the two-point average
- * adds half a sample), filled with the note's excitation scaled by its velocity; loss 0.996 per pass
- * while the key is down and 0.7 after it is released, so a released note falls to 1% within about
- * 13 passes (60 ms at 220 Hz); the voice ends 20 passes after the release.
+ * String voice: Karplus-Strong, a loop of rate / f samples: a delay of rate / f - 0.5 samples read
+ * through the third-order Lagrange fractional delay of the reed bore, and the two-point average,
+ * which adds the other half sample. A delay rounded to whole samples put notes from 10 cents flat to
+ * 23 cents sharp (Zcode, team chat 210-212 of 2026-12-10). The first round(rate / f - 0.5) samples
+ * are the note's excitation scaled by its velocity; loss 0.996 per pass while the key is down and 0.7
+ * after it is released, so a released note falls to 1% within about 13 passes (60 ms at 220 Hz); the
+ * voice ends 20 passes after the release.
  * Reed voice: the bore of scripts/waveguide-probe.ts (after Smith's PASP and the STK Clarinet) with
  * Smith's vibrato and the mouth pressure held for the note and released over 50 ms; --reed-output
  * bell takes the sound through the bell's highpass instead of the wave inside the bore. The mix is normalised to a peak of 0.9.
@@ -44,6 +47,7 @@ import {
   REED,
   RATE,
   gasExcitation,
+  lagrange3,
   noiseExcitation,
   reedBoreLoop,
   wav,
@@ -68,19 +72,22 @@ export function excitationOffset(k: number, need: number, length: number): numbe
 
 export function stringVoice(note: MidiNote, excitation: readonly number[], offset: number): Float64Array {
   const f = noteFrequency(note.pitch);
-  const n = Math.max(2, Math.round(RATE / f - 0.5));
+  const d = Math.max(2, RATE / f - 0.5);
+  const n = Math.max(2, Math.round(d));
+  const l = Math.floor(d - 1);
+  const [h0, h1, h2, h3] = lagrange3(d - l);
   const held = Math.round((note.end - note.start) * RATE);
   const total = held + 20 * n;
-  const line = new Float64Array(n);
   const gain = note.velocity / 127;
-  for (let i = 0; i < n; i += 1) line[i] = gain * excitation[offset + i];
   const out = new Float64Array(total);
-  let prev = line[n - 1];
+  const at = (j: number) => (j >= 0 ? out[j] : 0);
+  let previous = 0;
   for (let i = 0; i < total; i += 1) {
-    const y = line[i % n];
-    out[i] = y;
-    line[i % n] = (i < held ? 0.996 : 0.7) * 0.5 * (y + prev);
-    prev = y;
+    // the output delayed by d, then averaged with the one before it
+    const delayed = h0 * at(i - l) + h1 * at(i - l - 1) + h2 * at(i - l - 2) + h3 * at(i - l - 3);
+    const loss = i - n < held ? 0.996 : 0.7;
+    out[i] = (i < n ? gain * excitation[offset + i] : 0) + loss * 0.5 * (delayed + previous);
+    previous = delayed;
   }
   return out;
 }
