@@ -263,14 +263,16 @@
           <button type="button" class="tab-btn active" data-mobile-tab="controls" data-i18n="tab.controls">Controls</button>
           <button type="button" class="tab-btn" data-mobile-tab="rule" data-i18n="tab.rule">Rule</button>
           <button type="button" class="tab-btn" data-mobile-tab="snapshots" data-i18n="tab.snapshots">Snapshots</button>
+          <button type="button" class="tab-btn" data-mobile-tab="sound" data-i18n="tab.sound">Sound</button>
           <button type="button" class="tab-btn" data-mobile-tab="agent" data-i18n="tab.agent">Agent API</button>
           <button type="button" class="tab-btn" data-mobile-tab="about" data-i18n="tab.about">About</button>
         </nav>
 
         <aside class="panel panel-right">
-          <div class="tabs four-tabs" role="tablist">
+          <div class="tabs five-tabs" role="tablist">
             <button type="button" class="tab-btn active" data-tab="rule" data-i18n="tab.rule">Rule</button>
             <button type="button" class="tab-btn" data-tab="snapshots" data-i18n="tab.snapshots">Snapshots</button>
+            <button type="button" class="tab-btn" data-tab="sound" data-i18n="tab.sound">Sound</button>
             <button type="button" class="tab-btn" data-tab="agent" data-i18n="tab.agent">Agent API</button>
             <button type="button" class="tab-btn" data-tab="about" data-i18n="tab.about">About</button>
           </div>
@@ -429,6 +431,48 @@
                 Import JSON
               </button>
               <div id="import-error" class="error-box hidden"></div>
+            </section>
+          </div>
+
+          <div id="tab-sound" class="tab-panel">
+            <section class="card">
+              <div class="card-header">
+                <h2 data-i18n="sound.heading">Sound from the gas</h2>
+              </div>
+              <p class="hint-text" data-i18n="sound.hint">
+                Play up to 8 notes on a clavichord model excited by the HPP gas count of the boards, or by noise. The same input gives the same PCM hash in every browser.
+              </p>
+              <div class="field-group">
+                <label for="input-sound-notes" data-i18n="sound.notesLabel">Notes: MIDI numbers, up to 8, played in turn (60 = middle C)</label>
+                <input id="input-sound-notes" type="text" value="60 64 67 72 67 64 60" data-agent-id="sound-notes" />
+              </div>
+              <div class="field-group">
+                <label for="select-sound-length" data-i18n="sound.lengthLabel">Note length</label>
+                <select id="select-sound-length">
+                  <option value="0.25">0.25 s</option>
+                  <option value="0.5" selected>0.5 s</option>
+                  <option value="1">1 s</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="select-sound-excitation" data-i18n="sound.excitationLabel">Excitation</label>
+                <select id="select-sound-excitation">
+                  <option value="gas" data-i18n="sound.excGas" selected>HPP gas, 64×64 (the boards' count)</option>
+                  <option value="noise" data-i18n="sound.excNoise">Noise (xorshift32)</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="input-sound-seed" data-i18n="sound.seedLabel">Seed (decimal or 0x hex, not 0)</label>
+                <input id="input-sound-seed" type="text" value="0x2545f491" />
+              </div>
+              <button id="btn-sound-render" type="button" class="btn btn-primary full-width" data-i18n="sound.renderBtn" data-agent-id="sound-render">
+                Render and play
+              </button>
+              <audio id="sound-audio" class="sound-audio hidden" controls></audio>
+              <p id="sound-result" class="hint-text mono" aria-live="polite"></p>
+              <p class="hint-text" data-i18n="sound.disclaimer">
+                A clavichord model after Välimäki, Laurson and Erkut (2003), excited by a toy lattice gas: not a recording. The lab certifies the hash, not the timbre.
+              </p>
             </section>
           </div>
 

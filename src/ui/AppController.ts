@@ -48,6 +48,9 @@ import { SceneController, type CameraMode } from '../render/SceneController.ts';
 import { BlockInspectorView } from './BlockInspectorView.ts';
 import { RuleEditorView, type RuleEditorMode } from './RuleEditorView.ts';
 import { SimWorkerClient } from '../workers/SimWorkerClient.ts';
+import { RATE as SOUND_RATE } from '../core/sound/excitation.ts';
+import { MAX_NOTES } from '../core/sound/render.ts';
+import { pcmToWav } from './pcmWav.ts';
 
 type PointerTool = 'inspect' | 'draw' | 'erase';
 
@@ -209,6 +212,14 @@ export class AppController {
   private btnMeasurePhysics = byId<HTMLButtonElement>('btn-measure-physics');
   private btnMeasureDiffusion = byId<HTMLButtonElement>('btn-measure-diffusion');
   private btnMeasureLoschmidt = byId<HTMLButtonElement>('btn-measure-loschmidt');
+  private inputSoundNotes = byId<HTMLInputElement>('input-sound-notes');
+  private selectSoundLength = byId<HTMLSelectElement>('select-sound-length');
+  private selectSoundExcitation = byId<HTMLSelectElement>('select-sound-excitation');
+  private inputSoundSeed = byId<HTMLInputElement>('input-sound-seed');
+  private btnSoundRender = byId<HTMLButtonElement>('btn-sound-render');
+  private soundAudio = byId<HTMLAudioElement>('sound-audio');
+  private soundResult = byId<HTMLElement>('sound-result');
+  private soundUrl: string | null = null;
   private physicsResultEl = byId<HTMLElement>('physics-result');
 
   private badgeReversible = byId<HTMLElement>('badge-reversible');
@@ -803,6 +814,7 @@ export class AppController {
     this.btnMeasurePhysics.addEventListener('click', () => void this.handleUiPhysics('snapshot'));
     this.btnMeasureDiffusion.addEventListener('click', () => void this.handleUiPhysics('diffusion'));
     this.btnMeasureLoschmidt.addEventListener('click', () => void this.handleUiPhysics('loschmidt'));
+    this.btnSoundRender.addEventListener('click', () => void this.handleSoundRender());
 
     // Right panel tabs
     document
@@ -1351,6 +1363,55 @@ export class AppController {
     this.btnMeasurePhysics.disabled = disabled;
     this.btnMeasureDiffusion.disabled = disabled;
     this.btnMeasureLoschmidt.disabled = disabled;
+  }
+
+  /** The Sound tab (ADR-005): notes in turn, one length, velocity 100, rendered in the worker. */
+  private async handleSoundRender(): Promise<void> {
+    const showError = (code: string, message: string) => {
+      this.soundResult.textContent = i18n.t('sound.error', { code, message });
+    };
+    const pitches = this.inputSoundNotes.value.split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (pitches.length < 1 || pitches.length > MAX_NOTES || pitches.some((p) => !Number.isInteger(p) || p < 0 || p > 127)) {
+      showError('E_SOUND_NOTES', i18n.t('sound.badNotes'));
+      return;
+    }
+    const rawSeed = this.inputSoundSeed.value.trim();
+    const seed = /^0x[0-9a-f]+$/i.test(rawSeed) ? Number.parseInt(rawSeed.slice(2), 16) : Number(rawSeed);
+    if (!Number.isInteger(seed) || seed < 1 || seed > 0xffffffff) {
+      showError('E_SOUND_SEED', i18n.t('sound.badSeed'));
+      return;
+    }
+    const length = Number(this.selectSoundLength.value) || 0.5;
+    const excitation = this.selectSoundExcitation.value === 'noise' ? 'noise' : 'gas';
+    const notes = pitches.map((pitch, i) => ({ pitch, velocity: 100, start: i * length, end: (i + 1) * length }));
+    this.btnSoundRender.disabled = true;
+    this.soundResult.textContent = i18n.t('sound.rendering');
+    try {
+      const sound = await this.simWorker.runRenderNotes({ instrument: 'clavichord', excitation, seed, notes });
+      if (this.soundUrl) URL.revokeObjectURL(this.soundUrl);
+      const wav = pcmToWav(sound.pcm, SOUND_RATE);
+      this.soundUrl = URL.createObjectURL(new Blob([wav.buffer as ArrayBuffer], { type: 'audio/wav' }));
+      this.soundAudio.src = this.soundUrl;
+      this.soundAudio.classList.remove('hidden');
+      let text = i18n.t('sound.result', {
+        hash: sound.pcmSha256.slice(0, 16),
+        secs: (sound.sampleCount / SOUND_RATE).toFixed(2),
+        clipped: sound.clippedCount,
+      });
+      if (sound.periodicShare !== null) {
+        text += i18n.t('sound.resultShare', { share: (100 * sound.periodicShare).toFixed(1) });
+      }
+      this.soundResult.textContent = text;
+      this.soundResult.title = sound.pcmSha256;
+      void this.soundAudio.play().catch(() => {
+        // the browser may refuse to play after the wait; the player's own button still works
+      });
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      showError(typeof code === 'string' ? code : 'E_EXECUTION_FAILED', err instanceof Error ? err.message : String(err));
+    } finally {
+      this.btnSoundRender.disabled = false;
+    }
   }
 
   private async handleUiPhysics(mode: 'snapshot' | 'diffusion' | 'loschmidt'): Promise<void> {

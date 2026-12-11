@@ -527,6 +527,14 @@ input[type='range'] {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.tabs.five-tabs {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.sound-audio {
+  width: 100%;
+}
+
 .tab-btn {
   appearance: none;
   border: none;

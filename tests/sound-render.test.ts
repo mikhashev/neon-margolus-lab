@@ -15,6 +15,7 @@ import {
   type RenderNotesInput,
 } from '../src/core/sound/render.ts';
 import { sha256Hex } from '../src/core/sound/sha256.ts';
+import { pcmToWav } from '../src/ui/pcmWav.ts';
 
 const NOTES = [
   { pitch: 64, velocity: 90, start: 0.5, end: 1 },
@@ -31,6 +32,20 @@ describe('src/core/sound/sha256.ts', () => {
       const bytes = new Uint8Array(n).map((_, i) => (i * 131 + 7) & 0xff);
       expect(sha256Hex(bytes), `length ${n}`).toBe(createHash('sha256').update(bytes).digest('hex'));
     }
+  });
+});
+
+describe('src/ui/pcmWav.ts', () => {
+  it('wraps the PCM bytes unchanged in a 16-bit mono WAV header at the given rate', () => {
+    const pcm = new Uint8Array([1, 2, 3, 4, 250, 255]);
+    const wav = pcmToWav(pcm, 46875);
+    const view = new DataView(wav.buffer);
+    expect(new TextDecoder().decode(wav.slice(0, 4))).toBe('RIFF');
+    expect(new TextDecoder().decode(wav.slice(8, 16))).toBe('WAVEfmt ');
+    expect(view.getUint32(4, true)).toBe(36 + pcm.length);
+    expect([view.getUint16(20, true), view.getUint16(22, true), view.getUint32(24, true), view.getUint32(28, true)]).toEqual([1, 1, 46875, 93750]);
+    expect([view.getUint16(32, true), view.getUint16(34, true), view.getUint32(40, true)]).toEqual([2, 16, 6]);
+    expect(Array.from(wav.slice(44))).toEqual(Array.from(pcm));
   });
 });
 
