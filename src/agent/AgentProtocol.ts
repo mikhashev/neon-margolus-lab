@@ -2,7 +2,13 @@ import { modeIndicesProblem } from '../core/physics.ts';
 import { CANONICAL_RULES, resolveRuleName, validateRule } from '../core/rules.ts';
 import { ImportValidationError } from '../core/serialization.ts';
 import { RATE as SOUND_SAMPLE_RATE } from '../core/sound/excitation.ts';
-import { SoundError, checkRenderInput, type RenderNotesInput, type RenderNotesResult } from '../core/sound/render.ts';
+import {
+  MAX_INCLUDED_PCM_SECS,
+  SoundError,
+  checkRenderInput,
+  type RenderNotesInput,
+  type RenderNotesResult,
+} from '../core/sound/render.ts';
 import {
   type BuildSubmissionInput,
   type BuiltSubmissionBundle,
@@ -395,7 +401,7 @@ export const AGENT_PROTOCOL_SCHEMA = {
     trackComponents:
       '{ deltaSteps?: 1..64 (default 2), connectivity?: 4|8 (default 4), maxMatchDistance?: number >= 1 } — non-mutating equal-mass toroidal connected-component tracker returning per-cluster dx, dy, vx, vy, px, py and totalTrackedMomentum',
     renderNotes:
-      '{ instrument?: "clavichord" (default), excitation: "gas"|"noise", seed: integer 1..4294967295, notes: Array<{ pitch: integer 0..127, velocity: integer 1..127, start: seconds, end: seconds }> (1..8 notes, 0 <= start < end <= 10), includePcm?: boolean (default false) } — sound (usesCurrentField: false, ADR-005): renders the notes on a clavichord waveguide model excited by the 64x64 hpp_gas local particle count from the boards\' start state (seed) or by xorshift32 noise, to canonical 16-bit PCM at 46,875 Hz; returns soundVersion, pcmSha256 (SHA-256 of the PCM bytes, the same in every engine), sampleCount, sampleRate, clippedCount, periodicShare (gas only) and, with includePcm, pcmBase64. A model built from published sources, not a recording; whether it sounds like a clavichord is not certified',
+      '{ instrument?: "clavichord" (default), excitation: "gas"|"noise", seed: integer 1..4294967295, notes: Array<{ pitch: integer 0..127, velocity: integer 1..127, start: seconds, end: seconds }> (1..2048 notes, 0 <= start < end <= 240: a whole piece from a MIDI file), includePcm?: boolean (default false; only for notes that end by 10 s, else E_SOUND_PCM_TOO_LONG) } — sound (usesCurrentField: false, ADR-005): renders the notes on a clavichord waveguide model excited by the 64x64 hpp_gas local particle count from the boards\' start state (seed) or by xorshift32 noise, to canonical 16-bit PCM at 46,875 Hz; returns soundVersion, pcmSha256 (SHA-256 of the PCM bytes, built to be the same in every engine; checked in Chromium, Firefox and Node), sampleCount, sampleRate, clippedCount, periodicShare (gas only) and, with includePcm, pcmBase64. A model built from published sources, not a recording; whether it sounds like a clavichord is not certified',
   },
 };
 
@@ -1634,14 +1640,21 @@ export class AgentBridge {
             seed: cmd.seed,
             notes: cmd.notes,
           };
+          let lastEnd = 0;
           try {
-            checkRenderInput(input);
+            lastEnd = checkRenderInput(input).reduce((a, n) => Math.max(a, n.end), 0);
           } catch (e) {
             if (e instanceof SoundError) throw new AgentProtocolError(e.code, e.message);
             throw new AgentProtocolError('E_SOUND_NOTES', 'Field "notes" must be an array of { pitch, velocity, start, end }.');
           }
           if (cmd.includePcm !== undefined && typeof cmd.includePcm !== 'boolean') {
             throw new AgentProtocolError('E_INVALID_TYPE', 'Field "includePcm" must be a boolean.');
+          }
+          if (cmd.includePcm && lastEnd > MAX_INCLUDED_PCM_SECS) {
+            throw new AgentProtocolError(
+              'E_SOUND_PCM_TOO_LONG',
+              `includePcm returns the PCM only for notes that end by ${MAX_INCLUDED_PCM_SECS} s; these end at ${lastEnd} s. Render without includePcm: pcmSha256 identifies the sound.`,
+            );
           }
           const sound = await this.host.renderNotes(input);
           return {

@@ -49,7 +49,12 @@ import { BlockInspectorView } from './BlockInspectorView.ts';
 import { RuleEditorView, type RuleEditorMode } from './RuleEditorView.ts';
 import { SimWorkerClient } from '../workers/SimWorkerClient.ts';
 import { RATE as SOUND_RATE } from '../core/sound/excitation.ts';
-import { MAX_NOTES } from '../core/sound/render.ts';
+import type { SoundNote } from '../core/sound/clavichord.ts';
+import { parseMidi } from '../core/sound/midi.ts';
+import { MAX_RENDER_NOTES, MAX_RENDER_SECS } from '../core/sound/render.ts';
+
+/** Notes typed by hand on the Sound tab, played in turn; a MIDI file may carry up to MAX_RENDER_NOTES. */
+const MAX_TYPED_NOTES = 8;
 import { pcmToWav } from './pcmWav.ts';
 
 type PointerTool = 'inspect' | 'draw' | 'erase';
@@ -220,6 +225,11 @@ export class AppController {
   private soundAudio = byId<HTMLAudioElement>('sound-audio');
   private soundResult = byId<HTMLElement>('sound-result');
   private soundUrl: string | null = null;
+  private inputSoundMidi = byId<HTMLInputElement>('input-sound-midi');
+  private soundMidiInfo = byId<HTMLElement>('sound-midi-info');
+  private btnSoundMidiClear = byId<HTMLButtonElement>('btn-sound-midi-clear');
+  /** The notes of the loaded MIDI file; null plays the typed notes. */
+  private soundMidiNotes: SoundNote[] | null = null;
   private physicsResultEl = byId<HTMLElement>('physics-result');
 
   private badgeReversible = byId<HTMLElement>('badge-reversible');
@@ -815,6 +825,8 @@ export class AppController {
     this.btnMeasureDiffusion.addEventListener('click', () => void this.handleUiPhysics('diffusion'));
     this.btnMeasureLoschmidt.addEventListener('click', () => void this.handleUiPhysics('loschmidt'));
     this.btnSoundRender.addEventListener('click', () => void this.handleSoundRender());
+    this.inputSoundMidi.addEventListener('change', () => void this.handleSoundMidi());
+    this.btnSoundMidiClear.addEventListener('click', () => this.clearSoundMidi());
 
     // Right panel tabs
     document
@@ -1365,13 +1377,50 @@ export class AppController {
     this.btnMeasureLoschmidt.disabled = disabled;
   }
 
-  /** The Sound tab (ADR-005): notes in turn, one length, velocity 100, rendered in the worker. */
+  /**
+   * A MIDI file on the Sound tab (ADR-005, second release): its notes, in time order, that end within
+   * MAX_RENDER_SECS and fit in MAX_RENDER_NOTES; zero-length notes are left out. What is left out is said.
+   */
+  private async handleSoundMidi(): Promise<void> {
+    const file = this.inputSoundMidi.files?.[0];
+    if (!file) return;
+    try {
+      const midi = parseMidi(new Uint8Array(await file.arrayBuffer()));
+      const playable = midi.notes
+        .filter((n) => n.end > n.start && n.end <= MAX_RENDER_SECS)
+        .map((n) => ({ pitch: n.pitch, velocity: Math.min(127, Math.max(1, n.velocity)), start: n.start, end: n.end }));
+      const notes = playable.slice(0, MAX_RENDER_NOTES);
+      if (notes.length === 0) throw new Error(i18n.t('sound.midiEmpty'));
+      this.soundMidiNotes = notes;
+      const secs = notes.reduce((a, n) => Math.max(a, n.end), 0);
+      let info = i18n.t('sound.midiInfo', { name: file.name, notes: notes.length, secs: secs.toFixed(1) });
+      const dropped = midi.notes.length - notes.length;
+      if (dropped > 0) info += i18n.t('sound.midiCut', { dropped, secs: MAX_RENDER_SECS, max: MAX_RENDER_NOTES });
+      this.soundMidiInfo.textContent = info;
+      this.btnSoundMidiClear.classList.remove('hidden');
+    } catch (err) {
+      this.clearSoundMidi();
+      this.soundMidiInfo.textContent = i18n.t('sound.midiBad', { message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  private clearSoundMidi(): void {
+    this.soundMidiNotes = null;
+    this.inputSoundMidi.value = '';
+    this.soundMidiInfo.textContent = '';
+    this.btnSoundMidiClear.classList.add('hidden');
+  }
+
+  /** The Sound tab (ADR-005): typed notes in turn, one length, velocity 100, or a MIDI file; rendered in the worker. */
   private async handleSoundRender(): Promise<void> {
     const showError = (code: string, message: string) => {
       this.soundResult.textContent = i18n.t('sound.error', { code, message });
     };
     const pitches = this.inputSoundNotes.value.split(/[\s,;]+/).filter(Boolean).map(Number);
-    if (pitches.length < 1 || pitches.length > MAX_NOTES || pitches.some((p) => !Number.isInteger(p) || p < 0 || p > 127)) {
+    if (
+      !this.soundMidiNotes &&
+      (pitches.length < 1 || pitches.length > MAX_TYPED_NOTES || pitches.some((p) => !Number.isInteger(p) || p < 0 || p > 127))
+    ) {
       showError('E_SOUND_NOTES', i18n.t('sound.badNotes'));
       return;
     }
@@ -1383,7 +1432,7 @@ export class AppController {
     }
     const length = Number(this.selectSoundLength.value) || 0.5;
     const excitation = this.selectSoundExcitation.value === 'noise' ? 'noise' : 'gas';
-    const notes = pitches.map((pitch, i) => ({ pitch, velocity: 100, start: i * length, end: (i + 1) * length }));
+    const notes = this.soundMidiNotes ?? pitches.map((pitch, i) => ({ pitch, velocity: 100, start: i * length, end: (i + 1) * length }));
     this.btnSoundRender.disabled = true;
     this.soundResult.textContent = i18n.t('sound.rendering');
     try {

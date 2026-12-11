@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { audificationCounts } from '../scripts/audification.ts';
 import { gasExcitation as scriptGas } from '../scripts/waveguide-probe.ts';
 import { render as scriptRender } from '../scripts/waveguide-render.ts';
 import { gasCounts, gasExcitation, noiseExcitation, standardise } from '../src/core/sound/excitation.ts';
+import { parseMidi } from '../src/core/sound/midi.ts';
 import {
+  CLAIMED_SOUND_LIMITS,
+  MAX_RENDER_NOTES,
   PCM_SCALE,
   SOUND_VERSION,
   SoundError,
@@ -121,11 +125,37 @@ describe('src/core/sound/render.ts (ADR-005 D3, D4)', () => {
     refuse({ seed: 0 }, 'E_SOUND_SEED');
     refuse({ seed: 1.5 }, 'E_SOUND_SEED');
     refuse({ notes: [] }, 'E_SOUND_NOTES');
-    refuse({ notes: Array(9).fill(NOTES[0]) }, 'E_SOUND_NOTES');
+    refuse({ notes: Array(MAX_RENDER_NOTES + 1).fill(NOTES[0]) }, 'E_SOUND_NOTES');
     refuse({ notes: [{ pitch: 128, velocity: 90, start: 0, end: 1 }] }, 'E_SOUND_NOTE');
     refuse({ notes: [{ pitch: 60, velocity: 0, start: 0, end: 1 }] }, 'E_SOUND_NOTE');
     refuse({ notes: [{ pitch: 60, velocity: 90, start: 1, end: 1 }] }, 'E_SOUND_NOTE');
-    refuse({ notes: [{ pitch: 60, velocity: 90, start: 0, end: 10.5 }] }, 'E_SOUND_NOTE');
+    refuse({ notes: [{ pitch: 60, velocity: 90, start: 0, end: 240.5 }] }, 'E_SOUND_NOTE');
     refuse({ notes: [{ pitch: 60, velocity: 90, start: 0, end: Number.POSITIVE_INFINITY }] }, 'E_SOUND_NOTE');
+  });
+
+  it('keeps a catalogue sound within 64 notes and 10 s, and a render within 2048 notes and 240 s', () => {
+    const notes = (n: number, end: number) => Array.from({ length: n }, () => ({ pitch: 60, velocity: 90, start: 0, end }));
+    expect(checkRenderInput({ ...GAS, notes: notes(64, 10) }, CLAIMED_SOUND_LIMITS)).toHaveLength(64);
+    expect(() => checkRenderInput({ ...GAS, notes: notes(65, 1) }, CLAIMED_SOUND_LIMITS)).toThrow(/E_SOUND_NOTES/);
+    expect(() => checkRenderInput({ ...GAS, notes: notes(1, 10.5) }, CLAIMED_SOUND_LIMITS)).toThrow(/E_SOUND_NOTE/);
+    expect(checkRenderInput({ ...GAS, notes: notes(MAX_RENDER_NOTES, 240) })).toHaveLength(MAX_RENDER_NOTES);
+  });
+
+  it('renders more than 8 notes past 10 s, and the first notes keep their excitation (soundVersion 1 unchanged)', () => {
+    const long = Array.from({ length: 12 }, (_, i) => ({ pitch: 48 + i, velocity: 90, start: 1.2 * i, end: 1.2 * i + 0.9 }));
+    const r = renderNotes({ instrument: 'clavichord', excitation: 'noise', seed: 7, notes: long });
+    expect(r.sampleCount).toBe(Math.round((1.2 * 11 + 0.9 + 5) * 46875));
+    expect(r.soundVersion).toBe('1');
+  }, 30_000);
+});
+
+describe('src/core/sound/midi.ts', () => {
+  it('reads both scores of docs/sound/scores into notes the render accepts', () => {
+    for (const [file, count] of [['bach_wtk1_prelude1.mid', 549], ['bach_air_bwv1068_strings_own.mid', 973]] as const) {
+      const midi = parseMidi(new Uint8Array(readFileSync(`docs/sound/scores/${file}`)));
+      expect(midi.notes).toHaveLength(count);
+      const notes = midi.notes.map((n) => ({ pitch: n.pitch, velocity: n.velocity, start: n.start, end: n.end }));
+      expect(checkRenderInput({ ...GAS, notes })).toHaveLength(count);
+    }
   });
 });

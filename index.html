@@ -440,11 +440,17 @@
                 <h2 data-i18n="sound.heading">Sound from the gas</h2>
               </div>
               <p class="hint-text" data-i18n="sound.hint">
-                Play up to 8 notes on a clavichord model excited by the HPP gas count of the boards, or by noise. The same input gives the same PCM hash in every browser.
+                Play up to 8 typed notes, or a whole MIDI file, on a clavichord model excited by the HPP gas count of the boards, or by noise. The same input gives the same PCM hash, checked in Chromium and Firefox.
               </p>
               <div class="field-group">
                 <label for="input-sound-notes" data-i18n="sound.notesLabel">Notes: MIDI numbers, up to 8, played in turn (60 = middle C)</label>
                 <input id="input-sound-notes" type="text" value="60 64 67 72 67 64 60" data-agent-id="sound-notes" />
+              </div>
+              <div class="field-group">
+                <label for="input-sound-midi" data-i18n="sound.midiLabel">Or a MIDI file: the whole piece, up to 240 s and 2048 notes</label>
+                <input id="input-sound-midi" type="file" accept=".mid,.midi,audio/midi" data-agent-id="sound-midi" />
+                <p id="sound-midi-info" class="hint-text" aria-live="polite"></p>
+                <button id="btn-sound-midi-clear" type="button" class="btn hidden" data-i18n="sound.midiClear">Play the typed notes instead</button>
               </div>
               <div class="field-group">
                 <label for="select-sound-length" data-i18n="sound.lengthLabel">Note length</label>

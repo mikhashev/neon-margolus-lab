@@ -505,7 +505,10 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
     expect(await code({ excitation: 'pink', seed: 7, notes })).toBe('E_SOUND_EXCITATION');
     expect(await code({ instrument: 'piano', excitation: 'noise', seed: 7, notes })).toBe('E_SOUND_INSTRUMENT');
     expect(await code({ excitation: 'noise', seed: 7 })).toBe('E_SOUND_NOTES');
-    expect(await code({ excitation: 'noise', seed: 7, notes: [{ pitch: 60, velocity: 90, start: 0, end: 11 }] })).toBe('E_SOUND_NOTE');
+    expect(await code({ excitation: 'noise', seed: 7, notes: [{ pitch: 60, velocity: 90, start: 0, end: 241 }] })).toBe('E_SOUND_NOTE');
+    expect(await code({ excitation: 'noise', seed: 7, notes: [{ pitch: 60, velocity: 90, start: 10, end: 11 }], includePcm: true })).toBe(
+      'E_SOUND_PCM_TOO_LONG',
+    );
     expect(await code({ excitation: 'noise', seed: 7, notes, includePcm: 'yes' })).toBe('E_INVALID_TYPE');
     expect(AGENT_PROTOCOL_SCHEMA.operationScopes.renderNotes).toEqual({ scope: 'sound', usesCurrentField: false });
   }, 30_000);

@@ -1,5 +1,5 @@
 /**
- * The render of the first sound release (ADR-005 D1, D3.4, D4): up to 8 notes on the clavichord, excited
+ * The render of ADR-005 (D1, D3.4, D4): notes on the clavichord, excited
  * by the gas or by noise from a seed, to canonical PCM and its SHA-256. The same function runs in the
  * browser's Web Worker and in the verifier, so a submitted sound can be rendered again byte for byte.
  */
@@ -9,8 +9,18 @@ import { sha256Hex } from './sha256.ts';
 
 /** Changes whenever a change to this module changes the output bytes (ADR-005 D3.5). */
 export const SOUND_VERSION = '1';
-export const MAX_NOTES = 8;
-export const MAX_NOTE_END_SECS = 10;
+/**
+ * Limits of a render in the browser and through `renderNotes`: a whole Bach piece from a MIDI file
+ * (Mike, team chat 140 and 144 of 2026-12-11; the amendment of ADR-005). A render's cost is the gas
+ * (1.8 s, whatever the notes) plus about 3 ms of clavichord a note.
+ */
+export const MAX_RENDER_NOTES = 2048;
+export const MAX_RENDER_SECS = 240;
+/** Limits of a sound attached to a catalogue record, `claimed.sound` (the same amendment). */
+export const MAX_CLAIMED_SOUND_NOTES = 64;
+export const MAX_CLAIMED_SOUND_SECS = 10;
+/** `renderNotes` returns the PCM itself (`includePcm`) only for notes that end by then: 15 s are 1.4 MB. */
+export const MAX_INCLUDED_PCM_SECS = 10;
 /** The sound rings this long after the last note ends (the soundbox response). */
 export const TAIL_SECS = 5;
 /** Full scale of the canonical PCM: a sample x becomes round(x * PCM_SCALE) (ADR-005 D3.4). */
@@ -48,8 +58,16 @@ export class SoundError extends Error {
   }
 }
 
-/** The input checks of ADR-005 D4; returns the notes in canonical order. */
-export function checkRenderInput(input: RenderNotesInput): SoundNote[] {
+export interface SoundLimits {
+  notes: number;
+  secs: number;
+}
+
+export const RENDER_LIMITS: SoundLimits = { notes: MAX_RENDER_NOTES, secs: MAX_RENDER_SECS };
+export const CLAIMED_SOUND_LIMITS: SoundLimits = { notes: MAX_CLAIMED_SOUND_NOTES, secs: MAX_CLAIMED_SOUND_SECS };
+
+/** The input checks of ADR-005 D4 under the given limits; returns the notes in canonical order. */
+export function checkRenderInput(input: RenderNotesInput, limits: SoundLimits = RENDER_LIMITS): SoundNote[] {
   if (input.instrument !== 'clavichord') throw new SoundError('E_SOUND_INSTRUMENT', 'the only instrument is "clavichord".');
   if (input.excitation !== 'gas' && input.excitation !== 'noise') {
     throw new SoundError('E_SOUND_EXCITATION', 'the excitation must be "gas" or "noise".');
@@ -58,16 +76,16 @@ export function checkRenderInput(input: RenderNotesInput): SoundNote[] {
     throw new SoundError('E_SOUND_SEED', 'the seed must be an integer 0 to 4294967295.');
   }
   if (input.seed === 0) throw new SoundError('E_SOUND_SEED', 'seed 0 makes xorshift32 stand still; use another.');
-  if (!Array.isArray(input.notes) || input.notes.length < 1 || input.notes.length > MAX_NOTES) {
-    throw new SoundError('E_SOUND_NOTES', `between 1 and ${MAX_NOTES} notes.`);
+  if (!Array.isArray(input.notes) || input.notes.length < 1 || input.notes.length > limits.notes) {
+    throw new SoundError('E_SOUND_NOTES', `between 1 and ${limits.notes} notes.`);
   }
   for (const [i, n] of input.notes.entries()) {
     const bad = (why: string) => new SoundError('E_SOUND_NOTE', `note ${i}: ${why}.`);
     if (!Number.isInteger(n.pitch) || n.pitch < 0 || n.pitch > 127) throw bad('pitch must be an integer 0-127');
     if (!Number.isInteger(n.velocity) || n.velocity < 1 || n.velocity > 127) throw bad('velocity must be an integer 1-127');
     if (!Number.isFinite(n.start) || !Number.isFinite(n.end)) throw bad('start and end must be finite');
-    if (!(n.start >= 0 && n.start < n.end && n.end <= MAX_NOTE_END_SECS)) {
-      throw bad(`need 0 <= start < end <= ${MAX_NOTE_END_SECS} s`);
+    if (!(n.start >= 0 && n.start < n.end && n.end <= limits.secs)) {
+      throw bad(`need 0 <= start < end <= ${limits.secs} s`);
     }
   }
   return input.notes
@@ -105,8 +123,8 @@ export function canonicalPcm(mix: Float64Array): { pcm: Uint8Array; clippedCount
   return { pcm, clippedCount };
 }
 
-export function renderNotes(input: RenderNotesInput): RenderNotesResult {
-  const notes = checkRenderInput(input);
+export function renderNotes(input: RenderNotesInput, limits: SoundLimits = RENDER_LIMITS): RenderNotesResult {
+  const notes = checkRenderInput(input, limits);
   const exc = excitation(input.excitation, input.seed);
   if (exc.length !== EXCITATION_SAMPLES) throw new SoundError('E_SOUND_EXCITATION', 'wrong excitation length.');
   const { pcm, clippedCount } = canonicalPcm(renderMix(notes, exc));
