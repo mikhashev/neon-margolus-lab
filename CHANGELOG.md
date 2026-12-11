@@ -3,6 +3,7 @@
 All notable releases of **Neon — Reversible Margolus Cellular Automaton Lab** are documented here.
 
 ## [Unreleased]
+- The browser check of 2.7.0 failed in CI on Firefox: headless Firefox on the Linux runner has no WebGL, so the page cannot start and `window.NEON_AGENT` never appears (reproduced in the `mcr.microsoft.com/playwright:v1.66.0-noble` image: "WebGL creation failed"). `scripts/browser-sound-hash.ts` now sends the same request to the same built Web Worker directly when, and only when, a browser has no WebGL, and its line says so. In that image Chromium (through the page) and Firefox (through the worker) gave the three hashes of Node. The lab itself still does not start without WebGL, sound included.
 
 ## [2.7.0] — 2026-12-11
 ### A Sound in the Catalogue, a Whole Piece in the Browser
