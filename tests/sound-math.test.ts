@@ -104,8 +104,9 @@ describe('src/core/sound/math.ts (ADR-005 D3)', () => {
   });
 });
 
-// The allow-list of ADR-005 D3.1: in src/core/sound/ (every file, subfolders too) only these Math members,
-// no `**`, and imports only from inside the folder (a module elsewhere could bring its own Math.exp).
+// The allow-list of ADR-005 D3.1: in src/core/sound/ (every file, subfolders too) and in every module those
+// files import, directly or not, only these Math members and no `**`; no package imports (a module
+// elsewhere could bring its own Math.exp). `import type` brings no code and is not followed.
 const ALLOWED_MATH = new Set(['floor', 'round', 'trunc', 'abs', 'min', 'max', 'sign', 'imul', 'sqrt', 'PI']);
 
 /** The source with string literals and comments blanked, so neither hides nor fakes code. */
@@ -161,14 +162,31 @@ describe('the operations allowed in src/core/sound/ (ADR-005 D3.1)', () => {
     expect(violations("const s = 'Math.exp ** 2'; const r = Math.round(1.5); // Math.exp")).toEqual([]);
   });
 
-  for (const file of files) {
-    it(`${path.relative(dir, file)} uses only allowed Math members, no **, and imports only from the folder`, () => {
+  for (const file of reachableFrom(files)) {
+    it(`${path.relative(process.cwd(), file)} uses only allowed Math members and no **`, () => {
       expect(violations(fs.readFileSync(file, 'utf8'))).toEqual([]);
     });
   }
 });
 
-/** What breaks the allow-list in `source`: each Math use that is not Math.<allowed>, `**`, outside imports. */
+/** The given files and every module they import at run time, transitively; a package import is refused. */
+function reachableFrom(roots: string[]): string[] {
+  const seen = new Set<string>();
+  const queue = [...roots];
+  while (queue.length) {
+    const file = queue.pop() as string;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = fs.readFileSync(file, 'utf8');
+    for (const m of source.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;]*?from\s*['"]([^'"]+)['"]/gm)) {
+      if (!m[1].startsWith('.')) throw new Error(`${file}: imports the package ${m[1]}`);
+      queue.push(path.resolve(path.dirname(file), m[1]));
+    }
+  }
+  return [...seen].sort();
+}
+
+/** What breaks the allow-list in `source`: each Math use that is not Math.<allowed>, and `**`. */
 function violations(source: string): string[] {
   const code = codeOnly(source);
   const found: string[] = [];
@@ -176,8 +194,5 @@ function violations(source: string): string[] {
     if (!m[2] || !ALLOWED_MATH.has(m[2]) || /\s/.test(m[1] ?? '')) found.push(m[0]);
   }
   if (code.includes('**')) found.push('**');
-  for (const m of source.matchAll(/^\s*import[^;]*?from\s*['"]([^'"]+)['"]/gm)) {
-    if (!m[1].startsWith('./')) found.push(`import from ${m[1]}`);
-  }
   return found;
 }

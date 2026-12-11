@@ -29,6 +29,7 @@
  * (hardware/rtl/nml_board_scan.v, margolus_scan.v) reads its rule when a step starts, so the whole
  * suite runs from one bitstream; its lines are checked with --width 64 --height 64.
  */
+import { boardStartCells } from '../src/core/boardStart.ts';
 import fs from 'node:fs';
 import { MargolusEngine } from '../src/core/engine.ts';
 import { computeInverseRule, resolveRuleName } from '../src/core/rules.ts';
@@ -50,20 +51,8 @@ export const DEFAULT_BOARD_RUN: BoardRunOptions = {
   rule: 'hpp_gas',
 };
 
-/** The start state the board draws: cell i is the lowest bit of xorshift32 after i + 1 draws. */
-export function boardStartCells(width: number, height: number, seed: number): Uint8Array {
-  const cells = new Uint8Array(width * height);
-  let x = seed >>> 0;
-  for (let i = 0; i < cells.length; i += 1) {
-    x ^= x << 13;
-    x >>>= 0;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    x >>>= 0;
-    cells[i] = x & 1;
-  }
-  return cells;
-}
+// The boards' start state lives in src/core so the sound code can use it (ADR-005 D2).
+export { boardStartCells };
 
 function hashOf(engine: MargolusEngine): string {
   return computeStateHash(engine.width, engine.height, engine.nextPhase, engine.rule, engine.cells).replace(

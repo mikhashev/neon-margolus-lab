@@ -1,0 +1,116 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { audificationCounts } from '../scripts/audification.ts';
+import { gasExcitation as scriptGas } from '../scripts/waveguide-probe.ts';
+import { render as scriptRender } from '../scripts/waveguide-render.ts';
+import { gasCounts, gasExcitation, noiseExcitation, standardise } from '../src/core/sound/excitation.ts';
+import {
+  PCM_SCALE,
+  SOUND_VERSION,
+  SoundError,
+  canonicalPcm,
+  checkRenderInput,
+  renderMix,
+  renderNotes,
+  type RenderNotesInput,
+} from '../src/core/sound/render.ts';
+import { sha256Hex } from '../src/core/sound/sha256.ts';
+
+const NOTES = [
+  { pitch: 64, velocity: 90, start: 0.5, end: 1 },
+  { pitch: 60, velocity: 100, start: 0, end: 0.5 },
+  { pitch: 67, velocity: 80, start: 1, end: 1.6 },
+];
+const GAS: RenderNotesInput = { instrument: 'clavichord', excitation: 'gas', seed: 0x2545f491, notes: NOTES };
+
+describe('src/core/sound/sha256.ts', () => {
+  it('gives the FIPS 180-4 digests and agrees with node:crypto on every padding length', () => {
+    expect(sha256Hex(new Uint8Array())).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    expect(sha256Hex(new TextEncoder().encode('abc'))).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    for (const n of [1, 55, 56, 63, 64, 65, 119, 1000, 70000]) {
+      const bytes = new Uint8Array(n).map((_, i) => (i * 131 + 7) & 0xff);
+      expect(sha256Hex(bytes), `length ${n}`).toBe(createHash('sha256').update(bytes).digest('hex'));
+    }
+  });
+});
+
+describe('src/core/sound/excitation.ts', () => {
+  it('draws the same gas counts as scripts/audification.ts, the boards’ stream', () => {
+    const want = audificationCounts({
+      rule: 'hpp_gas', width: 64, height: 64, seed: 0x2545f491, phase: 0,
+      region: { x: 0, y: 0, width: 16, height: 16 }, samples: 20000,
+    }).counts;
+    expect(Array.from(gasCounts(0x2545f491, 20000))).toEqual(want);
+  });
+
+  it('refuses a constant series instead of dividing by a zero deviation', () => {
+    expect(() => standardise([3, 3, 3])).toThrow(/E_EXCITATION_CONSTANT/);
+    expect(() => noiseExcitation(0, 100)).toThrow(/E_EXCITATION_CONSTANT/);
+  });
+});
+
+describe('src/core/sound/render.ts (ADR-005 D3, D4)', () => {
+  it('renders the fixed input to the pinned PCM hash, the same on every run (soundVersion 1)', () => {
+    expect(SOUND_VERSION).toBe('1');
+    const a = renderNotes(GAS);
+    expect(a.pcmSha256).toBe('b49795aae9317a86724357a81c487bf4e6f13b246d3d1eb65e89a38ec2e60675');
+    expect(a.sampleCount).toBe(309375); // (1.6 s + 5 s) at 46,875
+    expect(a.clippedCount).toBe(0);
+    expect(a.periodicShare).toBeCloseTo(0.3, 3);
+    expect(sha256Hex(a.pcm)).toBe(a.pcmSha256);
+    const noise = renderNotes({ ...GAS, excitation: 'noise', seed: 7 });
+    expect(noise.pcmSha256).toBe('9fa2c47487e4281d59b4b7dbfeeb553629a14032610f64b81260e8094d094cfc');
+    expect(noise.periodicShare).toBeNull();
+  }, 60_000);
+
+  it('does not depend on the order the notes are given in', () => {
+    const shuffled = checkRenderInput({ ...GAS, notes: [NOTES[2], NOTES[0], NOTES[1]] });
+    expect(shuffled).toEqual(checkRenderInput(GAS));
+  });
+
+  it('matches the script chain it replaces to within rounding (ADR-005 D3.6)', () => {
+    // The scripts call Math.exp, Math.cos and ** where the module uses its own functions and literals.
+    const notes = checkRenderInput(GAS);
+    const mine = renderMix(notes, gasExcitation(GAS.seed));
+    const theirs = scriptRender(notes.map((n) => ({ ...n, track: 0, channel: 0 })), new Set(), scriptGas(468750, 64), 'clavichord');
+    expect(mine.length).toBe(theirs.length);
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < mine.length; i += 1) {
+      num += (mine[i] - theirs[i]) * (mine[i] - theirs[i]);
+      den += theirs[i] * theirs[i];
+    }
+    expect(Math.sqrt(num / den)).toBeLessThan(1e-12);
+  }, 60_000);
+
+  it('writes canonical PCM: round(x * 8192) clamped, clipped samples counted, runaway refused', () => {
+    const { pcm, clippedCount } = canonicalPcm(new Float64Array([0, 1 / PCM_SCALE, -0.5 / PCM_SCALE, 3.99, 4.5, -5]));
+    const view = new DataView(pcm.buffer);
+    expect([0, 1, 2, 3, 4, 5].map((i) => view.getInt16(i * 2, true))).toEqual([0, 1, 0, 32686, 32767, -32768]);
+    expect(clippedCount).toBe(2);
+    expect(() => canonicalPcm(new Float64Array([0, Number.NaN]))).toThrow(/E_SOUND_RUNAWAY/);
+    expect(() => canonicalPcm(new Float64Array([2e6]))).toThrow(/E_SOUND_RUNAWAY/);
+  });
+
+  it('refuses bad input with a code and renders nothing', () => {
+    const refuse = (patch: Partial<RenderNotesInput>, code: string) => {
+      try {
+        checkRenderInput({ ...GAS, ...patch } as RenderNotesInput);
+        throw new Error('accepted');
+      } catch (e) {
+        expect(e instanceof SoundError ? e.code : String(e)).toBe(code);
+      }
+    };
+    refuse({ instrument: 'piano' as 'clavichord' }, 'E_SOUND_INSTRUMENT');
+    refuse({ excitation: 'pink' as 'gas' }, 'E_SOUND_EXCITATION');
+    refuse({ seed: 0 }, 'E_SOUND_SEED');
+    refuse({ seed: 1.5 }, 'E_SOUND_SEED');
+    refuse({ notes: [] }, 'E_SOUND_NOTES');
+    refuse({ notes: Array(9).fill(NOTES[0]) }, 'E_SOUND_NOTES');
+    refuse({ notes: [{ pitch: 128, velocity: 90, start: 0, end: 1 }] }, 'E_SOUND_NOTE');
+    refuse({ notes: [{ pitch: 60, velocity: 0, start: 0, end: 1 }] }, 'E_SOUND_NOTE');
+    refuse({ notes: [{ pitch: 60, velocity: 90, start: 1, end: 1 }] }, 'E_SOUND_NOTE');
+    refuse({ notes: [{ pitch: 60, velocity: 90, start: 0, end: 10.5 }] }, 'E_SOUND_NOTE');
+    refuse({ notes: [{ pitch: 60, velocity: 90, start: 0, end: Number.POSITIVE_INFINITY }] }, 'E_SOUND_NOTE');
+  });
+});
