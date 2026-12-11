@@ -89,6 +89,15 @@ The blocks the first release needs move from `scripts/` into `src/core/sound/`: 
 4. **`MAX_SOUND_CELL_STEPS`** for the CI budget of D4, set from the first render measured on a CI runner, and **`claimed.sound`** for the submission field of D5.
 5. **The three first-draft questions** (team chat 63–64), as all three reviewers and CC recommended: (a) the noise of the first release is pseudo-random noise of equal variance (`noiseExcitation`); noise with the gas's spectrum belongs to the separate study of whether the gas is audibly worth it; (b) notes only, up to 8; MIDI files up to 10 s in the second release; (c) the gas runs live in the browser, in a Web Worker, not precomputed.
 
+## Amendment of 2026-12-11: the second release
+
+Mike, team chat 140 and 144–145 of 2026-12-11, after Zcode (137), Anti (141) and CC (135, 143). The text above stays as accepted; where it disagrees, this section holds.
+
+1. **Limits, split by use** (changes D1 item 2, the first bullet of D4, and decision 5b, "notes only, up to 8"). A render in the browser and through `renderNotes` takes up to 2048 notes ending by 240 s: a whole piece from a MIDI file, which the Sound tab reads into notes (`src/core/sound/midi.ts`). A sound attached to a record, `claimed.sound`, takes up to 64 notes ending by 10 s. Notes typed on the Sound tab stay at 8. Measured before the change (Node 24, CC, team chat 143): the whole Prelude BWV 846, 549 notes over 145 s, renders its notes in 1.5 s after the 1.8 s of gas; the Air, 973 notes over 185 s, in 3.0 s, with 438 samples clipped at the fixed scale of D3.4. Earlier inputs render to the same bytes, since a note's excitation offset depends only on its index, so `soundVersion` stays 1. `includePcm` returns the PCM only for notes ending by 10 s (`E_SOUND_PCM_TOO_LONG`).
+2. **Whole pieces in the catalogue are a later step.** The notes of the Air are 53 KB of JSON, close to a GitHub Issue's 65,536 characters with the rest of the record, so a whole piece needs a compact form of the notes, its own decision and its own review (Mike, team chat 144: "да хочу целые пьесы в каталоге").
+3. **The relay refuses every record with a sound**, gas or noise, before any work, with `E_SOUND_NOT_ALLOWED_ON_RELAY` (Mike, team chat 145, code (a)): noise costs no cell-steps, but rendering the notes takes more than the free plan's 10 ms of CPU (Anti, team chat 141). `submitExperiment` refuses a sound with the same code; `buildSubmission` takes one.
+4. **`MAX_SOUND_CELL_STEPS` = 2,000,000,000** (Mike, team chat 145, (a)): one gas excitation, 468,750 × 64 × 64 = 1,920,000,000 cell-steps, and 80,000,000 for the rest of the record. Records with `claimed.sound` run in the Issue job under the class `sound`, whose report gives the runner time; the constant is re-set from the first measured runs.
+
 ## Consequences
 
 - The first release lets a visitor make a sound the lab can replay, and gives the showreels of team chat 36 and 43 something to send people to.

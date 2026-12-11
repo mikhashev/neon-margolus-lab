@@ -3,7 +3,7 @@
  * `AGENT_PROTOCOL_VERSION`; it lives in `src/core/` so the verifier can check a record's
  * `labVersion` against it without importing the agent layer (AGENTS.md section 2).
  */
-export const LAB_VERSION = '2.6.0';
+export const LAB_VERSION = '2.7.0';
 
 const SEMVER_REGEX = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 

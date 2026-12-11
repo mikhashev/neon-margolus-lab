@@ -67,7 +67,7 @@ The CLI exits `0` when the run and its checks pass, `1` on an error, and `2` whe
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.6.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.7.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
