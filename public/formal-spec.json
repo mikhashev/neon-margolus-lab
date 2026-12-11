@@ -5,7 +5,7 @@
   "leanVersion": "4.36.0",
   "mathlibFree": true,
   "oracleBinaryName": "margolus-oracle",
-  "formalSpecHash": "d7bb77e3c62d14e4a4991d5ba799858b536c75d914a7d9de0f11d49ce6c9a3aa",
+  "formalSpecHash": "02a4009f81ae001533f64bc1993bc0dd28c096243c86ad2fc58d3f69a024b31e",
   "sorryCount": 0,
   "customAxioms": [],
   "allowedAxioms": [
@@ -221,6 +221,69 @@
     },
     {
       "name": "NeonCore.hppGasRule_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.blockPartner_blockPartner",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForward_phase1_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForward_phase1_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_phase1_colSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_phase1_rowSum",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_width_colSum_phase1",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_height_rowSum_phase1",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_column_period_anyPhase",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_row_period_anyPhase",
       "axioms": [
         "propext",
         "Quot.sound"

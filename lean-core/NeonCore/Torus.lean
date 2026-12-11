@@ -910,4 +910,110 @@ theorem hppGasRule_rowSum (bx by_ : Nat) (n : Nat) (s : State bx by_)
         else twoStepPartnerIter (n / 2) (blockPartner y)) :=
   stepForwardN_rowSum hppGasRule_swapsRowPairSums n s hs y
 
+/-! ### Starting from phase 1 (Mike, team chat 29 of 2026-12-11) -/
+
+-- The other column of a block's column, taken twice, is the column itself.
+theorem blockPartner_blockPartner {bx : Nat} (x : Fin (2 * (bx + 1))) :
+    blockPartner (blockPartner x) = x := by
+  apply Fin.ext
+  simp only [blockPartner]
+  rcases Nat.mod_two_eq_zero_or_one x.val with hx | hx
+  · have h1 : ¬ (x.val + 1) % 2 = 0 := by omega
+    simp only [hx, h1, ite_true, ite_false]
+    omega
+  · have h0 : ¬ x.val % 2 = 0 := by omega
+    have h1 : (x.val - 1) % 2 = 0 := by omega
+    simp only [h0, h1, ite_true, ite_false]
+    omega
+
+-- One step from phase 1 moves every column sum to the other column of its shifted block.
+theorem stepForward_phase1_colSum {bx by_ : Nat} {r : Rule} (hr : SwapsColumnPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = true) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForward r s).grid x = colSum s.grid (oddPartner x) := by
+  rcases s with ⟨g, p, sc⟩
+  dsimp only at hs
+  subst hs
+  exact applyPartition_true_colSum hr g x
+
+theorem stepForward_phase1_rowSum {bx by_ : Nat} {r : Rule} (hr : SwapsRowPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = true) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForward r s).grid y = rowSum s.grid (oddPartner y) := by
+  rcases s with ⟨g, p, sc⟩
+  dsimp only at hs
+  subst hs
+  exact applyPartition_true_rowSum hr g y
+
+-- The closed form from phase 1: the first step is a phase-1 step, after which the phase-0 form
+-- applies to the remaining `n` steps.
+theorem stepForwardN_phase1_colSum {bx by_ : Nat} {r : Rule} (hr : SwapsColumnPairSums r)
+    (n : Nat) (s : State bx by_) (hs : s.nextPhase = true) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForwardN r (n + 1) s).grid x =
+      colSum s.grid (oddPartner (if n % 2 = 0 then twoStepPartnerIter (n / 2) x
+        else twoStepPartnerIter (n / 2) (blockPartner x))) := by
+  have hs1 : (stepForward r s).nextPhase = false := by simp [stepForward, hs]
+  show colSum (stepForwardN r n (stepForward r s)).grid x = _
+  rw [stepForwardN_colSum hr n (stepForward r s) hs1 x]
+  exact stepForward_phase1_colSum hr s hs _
+
+theorem stepForwardN_phase1_rowSum {bx by_ : Nat} {r : Rule} (hr : SwapsRowPairSums r)
+    (n : Nat) (s : State bx by_) (hs : s.nextPhase = true) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForwardN r (n + 1) s).grid y =
+      rowSum s.grid (oddPartner (if n % 2 = 0 then twoStepPartnerIter (n / 2) y
+        else twoStepPartnerIter (n / 2) (blockPartner y))) := by
+  have hs1 : (stepForward r s).nextPhase = false := by simp [stepForward, hs]
+  show rowSum (stepForwardN r n (stepForward r s)).grid y = _
+  rw [stepForwardN_rowSum hr n (stepForward r s) hs1 y]
+  exact stepForward_phase1_rowSum hr s hs _
+
+-- After `2 * bx + 1` steps from phase 0 a line takes its sum from `twoStepPartnerIter bx` of its
+-- block partner; one more phase-1 step before them closes the circle.
+private theorem oddPartner_twoStepPartnerIter_blockPartner {bx : Nat} (x : Fin (2 * (bx + 1))) :
+    oddPartner (twoStepPartnerIter bx (blockPartner x)) = x := by
+  have hp : twoStepPartnerIter (bx + 1) (blockPartner x) = blockPartner x :=
+    twoStepPartnerIter_period (blockPartner x)
+  have h2 : blockPartner (oddPartner (twoStepPartnerIter bx (blockPartner x))) =
+      blockPartner x := hp
+  have h3 := congrArg blockPartner h2
+  rwa [blockPartner_blockPartner, blockPartner_blockPartner] at h3
+
+-- From phase 1, too, every column sum returns to its column after as many steps as the torus
+-- is wide, for every state of every even torus.
+theorem stepForwardN_width_colSum_phase1 {bx by_ : Nat} {r : Rule} (hr : SwapsColumnPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = true) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForwardN r (2 * (bx + 1)) s).grid x = colSum s.grid x := by
+  have hn : stepForwardN r (2 * (bx + 1)) s = stepForwardN r (2 * bx + 1 + 1) s :=
+    congrArg (fun n => stepForwardN r n s) (by omega)
+  rw [hn, stepForwardN_phase1_colSum hr (2 * bx + 1) s hs x]
+  have h1 : ¬ (2 * bx + 1) % 2 = 0 := by omega
+  have h2 : (2 * bx + 1) / 2 = bx := by omega
+  simp only [h1, h2, ite_false]
+  rw [oddPartner_twoStepPartnerIter_blockPartner]
+
+theorem stepForwardN_height_rowSum_phase1 {bx by_ : Nat} {r : Rule} (hr : SwapsRowPairSums r)
+    (s : State bx by_) (hs : s.nextPhase = true) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForwardN r (2 * (by_ + 1)) s).grid y = rowSum s.grid y := by
+  have hn : stepForwardN r (2 * (by_ + 1)) s = stepForwardN r (2 * by_ + 1 + 1) s :=
+    congrArg (fun n => stepForwardN r n s) (by omega)
+  rw [hn, stepForwardN_phase1_rowSum hr (2 * by_ + 1) s hs y]
+  have h1 : ¬ (2 * by_ + 1) % 2 = 0 := by omega
+  have h2 : (2 * by_ + 1) / 2 = by_ := by omega
+  simp only [h1, h2, ite_false]
+  rw [oddPartner_twoStepPartnerIter_blockPartner]
+
+-- For HPP-GAS, from either phase: every column sum returns after W steps and every row sum
+-- after H steps, for every state of every even torus.
+theorem hppGasRule_column_period_anyPhase {bx by_ : Nat}
+    (s : State bx by_) (x : Fin (2 * (bx + 1))) :
+    colSum (stepForwardN hppGasRule (2 * (bx + 1)) s).grid x = colSum s.grid x := by
+  cases hs : s.nextPhase
+  · exact stepForwardN_width_colSum hppGasRule_swapsColumnPairSums s hs x
+  · exact stepForwardN_width_colSum_phase1 hppGasRule_swapsColumnPairSums s hs x
+
+theorem hppGasRule_row_period_anyPhase {bx by_ : Nat}
+    (s : State bx by_) (y : Fin (2 * (by_ + 1))) :
+    rowSum (stepForwardN hppGasRule (2 * (by_ + 1)) s).grid y = rowSum s.grid y := by
+  cases hs : s.nextPhase
+  · exact stepForwardN_height_rowSum hppGasRule_swapsRowPairSums s hs y
+  · exact stepForwardN_height_rowSum_phase1 hppGasRule_swapsRowPairSums s hs y
+
 end NeonCore
