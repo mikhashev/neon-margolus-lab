@@ -129,6 +129,7 @@ export function parseMidi(bytes: Uint8Array): MidiFile {
     trackNames[t] = '';
     while (p < end) {
       tick += vlq();
+      need(1);
       let b = bytes[p];
       if (b & 0x80) {
         status = b;

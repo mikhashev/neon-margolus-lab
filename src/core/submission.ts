@@ -63,10 +63,10 @@ export const MAX_CI_CELL_STEPS = 50_000_000;
  */
 export const MAX_ENSEMBLE_CELL_STEPS = 250_000_000;
 /**
- * ADR-005 D4: a record with a sound (`claimed.sound`) is verified in CI under its own class. One gas
- * excitation is 468,750 steps of the 64x64 lattice (SOUND_GAS_CELL_STEPS, 1.92e9); the rest of the
- * record gets 80e6, more than the submission class. Re-set from the first render on a CI runner
- * (Mike, team chat 145 of 2026-12-11).
+ * ADR-005 D4: a record whose sound is excited by the gas is verified in CI under its own class. The
+ * gas is 468,750 steps of the 64x64 lattice (SOUND_GAS_CELL_STEPS, 1.92e9); the rest of the record
+ * is still held to MAX_CI_CELL_STEPS (verifySubmission checks it apart), so the class pays for the
+ * gas only. Re-set from the first render on a CI runner (Mike, team chat 145 of 2026-12-11).
  */
 export const MAX_SOUND_CELL_STEPS = 2_000_000_000;
 /** Cell-steps of one gas excitation (ADR-005 D3.3); a noise excitation costs none. */
@@ -120,16 +120,15 @@ function hasGasSound(candidate: unknown): boolean {
   );
 }
 
-/**
- * The class a verification runs under: the caller's, or else the record's own (recordComputeClass),
- * so that an ensemble is never held to the single-submission limit (ADR-002 D4).
- */
-
 /** True when `candidate` carries a sound, `claimed.sound` (ADR-005 D5): CI renders it, the relay never does. */
 export function hasClaimedSound(candidate: unknown): boolean {
   return isPlainObject(candidate) && isPlainObject(candidate.claimed) && candidate.claimed.sound !== undefined;
 }
 
+/**
+ * The class a verification runs under: the caller's, or else the record's own (recordComputeClass),
+ * so that an ensemble is never held to the single-submission limit (ADR-002 D4).
+ */
 export function resolveComputeClass(candidate: unknown, options?: VerifySubmissionOptions): ComputeClass {
   if (options?.computeClass !== undefined) return options.computeClass;
   return recordComputeClass(candidate);
