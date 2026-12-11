@@ -1,0 +1,40 @@
+name: Sound hash in Chromium and Firefox
+
+# ADR-005 D1: the same notes give the same pcmSha256 in Chromium, in Firefox and in Node, for both
+# excitations, checked on every change (Mike, team chat 62-64 of 2026-12-11). Safari is not covered.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sound-browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium and Firefox for Playwright
+        run: npx playwright install --with-deps chromium firefox
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Render the same notes in Chromium, Firefox and Node
+        run: node scripts/browser-sound-hash.ts --browsers chromium,firefox
