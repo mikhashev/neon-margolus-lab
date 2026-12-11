@@ -31,11 +31,17 @@
  *    response; its level SOUNDBOX_GAIN and the knock's KNOCK_GAIN were raised by about 17 dB after the
  *    layers were heard apart (team chat 183-184);
  *  - the gas excitation is low-pass filtered, one pole, its cut-off rising with velocity from
- *    EXCITATION_CUTOFF_LOW to EXCITATION_CUTOFF_HIGH: raw gas noise is white, and a white attack term
- *    made the clicks of team chat 183 (Smith, Physical Audio Signal Processing, on Karplus-Strong:
- *    "usually in practice the white noise is lowpass filtered", and the cut-off "gives an effective
- *    dynamic level control"); it also fades in over EXCITATION_FADE_SECS, since a recorded excitation
- *    starts from silence and a gas burst would start with a step;
+ *    EXCITATION_CUTOFF_LOW to EXCITATION_CUTOFF_HIGH, since the unfiltered attack term made the clicks
+ *    of team chat 183 (Smith, Physical Audio Signal Processing, on Karplus-Strong: "usually in practice
+ *    the white noise is lowpass filtered", and the cut-off "gives an effective dynamic level
+ *    control"). The raw gas is not white noise: on the 64x64 lattice 30% of its variance repeats at
+ *    the torus period, 58% of its power lies between 1 and 2 kHz, and its strongest line is 1464.8 Hz,
+ *    an octave of the torus tone (Zcode, team chat 211 of 2026-12-10; measured again for this note).
+ *    The excitation also fades in over EXCITATION_FADE_SECS, since a recorded excitation starts from
+ *    silence and a gas burst would start with a step;
+ *  - the tuning: the paper's clavichord was "tuned about a whole tone lower than the standard modern
+ *    tuning", A4 at 395 Hz, in the Werkmeister system (p. 71); the voice here is equal-tempered with A4
+ *    at 440 Hz (noteFrequency in scripts/midi.ts);
  *  - gc, gi, go, the detuning of S2 and the size of the pitch glide (1% at full velocity, about the
  *    2 Hz at 197.5 Hz of Figure 3) are picked values;
  *  - the paper's loop-filter values were measured at 44.1 kHz and are used here at RATE unchanged.
