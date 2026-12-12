@@ -138,10 +138,7 @@ describe('Audit regression tests (v1.3.0 fixes for all 10 review findings)', () 
     ctrl.selectSize = { value: '64' };
     ctrl.gridSizeBadge = { textContent: '64×64' };
     ctrl.loop = { isRunning: () => false, getDirection: () => 1 };
-    ctrl.scene = {
-      setGridSize: () => {},
-      fieldRenderer: { clearTrails: () => {}, syncFromEngine: () => {} },
-    };
+    ctrl.view = { setGridSize: () => {}, clearTrails: () => {}, syncFromEngine: () => {} };
     for (const name of ['setRunning', 'bumpBaseline', 'refreshStateUI', 'updatePresetDescription']) {
       ctrl[name] = () => {};
     }

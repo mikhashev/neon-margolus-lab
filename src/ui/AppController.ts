@@ -45,7 +45,8 @@ import type {
 } from '../core/types.ts';
 import { i18n, resolveInitialLocale } from '../i18n/i18n.ts';
 import type { TranslationKey } from '../i18n/translations.ts';
-import { SceneController, type CameraMode } from '../render/SceneController.ts';
+import { SceneController } from '../render/SceneController.ts';
+import { NoLatticeView, type CameraMode, type LatticeView } from '../render/LatticeView.ts';
 import { BlockInspectorView } from './BlockInspectorView.ts';
 import { RuleEditorView, type RuleEditorMode } from './RuleEditorView.ts';
 import { SimWorkerClient } from '../workers/SimWorkerClient.ts';
@@ -125,9 +126,47 @@ export function formatHypothesisVerdictLine(
   return { text, title };
 }
 
+/** True when this browser can create a WebGL context, which the drawing lattice view needs. */
+function hasWebGl(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The lattice view this browser can have (Mike, team chat 196 of 2026-12-12; Zcode, team chat 203):
+ * the WebGL one, or, without WebGL or when its context still cannot be created, one that draws
+ * nothing and leaves a note where the lattice would be. Everything else in the lab starts either way.
+ */
+function createLatticeView(container: HTMLElement, width: number, height: number): LatticeView {
+  if (hasWebGl()) {
+    try {
+      return new SceneController(container, width, height);
+    } catch (err) {
+      console.warn('The lattice view could not start; the lab runs without it.', err);
+      container.replaceChildren();
+    }
+  }
+  const note = document.createElement('div');
+  note.className = 'no-webgl';
+  note.setAttribute('role', 'note');
+  const title = document.createElement('h2');
+  title.dataset.i18n = 'app.noWebglTitle';
+  title.textContent = i18n.t('app.noWebglTitle');
+  const text = document.createElement('p');
+  text.dataset.i18n = 'app.noWebglText';
+  text.textContent = i18n.t('app.noWebglText');
+  note.append(title, text);
+  container.append(note);
+  return new NoLatticeView(note);
+}
+
 export class AppController {
   private engine: MargolusEngine;
-  private scene: SceneController;
+  private view: LatticeView;
   private loop: SimulationLoop;
   private inspector: BlockInspectorView;
   private ruleEditor: RuleEditorView;
@@ -300,7 +339,15 @@ export class AppController {
     applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
 
     const viewportContainer = byId<HTMLElement>('viewport-container');
-    this.scene = new SceneController(viewportContainer, this.engine.width, this.engine.height);
+    this.view = createLatticeView(viewportContainer, this.engine.width, this.engine.height);
+    if (!this.view.drawsLattice) {
+      // controls that act only on the drawn lattice are greyed rather than left looking alive (Zcode,
+      // team chat 203 item 3); setView still sets camera, grid and trails, and getState reports them
+      for (const control of [
+        this.btnCamFlat, this.btnCam3d, this.btnResetView, this.toolInspect, this.toolDraw, this.toolErase,
+        this.toggleBlockGrid, this.toggleTrails,
+      ]) control.disabled = true;
+    }
     this.inspector = new BlockInspectorView(byId<HTMLElement>('block-inspector-container'));
     this.ruleEditor = new RuleEditorView(byId<HTMLElement>('rule-editor-container'), {
       onSwapRuleOutput: (inputCode, targetOutputCode) =>
@@ -317,11 +364,11 @@ export class AppController {
       },
       onRender: (stepped, metrics) => {
         if (this.updateSoundGas()) {
-          this.scene.fieldRenderer.syncFromEngine(this.soundGas!.engine, true);
+          this.view.syncFromEngine(this.soundGas!.engine, true);
         } else {
-          this.scene.fieldRenderer.syncFromEngine(this.engine, stepped);
+          this.view.syncFromEngine(this.engine, stepped);
         }
-        this.scene.renderFrame();
+        this.view.renderFrame();
         this.updateSoundPicturePlayhead();
         this.updateTelemetry(metrics);
         if (stepped) {
@@ -353,8 +400,8 @@ export class AppController {
     this.refreshAttachSoundNote();
     this.refreshRuleUI();
     this.refreshStateUI(true);
-    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
-    this.scene.renderFrame();
+    this.view.syncFromEngine(this.engine, false);
+    this.view.renderFrame();
     this.loop.start();
 
     if (bootCfg.relayUrl) {
@@ -462,7 +509,7 @@ export class AppController {
             this.engine.stepBackward();
           }
         }
-        this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+        this.view.syncFromEngine(this.engine, true);
         this.refreshStateUI(false);
       },
       setDirection: (direction) => {
@@ -516,7 +563,7 @@ export class AppController {
         if (changed) {
           this.onManualCellEdit();
         } else {
-          this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+          this.view.syncFromEngine(this.engine, false);
           this.refreshStateUI(false);
         }
       },
@@ -528,9 +575,9 @@ export class AppController {
         this.params.preset = 'empty';
         this.selectPreset.value = 'empty';
         this.params.edited = true;
-        this.scene.fieldRenderer.clearTrails();
+        this.view.clearTrails();
         this.bumpBaseline(i18n.t('toast.resetState'));
-        this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+        this.view.syncFromEngine(this.engine, false);
         this.refreshStateUI(true);
       },
       setRule: (rule, allowNonReversible) => {
@@ -575,7 +622,7 @@ export class AppController {
         }
         this.selectedCell = { x, y };
         const info = this.engine.inspectBlockAtCell(x, y, phase ?? this.engine.nextPhase);
-        this.scene.fieldRenderer.setSelectedBlock(info);
+        this.view.setSelectedBlock(info);
         this.inspector.render(info);
         return info;
       },
@@ -609,7 +656,7 @@ export class AppController {
               'The field was replaced while measureTrajectory(restore: false) ran; its final state was not applied and the current field was kept. Run it again.',
             );
           }
-          this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+          this.view.syncFromEngine(this.engine, true);
           this.refreshStateUI(false);
         }
         return out.result;
@@ -649,15 +696,15 @@ export class AppController {
       },
       setView: (opts) => {
         if (opts.camera) this.setCameraMode(opts.camera);
-        if (opts.resetView) this.scene.resetView();
+        if (opts.resetView) this.view.resetView();
         if (opts.showBlockGrid !== undefined) {
           this.toggleBlockGrid.checked = opts.showBlockGrid;
-          this.scene.fieldRenderer.setShowBlockGrid(opts.showBlockGrid);
+          this.view.setShowBlockGrid(opts.showBlockGrid);
         }
         if (opts.trailsEnabled !== undefined) {
           this.toggleTrails.checked = opts.trailsEnabled;
-          this.scene.fieldRenderer.setTrailsEnabled(opts.trailsEnabled);
-          this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+          this.view.setTrailsEnabled(opts.trailsEnabled);
+          this.view.syncFromEngine(this.engine, false);
         }
       },
       setLanguage: (locale, persist) => this.changeLanguage(locale, persist),
@@ -733,19 +780,19 @@ export class AppController {
           if (dir === 1) this.engine.stepForward();
           else this.engine.stepBackward();
         }
-        this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+        this.view.syncFromEngine(this.engine, true);
         this.refreshStateUI(false);
       }
     }
     if (cfg.camera) this.setCameraMode(cfg.camera);
     if (cfg.showBlockGrid !== undefined) {
       this.toggleBlockGrid.checked = cfg.showBlockGrid;
-      this.scene.fieldRenderer.setShowBlockGrid(cfg.showBlockGrid);
+      this.view.setShowBlockGrid(cfg.showBlockGrid);
     }
     if (cfg.trailsEnabled !== undefined) {
       this.toggleTrails.checked = cfg.trailsEnabled;
-      this.scene.fieldRenderer.setTrailsEnabled(cfg.trailsEnabled);
-      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+      this.view.setTrailsEnabled(cfg.trailsEnabled);
+      this.view.syncFromEngine(this.engine, false);
     }
     if (cfg.autoplay) {
       this.setRunning(true);
@@ -827,7 +874,7 @@ export class AppController {
     // Camera
     this.btnCamFlat.addEventListener('click', () => this.setCameraMode('flat'));
     this.btnCam3d.addEventListener('click', () => this.setCameraMode('3d'));
-    this.btnResetView.addEventListener('click', () => this.scene.resetView());
+    this.btnResetView.addEventListener('click', () => this.view.resetView());
 
     // Tools
     this.toolInspect.addEventListener('click', () => this.setTool('inspect'));
@@ -835,11 +882,11 @@ export class AppController {
     this.toolErase.addEventListener('click', () => this.setTool('erase'));
 
     this.toggleBlockGrid.addEventListener('change', () => {
-      this.scene.fieldRenderer.setShowBlockGrid(this.toggleBlockGrid.checked);
+      this.view.setShowBlockGrid(this.toggleBlockGrid.checked);
     });
     this.toggleTrails.addEventListener('change', () => {
-      this.scene.fieldRenderer.setTrailsEnabled(this.toggleTrails.checked);
-      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+      this.view.setTrailsEnabled(this.toggleTrails.checked);
+      this.view.syncFromEngine(this.engine, false);
     });
 
     // Reversibility check & Statistical Physics readout
@@ -971,13 +1018,13 @@ export class AppController {
     });
 
     // Canvas pointer interactions
-    const canvas = this.scene.renderer.domElement;
+    const canvas = this.view.domElement;
     canvas.addEventListener('pointerdown', (ev) => this.handlePointerDown(ev));
     canvas.addEventListener('pointermove', (ev) => this.handlePointerMove(ev));
     window.addEventListener('pointerup', () => this.handlePointerUp());
     canvas.addEventListener('pointerleave', () => {
       this.hoverCell = null;
-      this.scene.fieldRenderer.setHoverCell(null, null);
+      this.view.setHoverCell(null, null);
       this.hudHover.textContent = i18n.t('hud.hoverEmpty');
     });
   }
@@ -1136,7 +1183,7 @@ export class AppController {
       }
       this.engine.stepBackward();
     }
-    this.scene.fieldRenderer.syncFromEngine(this.engine, true);
+    this.view.syncFromEngine(this.engine, true);
     this.refreshStateUI(true);
   }
 
@@ -1149,11 +1196,11 @@ export class AppController {
     this.params.edited = false;
     applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
 
-    this.scene.setGridSize(size, size);
-    this.scene.fieldRenderer.clearTrails();
+    this.view.setGridSize(size, size);
+    this.view.clearTrails();
     this.selectedCell = null;
     this.bumpBaseline(i18n.t('toast.newFieldSize'));
-    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.view.syncFromEngine(this.engine, false);
     this.refreshStateUI(true);
     this.gridSizeBadge.textContent = `${size}×${size}`;
   }
@@ -1164,15 +1211,15 @@ export class AppController {
     this.params.preset = this.selectPreset.value as PresetId;
     this.params.edited = false;
     applyPreset(this.engine, this.params.preset, this.params.seed, this.params.density);
-    this.scene.fieldRenderer.clearTrails();
+    this.view.clearTrails();
     this.selectedCell = null;
     this.bumpBaseline(i18n.t('toast.resetState'));
-    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.view.syncFromEngine(this.engine, false);
     this.refreshStateUI(true);
   }
 
   private setCameraMode(mode: CameraMode): void {
-    this.scene.setCameraMode(mode);
+    this.view.setCameraMode(mode);
     this.btnCamFlat.classList.toggle('active', mode === 'flat');
     this.btnCam3d.classList.toggle('active', mode === '3d');
   }
@@ -1187,7 +1234,7 @@ export class AppController {
 
   private syncOrbitLock(): void {
     const paintMode = this.activeTool === 'draw' || this.activeTool === 'erase';
-    this.scene.setOrbitEnabled(!paintMode || this.loop.isRunning());
+    this.view.setOrbitEnabled(!paintMode || this.loop.isRunning());
   }
 
   private handlePointerDown(ev: PointerEvent): void {
@@ -1197,7 +1244,7 @@ export class AppController {
       this.showToast(i18n.t('sound.gasPointer'));
       return;
     }
-    const cell = this.scene.pickCell(ev.clientX, ev.clientY);
+    const cell = this.view.pickCell(ev.clientX, ev.clientY);
     if (!cell) return;
 
     if (this.activeTool === 'inspect') {
@@ -1222,16 +1269,16 @@ export class AppController {
   }
 
   private handlePointerMove(ev: PointerEvent): void {
-    const cell = this.showingSoundGas ? null : this.scene.pickCell(ev.clientX, ev.clientY);
+    const cell = this.showingSoundGas ? null : this.view.pickCell(ev.clientX, ev.clientY);
     if (!cell) {
       this.hoverCell = null;
-      this.scene.fieldRenderer.setHoverCell(null, null);
+      this.view.setHoverCell(null, null);
       this.hudHover.textContent = i18n.t('hud.hoverEmpty');
       return;
     }
 
     this.hoverCell = cell;
-    this.scene.fieldRenderer.setHoverCell(cell.x, cell.y);
+    this.view.setHoverCell(cell.x, cell.y);
     const val = this.engine.getCell(cell.x, cell.y);
     this.hudHover.textContent = i18n.t('hud.hoverCell', { x: cell.x, y: cell.y, val });
 
@@ -1289,7 +1336,7 @@ export class AppController {
   private onManualCellEdit(): void {
     this.params.edited = true;
     this.bumpBaseline(i18n.t('toast.manualEdit'));
-    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.view.syncFromEngine(this.engine, false);
     this.refreshStateUI(false);
   }
 
@@ -1400,7 +1447,7 @@ export class AppController {
 
         this.reversibilityResultEl.textContent = `${result.message} ${massLine}${mismatchLine}`;
       }
-      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+      this.view.syncFromEngine(this.engine, false);
       this.refreshStateUI(false);
       return result;
     } finally {
@@ -1446,7 +1493,9 @@ export class AppController {
 
   private refreshSoundPictureNote(): void {
     if (!this.soundPic) return;
-    this.soundPictureNote.textContent = i18n.t(this.soundGas ? 'sound.gasNote' : 'sound.noiseNote');
+    // without a drawn lattice there is no view to show the gas on, so the note does not promise it
+    const key = !this.soundGas ? 'sound.noiseNote' : this.view.drawsLattice ? 'sound.gasNote' : 'sound.gasNoteNoView';
+    this.soundPictureNote.textContent = i18n.t(key);
   }
 
   /**
@@ -1458,24 +1507,25 @@ export class AppController {
     const audio = this.soundAudio;
     // only while the sound actually plays: paused, the view is the lab's field again, so a step or an
     // edit made then is seen (Zcode, team chat 181)
-    const show = this.soundGas !== null && !audio.paused && !audio.ended && !this.loop.isRunning();
+    const show =
+      this.view.drawsLattice && this.soundGas !== null && !audio.paused && !audio.ended && !this.loop.isRunning();
     if (show) {
       const gas = this.soundGas!;
       gas.advanceTo(audio.currentTime);
       // hundreds of steps go by in a frame, so a fading trail would paint every cell: off while shown,
       // every frame, so the trails box cannot turn them back on meanwhile
-      this.scene.fieldRenderer.setTrailsEnabled(false);
-      this.scene.fieldRenderer.setMarkedRegion(ExcitationGas.REGION);
+      this.view.setTrailsEnabled(false);
+      this.view.setMarkedRegion(ExcitationGas.REGION);
       this.hudSoundGas.textContent = i18n.t('sound.gasHud', { step: gas.step, count: gas.regionCount() });
       this.hudSoundGas.classList.remove('hidden');
       this.showingSoundGas = true;
     } else if (this.showingSoundGas) {
-      this.scene.fieldRenderer.setMarkedRegion(null);
-      this.scene.fieldRenderer.setTrailsEnabled(this.toggleTrails.checked);
+      this.view.setMarkedRegion(null);
+      this.view.setTrailsEnabled(this.toggleTrails.checked);
       this.hudSoundGas.classList.add('hidden');
       this.showingSoundGas = false;
       // the view changed size twice, which cleared the selected block's mark: draw it again
-      this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+      this.view.syncFromEngine(this.engine, false);
       this.refreshInspector();
     }
     return show;
@@ -1719,8 +1769,8 @@ export class AppController {
       this.setRuleEditorMode('experimental');
     }
 
-    this.scene.setGridSize(this.engine.width, this.engine.height);
-    this.scene.fieldRenderer.clearTrails();
+    this.view.setGridSize(this.engine.width, this.engine.height);
+    this.view.clearTrails();
     this.selectedCell = null;
     this.gridSizeBadge.textContent = `${this.engine.width}×${this.engine.height}`;
     this.bumpBaseline(
@@ -1729,7 +1779,7 @@ export class AppController {
     this.updatePresetDescription();
     this.refreshRuleUI();
     this.refreshStateUI(true);
-    this.scene.fieldRenderer.syncFromEngine(this.engine, false);
+    this.view.syncFromEngine(this.engine, false);
     this.showToast(
       snapshot
         ? i18n.t('toast.importedSnap', { name: snapshot.name ?? `${config.width}×${config.height}` })
@@ -2218,7 +2268,7 @@ export class AppController {
 
   private refreshInspector(): void {
     if (!this.selectedCell) {
-      this.scene.fieldRenderer.setSelectedBlock(null);
+      this.view.setSelectedBlock(null);
       this.inspector.render(null);
       return;
     }
@@ -2227,7 +2277,7 @@ export class AppController {
       this.selectedCell.y,
       this.engine.nextPhase,
     );
-    this.scene.fieldRenderer.setSelectedBlock(info);
+    this.view.setSelectedBlock(info);
     this.inspector.render(info);
   }
 
@@ -2275,7 +2325,7 @@ export class AppController {
       targetStepsPerSec: this.loop.getTargetStepsPerSec(),
       fps: m.measuredFps,
       stepsPerSec: m.measuredStepsPerSec,
-      camera: this.scene.getCameraMode(),
+      camera: this.view.getCameraMode(),
       showBlockGrid: this.toggleBlockGrid.checked,
       trailsEnabled: this.toggleTrails.checked,
       preset: this.params.preset,

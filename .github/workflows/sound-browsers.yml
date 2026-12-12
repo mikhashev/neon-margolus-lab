@@ -38,3 +38,8 @@ jobs:
 
       - name: Render the same notes in Chromium, Firefox and Node
         run: node scripts/browser-sound-hash.ts --browsers chromium,firefox
+
+      # The lab starts without WebGL, through the page, with a lattice view that draws nothing
+      # (Mike, team chat 196 of 2026-12-12; Zcode, team chat 203 item 1).
+      - name: Start the lab without WebGL and render the same notes
+        run: node scripts/browser-sound-hash.ts --browsers chromium,firefox --no-webgl

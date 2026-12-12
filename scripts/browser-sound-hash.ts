@@ -7,10 +7,12 @@
  *
  * Serves dist/ on a local port, calls renderNotes through window.NEON_AGENT in each browser (the
  * render runs in the page's Web Worker, as for a visitor) and compares every hash with the render of
- * src/core/sound in this Node. A browser without WebGL (headless Firefox on a Linux CI runner) cannot
- * start the page, so there the same built Web Worker is sent the same request directly, and the line
- * says so. Exits 1 on any difference or error. Needs the browsers of the
- * installed playwright package: `npx playwright install chromium firefox`.
+ * src/core/sound in this Node. Every browser goes through the page: a browser without WebGL (headless
+ * Firefox on a Linux CI runner, or --no-webgl) starts the lab with a lattice view that draws nothing,
+ * and the line says which view it had. With --no-webgl the check also requires that view, one agent
+ * step, and no page error: a page that stops starting without WebGL fails here rather than being
+ * routed around (Zcode, team chat 203 item 1). Exits 1 on any difference or error. Needs the browsers
+ * of the installed playwright package: `npx playwright install chromium firefox`.
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -51,13 +53,6 @@ const CASES: { name: string; input: RenderNotesInput }[] = [
   { name: 'gas, Prelude BWV 846 (549 notes, 145 s)', input: { instrument: 'clavichord', excitation: 'gas', seed: 0x2545f491, notes: preludeNotes() } },
 ];
 
-/** The built Web Worker the page uses for renderNotes (dist/assets/simWorker-<hash>.js). */
-function workerAsset(): string {
-  const found = fs.readdirSync(path.join(DIST, 'assets')).filter((f) => /^simWorker-.*\.js$/.test(f));
-  if (found.length !== 1) throw new Error(`Expected one simWorker-*.js in dist/assets, found ${found.length}.`);
-  return found[0];
-}
-
 function serve(): Promise<{ url: string; close: () => void }> {
   const server = http.createServer((req, res) => {
     const rel = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
@@ -91,14 +86,14 @@ async function main() {
     for (const name of names) {
       const type = types[name];
       if (!type) throw new Error(`Unknown browser "${name}"; use chromium and/or firefox.`);
-      // --no-webgl turns WebGL off, to exercise the worker path where a CI runner has none
-        const browser = await type.launch(
-          noWebGlFlag
-            ? name === 'chromium'
-              ? { args: ['--disable-3d-apis'] }
-              : { firefoxUserPrefs: { 'webgl.disabled': true } }
-            : {},
-        );
+      // --no-webgl turns WebGL off, so the page must start with the lattice view that draws nothing
+      const browser = await type.launch(
+        noWebGlFlag
+          ? name === 'chromium'
+            ? { args: ['--disable-3d-apis'] }
+            : { firefoxUserPrefs: { 'webgl.disabled': true } }
+          : {},
+      );
       try {
         const page = await browser.newPage();
         const errors: string[] = [];
@@ -107,43 +102,41 @@ async function main() {
         const appStarted = await page
           .waitForFunction(() => (window as unknown as { NEON_AGENT?: unknown }).NEON_AGENT !== undefined, null, { timeout: 30_000 })
           .then(() => true, () => false);
-        // the page says it needs WebGL (src/main.ts), or an older build throws on it
-        const noWebGl = !appStarted && ((await page.$('.no-webgl')) !== null || errors.some((e) => /WebGL/.test(e)));
-        if (!appStarted && !noWebGl) {
+        if (!appStarted) {
           failures += 1;
           console.log(`FAIL  ${name}: the page did not start: ${errors.join(' | ') || 'no window.NEON_AGENT after 30 s'}`);
           continue;
         }
-        const via = appStarted ? 'page' : `the built worker directly (no WebGL in this ${name}, so the page cannot start)`;
+        const drawsLattice = (await page.$('.no-webgl')) === null;
+        const via = drawsLattice ? 'page, WebGL lattice view' : 'page, no lattice view (no WebGL in this browser)';
+        type Reply = { ok: boolean; code?: string; error?: string; data?: { pcmSha256?: string; step?: number } };
+        const execute = (cmd: unknown) =>
+          page.evaluate(
+            (c) => (window as unknown as { NEON_AGENT: { execute: (cmd: unknown) => Promise<unknown> } }).NEON_AGENT.execute(c),
+            cmd,
+          ) as Promise<Reply>;
+        if (noWebGlFlag) {
+          const stepped = await execute({ op: 'step', count: 3 });
+          if (drawsLattice || !stepped.ok) {
+            failures += 1;
+            console.log(
+              `FAIL  ${name}: with WebGL off the page ${drawsLattice ? 'still drew the lattice' : `refused a step: ${stepped.code}: ${stepped.error}`}`,
+            );
+          } else {
+            console.log(`OK    ${name}: with WebGL off the lab started without a lattice view and took an agent step`);
+          }
+        }
         const version = browser.version();
         for (const [k, c] of CASES.entries()) {
           const started = Date.now();
-          const res = appStarted
-            ? ((await page.evaluate(
-                (input) => (window as unknown as { NEON_AGENT: { execute: (cmd: unknown) => Promise<unknown> } }).NEON_AGENT.execute({ op: 'renderNotes', ...input }),
-                c.input,
-              )) as { ok: boolean; code?: string; error?: string; data?: { pcmSha256: string } })
-            : ((await page.evaluate(
-                ({ url, input }) =>
-                  new Promise((resolve) => {
-                    const worker = new Worker(url, { type: 'module' });
-                    worker.onmessage = (e) => {
-                      const r = e.data as { ok: boolean; code?: string; error?: string; result?: { pcmSha256: string } };
-                      resolve(r.ok ? { ok: true, data: { pcmSha256: r.result!.pcmSha256 } } : { ok: false, code: r.code, error: r.error });
-                      worker.terminate();
-                    };
-                    worker.onerror = (e) => resolve({ ok: false, code: 'E_WORKER', error: e.message });
-                    worker.postMessage({ id: 1, kind: 'renderNotes', input });
-                  }),
-                { url: `${site.url}assets/${workerAsset()}`, input: c.input },
-              )) as { ok: boolean; code?: string; error?: string; data?: { pcmSha256: string } });
+          const res = await execute({ op: 'renderNotes', ...c.input });
           const secs = ((Date.now() - started) / 1000).toFixed(1);
-          const got = res.ok ? res.data!.pcmSha256 : `${res.code}: ${res.error}`;
+          const got = res.ok ? res.data!.pcmSha256! : `${res.code}: ${res.error}`;
           const same = got === expected[k];
           if (!same) failures += 1;
           console.log(`${same ? 'SAME' : 'DIFF'}  ${name} ${version}  ${c.name}  ${got.slice(0, 16)}  (Node ${expected[k].slice(0, 16)}, ${secs} s, via ${via})`);
         }
-        if (appStarted && errors.length > 0) {
+        if (errors.length > 0) {
           failures += 1;
           console.log(`FAIL  ${name}: page errors: ${errors.join(' | ')}`);
         }

@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { MargolusEngine } from '../core/engine.ts';
+import type { BlockInspection } from '../core/types.ts';
 import { BOARD_WORLD_SIZE, FieldRenderer } from './FieldRenderer.ts';
+import type { CameraMode, LatticeView, MarkedRegion } from './LatticeView.ts';
 
-export type CameraMode = 'flat' | '3d';
+export type { CameraMode } from './LatticeView.ts';
 
-export class SceneController {
+/** The lattice view drawn with WebGL (three.js); throws when this browser cannot create a WebGL context. */
+export class SceneController implements LatticeView {
+  public readonly drawsLattice = true;
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
@@ -69,6 +74,38 @@ export class SceneController {
       this.updateSize();
     });
     this.resizeObserver.observe(this.container);
+  }
+
+  public get domElement(): HTMLElement {
+    return this.renderer.domElement;
+  }
+
+  public syncFromEngine(engine: MargolusEngine, stepped: boolean): void {
+    this.fieldRenderer.syncFromEngine(engine, stepped);
+  }
+
+  public setTrailsEnabled(enabled: boolean): void {
+    this.fieldRenderer.setTrailsEnabled(enabled);
+  }
+
+  public clearTrails(): void {
+    this.fieldRenderer.clearTrails();
+  }
+
+  public setShowBlockGrid(show: boolean): void {
+    this.fieldRenderer.setShowBlockGrid(show);
+  }
+
+  public setSelectedBlock(block: BlockInspection | null): void {
+    this.fieldRenderer.setSelectedBlock(block);
+  }
+
+  public setHoverCell(x: number | null, y: number | null): void {
+    this.fieldRenderer.setHoverCell(x, y);
+  }
+
+  public setMarkedRegion(region: MarkedRegion | null): void {
+    this.fieldRenderer.setMarkedRegion(region);
   }
 
   public setGridSize(width: number, height: number): void {
