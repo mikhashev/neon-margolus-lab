@@ -482,7 +482,12 @@
               <button id="btn-sound-render" type="button" class="btn btn-primary full-width" data-i18n="sound.renderBtn" data-agent-id="sound-render">
                 Render and play
               </button>
+              <label class="toggle-row">
+                <span data-i18n="sound.levelToggle">Play at one level (RMS −30 dB re full scale), to compare sounds by ear</span>
+                <input id="toggle-sound-level" type="checkbox" data-agent-id="sound-level" />
+              </label>
               <audio id="sound-audio" class="sound-audio hidden" controls></audio>
+              <p id="sound-level-note" class="hint-text mono hidden" aria-live="polite"></p>
               <canvas id="sound-picture" class="sound-picture hidden" width="600" height="180"></canvas>
               <p id="sound-picture-note" class="hint-text hidden"></p>
               <p id="sound-result" class="hint-text mono" aria-live="polite"></p>

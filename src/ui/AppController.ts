@@ -56,6 +56,7 @@ import { parseMidi } from '../core/sound/midi.ts';
 import { CLAIMED_SOUND_LIMITS, MAX_RENDER_NOTES, MAX_RENDER_SECS, checkRenderInput } from '../core/sound/render.ts';
 import { ExcitationGas } from './excitationGas.ts';
 import { pcmToWav } from './pcmWav.ts';
+import { listeningVolume, pcmRmsDb } from './soundLevel.ts';
 import { drawSoundPicture, soundPicture, type SoundPicture } from './soundPicture.ts';
 
 /** Notes typed by hand on the Sound tab, played in turn; a MIDI file may carry up to MAX_RENDER_NOTES. */
@@ -272,6 +273,10 @@ export class AppController {
   private soundAudio = byId<HTMLAudioElement>('sound-audio');
   private soundResult = byId<HTMLElement>('sound-result');
   private soundUrl: string | null = null;
+  private toggleSoundLevel = byId<HTMLInputElement>('toggle-sound-level');
+  private soundLevelNote = byId<HTMLElement>('sound-level-note');
+  /** RMS of the last rendered sound, dB re full scale; null before the first render. */
+  private soundRmsDb: number | null = null;
   private hudSoundGas = byId<HTMLElement>('hud-sound-gas');
   private soundPictureCanvas = byId<HTMLCanvasElement>('sound-picture');
   private soundPictureNote = byId<HTMLElement>('sound-picture-note');
@@ -901,6 +906,7 @@ export class AppController {
     this.btnMeasureDiffusion.addEventListener('click', () => void this.handleUiPhysics('diffusion'));
     this.btnMeasureLoschmidt.addEventListener('click', () => void this.handleUiPhysics('loschmidt'));
     this.btnSoundRender.addEventListener('click', () => void this.handleSoundRender());
+    this.toggleSoundLevel.addEventListener('change', () => this.applySoundLevel());
     this.soundPictureCanvas.addEventListener('click', (e) => {
       const d = this.soundAudio.duration;
       if (!Number.isFinite(d) || d <= 0) return;
@@ -1081,6 +1087,7 @@ export class AppController {
     this.updatePresetDescription();
     this.refreshAttachSoundNote();
     this.refreshSoundPictureNote();
+    this.applySoundLevel();
     this.refreshRuleUI();
     this.refreshStateUI(true);
     this.updateTelemetry(this.loop.getMetrics());
@@ -1494,6 +1501,21 @@ export class AppController {
     }
   }
 
+  /**
+   * Sets the player's volume for the one-level box (Mike, team chat 217 of 2026-12-12) and says what it
+   * did. Listening only: the PCM, its hash, the WAV and the record's sound are as rendered.
+   */
+  private applySoundLevel(): void {
+    const db = this.soundRmsDb;
+    if (db === null) return;
+    const volume = this.toggleSoundLevel.checked ? listeningVolume(db) : 1;
+    this.soundAudio.volume = volume;
+    const shown = Number.isFinite(db) ? db.toFixed(1) : '−∞';
+    const key = !this.toggleSoundLevel.checked ? 'sound.levelAsRendered' : volume < 1 ? 'sound.levelMatched' : 'sound.levelQuiet';
+    this.soundLevelNote.textContent = i18n.t(key, { db: shown, gain: (-20 * Math.log10(volume)).toFixed(1) });
+    this.soundLevelNote.classList.remove('hidden');
+  }
+
   private refreshSoundPictureNote(): void {
     if (!this.soundPic) return;
     // without a drawn lattice there is no view to show the gas on, so the note does not promise it
@@ -1618,6 +1640,8 @@ export class AppController {
       const wav = pcmToWav(sound.pcm, SOUND_RATE);
       this.soundUrl = URL.createObjectURL(new Blob([wav.buffer as ArrayBuffer], { type: 'audio/wav' }));
       this.soundAudio.src = this.soundUrl;
+      this.soundRmsDb = pcmRmsDb(sound.pcm);
+      this.applySoundLevel();
       this.soundAudio.classList.remove('hidden');
       let text = i18n.t('sound.result', {
         hash: sound.pcmSha256.slice(0, 16),

@@ -39,7 +39,7 @@ const FORBIDDEN: Record<'ru' | 'zh', [RegExp, string][]> = {
  */
 const LATIN_NAMES = new Set(
   (
-    'Neon NEON Space Web Worker worker Agent API WebGL MIDI HPP HPP-Margolus PCM Chromium Firefox note-off xorshift32 ' +
+    'Neon NEON Space Web Worker worker Agent API WebGL MIDI RMS HPP HPP-Margolus PCM Chromium Firefox note-off xorshift32 ' +
     'pcmSha256 lim Laurson Erkut GitHub github com Issue inverse rule BBM BBM-CA Critters ADR-001 ADR-002 replay ensemble ' +
     'mikhashev JSON HTTP URL window NEON_AGENT postMessage Mike Shevchenko D-PC Messenger Ark Johnny Anti Zcode ' +
     'meatfucker_bot Telegram fuckup_chat superalesha Single Rotation Margolus FFT Zuse Fredkin Toffoli'
