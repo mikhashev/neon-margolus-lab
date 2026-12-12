@@ -230,6 +230,24 @@ interface in three languages. *Target:* keeping that door open while the checks 
 stronger: abuse limits that a valid ensemble does not hit, a stable protocol through the schema
 changes ADR-001 and ADR-002 bring, and badges that say what was checked.
 
+**Sound: from data played aloud to an instrument model checked against the instrument**
+(Mike, team chat 217–219 of 2026-12-12)
+
+The lab plays its gas through a physical model of a clavichord string (ADR-005). The two halves
+move differently: the gas stays a toy model, compared with known physics rather than made into it
+(ADR-003), while the instrument model moves toward the physics of the real instrument. No new axis:
+the sound serves `measurement` (every number a voice is tuned to is one the lab recomputes, and the
+hash says the bytes are the same in every engine) and `claims` (a sentence such as "sounds like a
+clavichord" is no wider than the published measurements it is compared with; the hash certifies
+the bytes, not the timbre).
+*Today:* one clavichord voice after Välimäki, Laurson & Erkut (2003), excited by the 64×64 gas or
+by noise, with the same `pcmSha256` in Chromium, Firefox and Node and rendered again in CI for a
+catalogue record; its soundbox response is synthetic, not the measured one of the paper; listening
+at one RMS level in the Sound tab. *Target:* each change of the voice tied to a number from a
+published measurement of a real clavichord, in a new `soundVersion` with the old renderer kept; and
+whether the gas is audibly different from noise of the same spectrum, answered by a frozen, blind,
+loudness-matched listening test.
+
 ### What This Is Not
 
 - Not a theory of physics — a toy model of reversible block dynamics, labelled as one.
