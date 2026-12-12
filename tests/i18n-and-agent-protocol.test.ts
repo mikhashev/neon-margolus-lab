@@ -349,6 +349,11 @@ describe('i18n dictionaries, license, credits, and Agent Control Protocol versio
 
     const readme = fs.readFileSync(path.resolve(process.cwd(), 'README.md'), 'utf-8');
     expect(readme).toContain(`v${AGENT_PROTOCOL_VERSION}`);
+    // every place the README names the protocol's version names the current one (Mike, team chat 221:
+    // two lines still said v2.5.0 at 2.8.0)
+    const named = [...readme.matchAll(/Protocol[^\n]{0,40}?`v(\d+\.\d+\.\d+)`/g)].map((m) => m[1]);
+    expect(named.length).toBeGreaterThanOrEqual(3);
+    expect(named.filter((v) => v !== AGENT_PROTOCOL_VERSION)).toEqual([]);
     const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
     expect(html).toContain(`>v${AGENT_PROTOCOL_VERSION}<`);
     const tasks = JSON.parse(
