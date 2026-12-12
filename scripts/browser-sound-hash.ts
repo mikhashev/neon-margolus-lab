@@ -108,6 +108,14 @@ async function main() {
           continue;
         }
         const drawsLattice = (await page.$('.no-webgl')) === null;
+        // what the browser can do, asked apart from the lab's own code: a drawing view lost in a browser
+        // that has WebGL must fail here, not pass as consistent (Zcode, team chat 210 item 1)
+        const canWebGl = await page.evaluate(() => {
+          const canvas = document.createElement('canvas');
+          const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+          (gl?.getExtension('WEBGL_lose_context') as { loseContext(): void } | null | undefined)?.loseContext();
+          return gl !== null;
+        });
         const via = drawsLattice ? 'page, WebGL lattice view' : 'page, no lattice view (no WebGL in this browser)';
         type Reply = { ok: boolean; code?: string; error?: string; data?: { pcmSha256?: string; step?: number } };
         const execute = (cmd: unknown) =>
@@ -116,16 +124,18 @@ async function main() {
             cmd,
           ) as Promise<Reply>;
         const state = (await execute({ op: 'getState' })) as Reply & { data?: { hasLatticeView?: boolean } };
-        if (state.data?.hasLatticeView !== drawsLattice) {
+        if (state.data?.hasLatticeView !== canWebGl || drawsLattice !== canWebGl) {
           failures += 1;
-          console.log(`FAIL  ${name}: getState.hasLatticeView is ${String(state.data?.hasLatticeView)}, the page ${drawsLattice ? 'draws' : 'does not draw'} the lattice`);
+          console.log(
+            `FAIL  ${name}: the browser ${canWebGl ? 'has' : 'has no'} WebGL, but getState.hasLatticeView is ${String(state.data?.hasLatticeView)} and the page ${drawsLattice ? 'draws' : 'does not draw'} the lattice`,
+          );
         }
         if (noWebGlFlag) {
           const stepped = await execute({ op: 'step', count: 3 });
-          if (drawsLattice || !stepped.ok) {
+          if (canWebGl || drawsLattice || !stepped.ok) {
             failures += 1;
             console.log(
-              `FAIL  ${name}: with WebGL off the page ${drawsLattice ? 'still drew the lattice' : `refused a step: ${stepped.code}: ${stepped.error}`}`,
+              `FAIL  ${name}: with WebGL off ${canWebGl ? 'the browser still created a WebGL context (the flag did not take)' : drawsLattice ? 'the page still drew the lattice' : `the page refused a step: ${stepped.code}: ${stepped.error}`}`,
             );
           } else {
             console.log(`OK    ${name}: with WebGL off the lab started without a lattice view and took an agent step`);

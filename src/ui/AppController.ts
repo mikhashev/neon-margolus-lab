@@ -130,7 +130,10 @@ export function formatHypothesisVerdictLine(
 function hasWebGl(): boolean {
   try {
     const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
+    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+    // give the probe's context back at once: browsers cap the live contexts of a page (Zcode, team chat 210)
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return gl !== null;
   } catch {
     return false;
   }

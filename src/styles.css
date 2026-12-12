@@ -1106,6 +1106,13 @@ input[type='range'] {
   line-height: 1.5;
 }
 
+.viewport-canvas-host > .no-webgl {
+  /* inside the view's area: a top margin would push the area down and scroll the page (Zcode, team chat 210) */
+  margin: 0 auto;
+  position: relative;
+  top: 48px;
+}
+
 .no-webgl h2 {
   margin: 0 0 12px;
   color: #f59e0b;
