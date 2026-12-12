@@ -115,6 +115,11 @@ async function main() {
             (c) => (window as unknown as { NEON_AGENT: { execute: (cmd: unknown) => Promise<unknown> } }).NEON_AGENT.execute(c),
             cmd,
           ) as Promise<Reply>;
+        const state = (await execute({ op: 'getState' })) as Reply & { data?: { hasLatticeView?: boolean } };
+        if (state.data?.hasLatticeView !== drawsLattice) {
+          failures += 1;
+          console.log(`FAIL  ${name}: getState.hasLatticeView is ${String(state.data?.hasLatticeView)}, the page ${drawsLattice ? 'draws' : 'does not draw'} the lattice`);
+        }
         if (noWebGlFlag) {
           const stepped = await execute({ op: 'step', count: 3 });
           if (drawsLattice || !stepped.ok) {

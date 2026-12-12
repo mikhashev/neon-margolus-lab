@@ -197,6 +197,8 @@ export interface AgentStateSnapshot {
   camera: 'flat' | '3d';
   showBlockGrid: boolean;
   trailsEnabled: boolean;
+  /** False when the browser has no WebGL: the lab runs, but nothing draws the lattice (2.8.0). */
+  hasLatticeView: boolean;
   preset: PresetId;
   seed: string;
   isReversible: boolean;

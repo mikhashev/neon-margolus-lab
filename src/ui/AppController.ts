@@ -2328,6 +2328,7 @@ export class AppController {
       camera: this.view.getCameraMode(),
       showBlockGrid: this.toggleBlockGrid.checked,
       trailsEnabled: this.toggleTrails.checked,
+      hasLatticeView: this.view.drawsLattice,
       preset: this.params.preset,
       seed: this.params.seed,
       isReversible: this.engine.ruleValidation.isReversible,

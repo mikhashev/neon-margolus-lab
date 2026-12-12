@@ -661,6 +661,7 @@ describe('Agent Evaluation Polygon: Run Passport, Command Replay & Failure Prese
       camera,
       showBlockGrid,
       trailsEnabled,
+      hasLatticeView: true,
       preset,
       seed,
       isReversible: hostEngine.ruleValidation.isReversible,

@@ -2,7 +2,7 @@
 
 > Browser lab for a reversible 2×2 Margolus block cellular automaton on a torus, with a structured JSON Agent Control Protocol, scientific observables, and reproducible snapshots.
 
-- Protocol: `neon-margolus-agent-v1` · Version: `2.7.0` · Updated: `2026-12-11` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
+- Protocol: `neon-margolus-agent-v1` · Version: `2.8.0` · Updated: `2026-12-12` · License: [MIT](https://github.com/mikhashev/neon-margolus-lab/blob/main/LICENSE)
 - Live URL: [https://mikhashev.github.io/neon-margolus-lab/](https://mikhashev.github.io/neon-margolus-lab/)
 - Canonical `llms.txt` (project-site path): [https://mikhashev.github.io/neon-margolus-lab/llms.txt](https://mikhashev.github.io/neon-margolus-lab/llms.txt) *(this repo deploys under the `/neon-margolus-lab/` GitHub Pages path, not `mikhashev.github.io/` root)*
 - Machine-readable manifest: [agent-protocol.json](https://mikhashev.github.io/neon-margolus-lab/agent-protocol.json)
@@ -15,6 +15,7 @@
 This is a **toy research model** — a verifiable statistical-mechanics workbench for reversible 2×2 Margolus cellular automata on a torus, inspired by Zuse's digital physics and Fredkin–Toffoli–Margolus reversible computing. The base rule (`1↔8, 2↔4, 6↔9`, `BBM_RULE`) is the **exact 16-entry lookup table of Margolus's 1984 Billiard-Ball Model CA (BBM-CA)**, supporting 2-cell tandem balls, stationary mixed-parity 2×2 mirrors, and reversible logic gates. It **does not** claim to produce real elementary particles, gravity, or cosmology, and global complexity growth is not guaranteed. Visual colors and fading trails are purely cosmetic and never alter binary state, statistics, or reversibility.
 
 ## Changelog (Summary)
+- `2.8.0`: **The lab without WebGL.** A browser without WebGL starts the lab with a lattice view that draws nothing: every operation works, the sound included, and `getState` carries a new field, `hasLatticeView` (`false` there, `true` otherwise). Operations, arguments and limits are unchanged. In the Sound tab the gas behind a sound shows while it plays, with a picture of the sound itself.
 - `2.7.0`: **A sound in the catalogue, a whole piece in the browser** (`ADR-005`, second release). `renderNotes` takes up to 2048 notes ending by 240 s, a whole piece from a MIDI file (`includePcm` only for notes ending by 10 s, else `E_SOUND_PCM_TOO_LONG`); `buildSubmission` takes `sound` and attaches `claimed.sound` (up to 64 notes ending by 10 s, with `soundVersion` and `pcmSha256`, never the PCM), which CI renders again under the new `sound` compute class (2,000,000,000 cell-steps); the relay and `submitExperiment` refuse a sound with `E_SOUND_NOT_ALLOWED_ON_RELAY`. CI checks one `pcmSha256` in Chromium, Firefox and Node on every change.
 - `2.6.0`: **The first sound** (`ADR-005`). New operation `renderNotes` (`scope: "sound"`, `usesCurrentField: false`): up to 8 notes on a clavichord waveguide model excited by the `hpp_gas` gas or by noise from a seed, to canonical PCM with `pcmSha256` the same in every engine; error codes `E_SOUND_INSTRUMENT`, `E_SOUND_EXCITATION`, `E_SOUND_SEED`, `E_SOUND_NOTES`, `E_SOUND_NOTE`, `E_SOUND_RUNAWAY`, `E_EXCITATION_CONSTANT`. A command log does not replay it (`E_NON_REPLAYABLE_OP`).
 - `2.5.0`: **Hardening & names after review.** New error codes `E_STATE_CHANGED` (a Web Worker `measureTrajectory(restore: false)` whose field changed meanwhile is not applied) and `E_ORIGIN_NOT_ALLOWED` (`postMessage` accepted from the lab's own origin; another origin only after the user allows it in the page, and never for `submitExperiment`); `labVersion` must be `MAJOR.MINOR.PATCH` no newer than the verifier; a record `id` must end with its formula suffix; the CLI exits `2` when the reversibility check fails; a task's `ensemblePlan` states `knownInAdvance`; `modeDiffusion` renamed `modeRelaxationDiffusion` (the former name still read and accepted); `measureDiffusion` returns `amplitudeChangesSign`; CI re-checks the Lean library with `leanchecker` and `nanoda_bin` (non-blocking).
@@ -37,7 +38,8 @@ This is a **toy research model** — a verifiable statistical-mechanics workbenc
 `window.NEON_AGENT` is mounted on page load (unless `?agent=0` is set):
 - `window.NEON_AGENT.help()` -> returns protocol schema and supported operations
 - `window.NEON_AGENT.describe()` -> returns `{ schema, state }`
-- `window.NEON_AGENT.getState()` -> returns full telemetry, rule flags, `baselineNumber` (UI edit revision counter), `direction` (`play()` loop direction), and `urlWarnings`
+- `window.NEON_AGENT.getState()` -> returns full telemetry, rule flags, `baselineNumber` (UI edit revision counter), `direction` (`play()` loop direction), `hasLatticeView`, and `urlWarnings`
+- Without WebGL (common in headless browsers) the lab starts anyway and every operation works; nothing draws the lattice, and `getState().hasLatticeView` is `false`.
 - `await window.NEON_AGENT.execute({ op: "setField", size: 64, preset: "colliding" })`
 - `await window.NEON_AGENT.batch([{ op: "step", count: 6 }, { op: "testReversibility", steps: 1000 }], { includeState: "last" })`
 - `batch(commands, { stopOnError?: boolean, includeState?: "all" | "last" | "none" })`: default `stopOnError: true` (no rollback of earlier commands) and `includeState: "all"`. Use `includeState: "last"` or `"none"` to reduce payload size on long batches.
@@ -55,7 +57,7 @@ All 36 supported operations (`play` and `pause` share a row):
 | Operation | Arguments & Notes |
 | --- | --- |
 | `help` | Returns protocol schema and state |
-| `getState` | Returns `AgentStateSnapshot` including `direction` (for `play()`), `baselineNumber`, and `urlWarnings` |
+| `getState` | Returns `AgentStateSnapshot` including `direction` (for `play()`), `baselineNumber`, `hasLatticeView` (`false` without WebGL), and `urlWarnings` |
 | `getCells` | `{ format?: "liveCoords" \| "array" \| "binary" }` (default `"liveCoords"`: `[[x,y],...]`; use `"binary"` for large grids) |
 | `exportSnapshot` | Returns `formatVersion: 1` snapshot JSON |
 | `exportConfig` | Returns rule config JSON |

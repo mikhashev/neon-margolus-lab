@@ -67,7 +67,7 @@ The CLI exits `0` when the run and its checks pass, `1` on an error, and `2` whe
 
 ---
 
-## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.7.0`)
+## Open Agent Control Protocol (`neon-margolus-agent-v1`, `v2.8.0`)
 
 Any external AI agent, browser automation tool, or parent iframe can drive the live web app through **four transports**:
 
@@ -75,7 +75,7 @@ Any external AI agent, browser automation tool, or parent iframe can drive the l
    ```js
    window.NEON_AGENT.help();
    window.NEON_AGENT.describe();
-   window.NEON_AGENT.getState();
+   window.NEON_AGENT.getState(); // hasLatticeView: false when the browser has no WebGL; every operation still works
    await window.NEON_AGENT.execute({ op: 'setField', size: 64, preset: 'colliding' });
    await window.NEON_AGENT.batch([
      { op: 'step', count: 6 },

@@ -76,6 +76,7 @@ function createMockHost(relayUrl?: string): AgentLabHost {
     camera,
     showBlockGrid,
     trailsEnabled,
+    hasLatticeView: true,
     preset,
     seed,
     isReversible: engine.ruleValidation.isReversible,
