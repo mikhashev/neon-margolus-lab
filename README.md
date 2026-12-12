@@ -64,7 +64,7 @@ npm run sim -- --in public/experiments/bbm-mirror-cavity.json --steps 52 --rev-s
 npm run sim -- --size 64 --preset cluster --steps 33 --emit-submission out.json --title "My Study" --hypothesis "Predicts entropy minimum and Parseval S(k)."
 ```
 
-The CLI exits `0` when the run and its checks pass, `1` on an error, and `2` when the run completed but its `--rev-steps` reversibility check failed. `--no-timing` drops `elapsedMs` so two runs print the same bytes; `--rule` cannot be combined with `--in`, whose document carries its own rule.
+`--formal-proof <json|file>` attaches a `formalProof` object, the Lean 4 spec attestation checked against `public/formal-spec.json`, to the record `--emit-submission` writes. The CLI exits `0` when the run and its checks pass, `1` on an error, and `2` when the run completed but its `--rev-steps` reversibility check failed. `--no-timing` drops `elapsedMs` so two runs print the same bytes; `--rule` cannot be combined with `--in`, whose document carries its own rule.
 
 ---
 
@@ -140,14 +140,14 @@ npm run sim -- --size 512 --preset random --steps 10000 --rev-steps 200 --quiet
 
 ## Measured Browser Performance
 
-Measured in headless/webview Chromium on Windows (`vite preview`, viewport `1154×1274`, target speed `120 steps/s`, block grid off):
+Measured on 2.8.0 (2026-12-12) in headless Chromium 160 on Windows (`vite preview`, viewport `1154×1274`, target speed `120 steps/s`, block grid off, seed `neon-2026`, 7 s of play; the same numbers in Zcode's independent run, team chat 225):
 
 | Grid Size | Preset / Density | Trails | Measured Render | Measured Simulation | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `128 × 128` | Compact cluster (42 live cells) | ON | `60 FPS` | `120.0 steps/s` | Steady, zero frame drops |
-| `128 × 128` | Compact cluster (42 live cells) | OFF | `60 FPS` | `120.0 steps/s` | Steady |
-| `512 × 512` | Random (`19.97%`, 52,356 cells) | ON | `60 FPS` | `120.0 steps/s` | UI responsive |
-| `512 × 512` | Random (`19.97%`, 52,356 cells) | OFF | `60 FPS` | `120.0 steps/s` | UI responsive |
+| `128 × 128` | Compact cluster (density 0.35, 55 live cells) | ON | `60 FPS` | `120.0 steps/s` | Steady |
+| `128 × 128` | Compact cluster (density 0.35, 55 live cells) | OFF | `60 FPS` | `120.0 steps/s` | Steady |
+| `512 × 512` | Random (density 0.2: `20.04%`, 52,534 cells) | ON | `60 FPS` | `120.0 steps/s` | UI responsive |
+| `512 × 512` | Random (density 0.2: `20.04%`, 52,534 cells) | OFF | `60 FPS` | `120.0 steps/s` | UI responsive |
 
 ---
 

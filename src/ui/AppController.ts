@@ -906,7 +906,8 @@ export class AppController {
     this.btnMeasureDiffusion.addEventListener('click', () => void this.handleUiPhysics('diffusion'));
     this.btnMeasureLoschmidt.addEventListener('click', () => void this.handleUiPhysics('loschmidt'));
     this.btnSoundRender.addEventListener('click', () => void this.handleSoundRender());
-    this.toggleSoundLevel.addEventListener('change', () => this.applySoundLevel());
+    this.toggleSoundLevel.addEventListener('change', () => this.applySoundLevel(true));
+    this.soundAudio.addEventListener('volumechange', () => this.handleSoundVolumeChange());
     this.soundPictureCanvas.addEventListener('click', (e) => {
       const d = this.soundAudio.duration;
       if (!Number.isFinite(d) || d <= 0) return;
@@ -1501,19 +1502,52 @@ export class AppController {
     }
   }
 
+  /** The volume the one-level box set, so a change made with the player's own slider can be told apart. */
+  private soundLevelVolume: number | null = null;
+
   /**
-   * Sets the player's volume for the one-level box (Mike, team chat 217 of 2026-12-12) and says what it
-   * did. Listening only: the PCM, its hash, the WAV and the record's sound are as rendered.
+   * The one-level box (Mike, team chat 217 of 2026-12-12): turns a loud sound down to the level, never a
+   * quiet one up, and says what it did. Listening only: the PCM, its hash, the WAV and a record's sound
+   * are as rendered. `changed` is true when the box itself was just ticked or cleared.
    */
-  private applySoundLevel(): void {
+  private applySoundLevel(changed = false): void {
     const db = this.soundRmsDb;
     if (db === null) return;
-    const volume = this.toggleSoundLevel.checked ? listeningVolume(db) : 1;
-    this.soundAudio.volume = volume;
-    const shown = Number.isFinite(db) ? db.toFixed(1) : '−∞';
-    const key = !this.toggleSoundLevel.checked ? 'sound.levelAsRendered' : volume < 1 ? 'sound.levelMatched' : 'sound.levelQuiet';
-    this.soundLevelNote.textContent = i18n.t(key, { db: shown, gain: (-20 * Math.log10(volume)).toFixed(1) });
+    const below = Number.isFinite(db) ? (-db).toFixed(1) : '∞';
+    let key: TranslationKey = 'sound.levelOff';
+    let gain = 0;
+    if (this.toggleSoundLevel.checked) {
+      const volume = listeningVolume(db);
+      this.soundLevelVolume = volume;
+      this.soundAudio.volume = volume;
+      if (Math.abs(this.soundAudio.volume - volume) > 1e-3) {
+        // Safari on iPhone and iPad keeps the volume at 1 whatever the page writes (Zcode, team chat 224)
+        this.toggleSoundLevel.checked = false;
+        this.toggleSoundLevel.disabled = true;
+        this.soundLevelVolume = null;
+        key = 'sound.levelUnsupported';
+      } else {
+        key = volume < 1 ? 'sound.levelMatched' : 'sound.levelQuiet';
+        gain = -20 * Math.log10(volume);
+      }
+    } else if (changed) {
+      this.soundLevelVolume = null;
+      this.soundAudio.volume = 1;
+    }
+    if (this.toggleSoundLevel.disabled && !this.toggleSoundLevel.checked) key = 'sound.levelUnsupported';
+    this.soundLevelNote.textContent = i18n.t(key, { db: below, gain: gain.toFixed(1) });
     this.soundLevelNote.classList.remove('hidden');
+  }
+
+  /** The player's own slider moved while the box was on: the levels are no longer equal, so the box goes off. */
+  private handleSoundVolumeChange(): void {
+    const set = this.soundLevelVolume;
+    if (set === null || !this.toggleSoundLevel.checked || Math.abs(this.soundAudio.volume - set) <= 1e-3) return;
+    this.toggleSoundLevel.checked = false;
+    this.soundLevelVolume = null;
+    const db = this.soundRmsDb;
+    const below = db !== null && Number.isFinite(db) ? (-db).toFixed(1) : '∞';
+    this.soundLevelNote.textContent = i18n.t('sound.levelByHand', { db: below });
   }
 
   private refreshSoundPictureNote(): void {
