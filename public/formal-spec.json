@@ -5,7 +5,7 @@
   "leanVersion": "4.36.0",
   "mathlibFree": true,
   "oracleBinaryName": "margolus-oracle",
-  "formalSpecHash": "858bc07a7f8cc50cfe27053dc67639e70f33076669c6313f45da02389c9c8360",
+  "formalSpecHash": "07f4b00779b94a3d88788997bd23af0177b9f123047ce829214f86838f932458",
   "sorryCount": 0,
   "customAxioms": [],
   "allowedAxioms": [

@@ -7,7 +7,12 @@
   momentum along the main diagonal is `a - d` and along the anti-diagonal `c - b`
   (`docs/GLOSSARY.md`, line momentum). `hppGasRule` reverses both on every block. On the
   torus that makes the momentum of every diagonal line return after one phase-0 step and
-  one phase-1 step, for every even torus size and every state:
+  one phase-1 step, for every even torus size and every state. Only the lines through
+  `a` and `d` cells (or `c` and `b` cells) carry a momentum: on an `L x L` torus, `L/2`
+  lines per direction; on the others both counts are zero and the statement is empty.
+  Written by parity class, as here, the momentum changes sign at every odd step and
+  returns at every even one; with the roles of the partition about to act, as in the
+  glossary, it does not change at any step (Zcode, team chat 154). The theorems:
   - `stepForward_stepForward_mainLineMomentum` / `stepForward_stepForward_antiLineMomentum`,
     for any rule that reverses the block momentum and any weight that is constant along
     the diagonals (the indicator of one diagonal line is such a weight);
@@ -480,8 +485,8 @@ theorem stepForwardN_double_antiLineMomentum {bx by_ : Nat} {r : Rule}
         parityCount 0 1 wt s.grid
     omega
 
--- HPP-GAS: the line momentum of every main diagonal returns after every even number of
--- steps from phase 0, on every even torus and from every state.
+-- HPP-GAS: the line momentum of every main diagonal (nonzero on half of them) returns after
+-- every even number of steps from phase 0, on every even torus and from every state.
 theorem hppGasRule_mainLineMomentum {bx by_ : Nat}
     {wt : Fin (2 * (bx + 1)) → Fin (2 * (by_ + 1)) → Nat} (hw : MainDiagonalWeight wt)
     (k : Nat) (s : State bx by_) (hs : s.nextPhase = false) :
