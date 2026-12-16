@@ -202,7 +202,7 @@ def applyEvenPartition {bx by_ : Nat} (r : Rule)
     let (a', b', c', d') := decodeBlock (r code)
     selectCell a' b' c' d' (x.val % 2) (y.val % 2)
 
-private theorem block_out_eq {bx by_ : Nat} (r : Rule)
+theorem block_out_eq {bx by_ : Nat} (r : Rule)
     (g : Grid (2 * (bx + 1)) (2 * (by_ + 1)))
     (xi : Fin (bx + 1)) (yi : Fin (by_ + 1)) :
     let x0f : Fin (2 * (bx + 1)) := ⟨2 * xi.val, by omega⟩

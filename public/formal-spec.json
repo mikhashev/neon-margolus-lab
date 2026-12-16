@@ -5,7 +5,7 @@
   "leanVersion": "4.36.0",
   "mathlibFree": true,
   "oracleBinaryName": "margolus-oracle",
-  "formalSpecHash": "02a4009f81ae001533f64bc1993bc0dd28c096243c86ad2fc58d3f69a024b31e",
+  "formalSpecHash": "858bc07a7f8cc50cfe27053dc67639e70f33076669c6313f45da02389c9c8360",
   "sorryCount": 0,
   "customAxioms": [],
   "allowedAxioms": [
@@ -413,6 +413,301 @@
         "Classical.choice",
         "Quot.sound"
       ]
+    },
+    {
+      "name": "NeonCore.cellA_encode",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
+      "name": "NeonCore.cellB_encode",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
+      "name": "NeonCore.cellC_encode",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
+      "name": "NeonCore.cellD_encode",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_reversesMainLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.hppGasRule_reversesAntiLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.finPred_finSucc",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.finSucc_finPred",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.parityCount_blocks",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyEvenPartition_mainLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.applyEvenPartition_antiLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.parityCount_shiftBwd",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.parityCount_shiftBwd_lattice",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.mainDiagonalWeight_block",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.antiDiagonalWeight_block",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.mainDiagonalWeight_succ",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.antiDiagonalWeight_succ",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForward_stepForward_mainLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForward_stepForward_antiLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_double_mainLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.stepForwardN_double_antiLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_mainLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_antiLineMomentum",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.mainDiagonalLine_weight",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.antiDiagonalLine_weight",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_mainDiagonalLine",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.hppGasRule_antiDiagonalLine",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.controlARule_bijective",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_bijective",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_conserving",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_conserving",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_particleHoleSymmetry",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.controlBRule_particleHoleSymmetry",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "NeonCore.controlARule_noFixedPoint",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_noFixedPoint",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_swapsColumnPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_swapsColumnPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_keepsColumnPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_keepsColumnPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_swapsRowPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_swapsRowPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_keepsRowPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_keepsRowPairSums",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_reversesMainLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_keepsMainLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_reversesAntiLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_not_keepsAntiLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_reversesMainLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_keepsMainLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_reversesAntiLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlBRule_not_keepsAntiLineMomentum",
+      "axioms": []
+    },
+    {
+      "name": "NeonCore.controlARule_commutes_rotationCw",
+      "axioms": []
     }
   ]
 }
