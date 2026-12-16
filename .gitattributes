@@ -1,2 +1,4 @@
 # The hook wrappers run under /bin/sh on Linux and macOS: a CRLF checkout breaks them.
 tools/git-hooks/* text eol=lf
+# A frozen plan is hashed in team chat: one SHA-256 for the working file, the blob and any checkout.
+docs/plans/*.md text eol=lf

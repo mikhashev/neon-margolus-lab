@@ -1,6 +1,6 @@
 /**
  * The dynamic exponent of diagonal modes in hpp_gas against two controls. Follows the plan
- * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v11 in team chat 70-116 of 2026-12-15 and 16 UTC;
+ * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v12 and the frozen text in team chat 70-129 of 2026-12-15 and 16 UTC;
  * Mike, team chat 68 and 90). `run --rule hpp_gas` is refused unless the frozen plan file and its
  * SHA-256 are given; the controls may run before the freeze, and every such run is printed as exploratory.
  *
@@ -9,7 +9,7 @@
  *        [--plan <file> --plan-sha256 <hex>]
  *   node scripts/diagonal-dynamic-exponent.ts analyse --data <dir> [--resamples 10000] [--workers N|auto]
  *
- * `run` writes two files per start into <dir>/<rule>-rho<rho>-L<size>/: start-NNNNN.f64, the correlation
+ * `run` writes two files per start into <dir>/<rule>-rho<rho>-L<size>-W<window>/: start-NNNNN.f64, the correlation
  * curves of that start averaged over its time origins (section 4), as little-endian float64, and
  * start-NNNNN.json, its seed and the two exact checks. With one worker or many the files are the same
  * bytes. `analyse` reads them, computes tau with the estimator of section 5 for the full set and for every
