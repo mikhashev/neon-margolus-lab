@@ -1,6 +1,6 @@
 /**
  * The dynamic exponent of diagonal modes in hpp_gas against two controls. Follows the plan
- * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v9 in team chat 70-106 of 2026-12-15 and 16 UTC;
+ * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v11 in team chat 70-116 of 2026-12-15 and 16 UTC;
  * Mike, team chat 68 and 90). `run --rule hpp_gas` is refused unless the frozen plan file and its
  * SHA-256 are given; the controls may run before the freeze, and every such run is printed as exploratory.
  *
@@ -288,8 +288,9 @@ export function runStart(rule: RuleId, rho: string, size: number, window: number
  *
  * 1. Lobe peaks relative to the previous one: t_0 = 0; t_(n+1) is the sample of the largest |C| among
  *    samples floor((t_n + 0.6 h) / 2) .. floor((t_n + 1.4 h) / 2), h = T / 2. T is only a rough spacing.
- * 2. For the first n with h_n >= 1/e > h_(n+1): if C changes sign between t_n and t_(n+1), the lobe branch,
- *    tau = t_n + (t_(n+1) - t_n) ln(e h_n) / ln(h_n / h_(n+1)).
+ * 2. For the first n with h_n >= 1/e > h_(n+1), n >= 1: if C changes sign between t_n and t_(n+1), the
+ *    lobe branch, tau = t_n + (t_(n+1) - t_n) ln(e h_n) / ln(h_n / h_(n+1)). The pair (t_0, t_1) never
+ *    gives tau (team chat 115).
  * 3. Otherwise the monotone branch on the forward envelope E(i) = max |C| over samples i .. i + w - 1: the
  *    first sample i >= 1 with E(i) < 1/e, interpolated in log between samples i - 1 and i.
  */
@@ -331,6 +332,9 @@ export function decayTime(c: ArrayLike<number>, period: number, envelopeSamples:
   for (let j = 0; j + 1 < peaks.length; j += 1) {
     const a = peaks[j], b = peaks[j + 1];
     if (a.h >= invE && invE > b.h) {
+      // The pair (t_0, t_1) never gives tau: a curve whose first lobe maximum is below 1/e has no lobe
+      // above 1/e, and t_1 would be the noise maximum of a window that grows with L (Zcode, team chat 115).
+      if (j === 0) return { tau: finite(monotone()), lobe: false, spacing: null };
       const ia = Math.floor(a.t / 2), ib = Math.floor(b.t / 2);
       let signChange = false;
       for (let s = ia + 1; s <= ib; s += 1) if ((c[s] > 0) !== (c[s - 1] > 0)) { signChange = true; break; }
@@ -375,8 +379,9 @@ export function dynamicExponent(points: { k: number; tau: number }[]): number {
 // run: a pool of worker threads over starts, one file per start, written in start order
 
 
-function dirFor(data: string, rule: RuleId, rho: string, size: number) {
-  return path.join(data, `${rule}-rho${rho}-L${size}`);
+/** One directory per run, named with its window, so that a rerun at a longer window never overwrites the first. */
+function dirFor(data: string, rule: RuleId, rho: string, size: number, window: number) {
+  return path.join(data, `${rule}-rho${rho}-L${size}-W${window}`);
 }
 
 /** Runs one pool of worker threads; tasks are handed out in order, results come back in any order. */
@@ -408,7 +413,7 @@ function pool<T, R>(tasks: T[], workers: number, role: string, onResult: (r: R, 
 }
 
 export async function runAll(rule: RuleId, rho: string, size: number, window: number, first: number, starts: number, workers: number, data: string, planSha256: string | null = null) {
-  const dir = dirFor(data, rule, rho, size);
+  const dir = dirFor(data, rule, rho, size, window);
   fs.mkdirSync(dir, { recursive: true });
   const ids: number[] = [];
   for (let s = first; s < first + starts; s += 1) ids.push(s);
@@ -446,7 +451,7 @@ export async function runAll(rule: RuleId, rho: string, size: number, window: nu
 
 export interface Label { channel: 'rr' | 'jj'; mi: number; families: number[] }
 
-interface UnitTask { dir: string; rule: RuleId; rho: string; size: number; labels: Label[]; resamples: number }
+interface UnitTask { dir: string; rule: RuleId; rho: string; size: number; window: number; labels: Label[]; resamples: number }
 
 export interface UnitLabelResult {
   tau: number | null;
@@ -555,7 +560,11 @@ export async function analyse(data: string, resamples: number, workers: number) 
     const famSets = meta.rule === 'control-b' ? [[0], [1]] : [[0, 1]];
     const labels: Label[] = [];
     for (const families of famSets) for (const channel of ['rr', 'jj'] as const) MODES.forEach((_, mi) => labels.push({ channel, mi, families }));
-    units.push({ dir, rule: meta.rule, rho: meta.rho, size: meta.size, labels, resamples });
+    // Of several runs of one (rule, rho, L), the one with the longest window is read (plan, section 3).
+    const same = units.findIndex((u) => u.rule === meta.rule && u.rho === meta.rho && u.size === meta.size);
+    const unit = { dir, rule: meta.rule, rho: meta.rho, size: meta.size, window: meta.window, labels, resamples };
+    if (same < 0) units.push(unit);
+    else if (meta.window > units[same].window) units[same] = unit;
   }
   const perUnit = new Map<string, Record<string, UnitLabelResult>>();
   const key = (u: UnitTask) => `${u.rule}|${u.rho}|${u.size}`;
@@ -575,7 +584,8 @@ export async function analyse(data: string, resamples: number, workers: number) 
     const pts = sizes.map((size) => {
       const r = (perUnit.get(`${rule}|${rho}|${size}`) as Record<string, UnitLabelResult>)[lk];
       if (label.channel === 'rr') crossCurves.set(`${lk}|L${size}`, r.crossRJ);
-      return { size, k: (2 * Math.PI * Math.SQRT2 * m) / size, tau: r.tau, lobe: r.lobe, spacing: r.spacing, nominalPeriod: size / (Math.SQRT2 * m), tauV2: r.tauV2, withinOneSample: r.withinOneSample, crossImMax: r.crossImMax, crossReMax: r.crossReMax, starts: r.starts, res: r.tauResamples };
+      const window = (units.find((u) => u.rule === rule && u.rho === rho && u.size === size) as UnitTask).window;
+      return { size, window, k: (2 * Math.PI * Math.SQRT2 * m) / size, tau: r.tau, lobe: r.lobe, spacing: r.spacing, nominalPeriod: size / (Math.SQRT2 * m), tauV2: r.tauV2, withinOneSample: r.withinOneSample, crossImMax: r.crossImMax, crossReMax: r.crossReMax, starts: r.starts, res: r.tauResamples };
     });
     const z = zFrom(pts);
     const zV2 = zFrom(pts.map((p) => ({ k: p.k, tau: p.tauV2 })));
@@ -592,6 +602,7 @@ export async function analyse(data: string, resamples: number, workers: number) 
       points: pts.map(({ res: _res, ...p }) => p),
       z, zSecondEstimator: zV2, sd: sdOf(ok), interval95: [quantile(ok, 0.025), quantile(ok, 0.975)],
       resamplesWithZ: ok.length, pointsUsed: used.length, censored: pts.length - used.length,
+      minTau: used.length ? Math.min(...used.map((p) => p.tau as number)) : null,
       branches: branches.size === 2 ? 'mixed' : branches.has(true) ? 'lobe' : 'monotone',
     };
     console.log(lk, JSON.stringify({ z, sd: report[lk].sd, interval95: report[lk].interval95, pointsUsed: used.length, branches: report[lk].branches }));
@@ -612,7 +623,10 @@ export async function analyse(data: string, resamples: number, workers: number) 
 /** The four sizes of the plan; a verdict needs all of them for both hpp_gas and control A at that density. */
 export const REQUIRED_SIZES = [64, 128, 256, 512];
 
-export interface LabelReport { z: number | null; sd: number | null; censored: number; branches: 'lobe' | 'monotone' | 'mixed' }
+export interface LabelReport { z: number | null; sd: number | null; censored: number; branches: 'lobe' | 'monotone' | 'mixed'; minTau?: number | null }
+
+/** A channel with a point of tau under this many steps is fast: reported, not judged (team chat 115). */
+export const FAST_TAU_STEPS = 4;
 
 /**
  * The decision rules of the plan, section 5, from the label reports and the z of every resample.
@@ -649,6 +663,7 @@ export function decide(
       const lo = quantile(deltas, 0.025), hi = quantile(deltas, 0.975);
       let verdict: string;
       if (!aComplete || !complete('hpp_gas', rho)) verdict = 'inconclusive: incomplete data';
+      else if (h.minTau !== undefined && h.minTau !== null && h.minTau < FAST_TAU_STEPS) verdict = 'not judged: fast channel';
       else if (!aValid) verdict = 'inconclusive: control A not valid at this density';
       else if (!aR1) verdict = 'inconclusive: control A misses R1';
       else if (h.censored > 1) verdict = 'inconclusive: more than one point censored';
@@ -663,7 +678,9 @@ export function decide(
   }
   const at025 = decisions['0.25'] ?? {}, at05 = decisions['0.5'] ?? {};
   const anomalous025 = ['rr', 'jj'].some((c) => at025[c]?.verdict === 'anomalous');
-  const allClean = ['rr', 'jj'].every((c) => at025[c]?.verdict === 'as control' && at05[c]?.verdict === 'as control');
+  // A fast channel does not count for H1 (team chat 115): H0 needs every judged channel at both densities clean.
+  const judged = [at025, at05].flatMap((d) => ['rr', 'jj'].map((c) => d[c]?.verdict as string | undefined)).filter((v) => v !== 'not judged: fast channel');
+  const allClean = judged.length > 0 && judged.every((v) => v === 'as control');
   const h1 = anomalous025 ? 'supported' : allClean ? 'rejected' : 'inconclusive';
   const channelsDisagree = Object.values(decisions).some((d: any) => (d.rr?.verdict === 'anomalous' && d.jj?.verdict === 'as control') || (d.jj?.verdict === 'anomalous' && d.rr?.verdict === 'as control'));
   const anomalousAtHalfDensity = ['rr', 'jj'].filter((c) => at05[c]?.verdict === 'anomalous');

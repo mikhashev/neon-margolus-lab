@@ -10,6 +10,7 @@ import {
   RULE_TABLES,
   analyse,
   decide,
+  FAST_TAU_STEPS,
   REQUIRED_SIZES,
   crossCorrelation,
   decayTime,
@@ -173,7 +174,7 @@ describe('scripts/diagonal-dynamic-exponent.ts', () => {
       const wrong = spawnSync(process.execPath, [script, ...args, '--plan', plan, '--plan-sha256', '0'.repeat(64)], { encoding: 'utf8' });
       expect(wrong.status).toBe(2);
       expect(wrong.stderr).toMatch(/refused/);
-      expect(fs.existsSync(path.join(base, 'hpp_gas-rho0.25-L16'))).toBe(false);
+      expect(fs.readdirSync(base).some((d) => d.startsWith('hpp_gas'))).toBe(false);
     } finally {
       fs.rmSync(base, { recursive: true, force: true });
     }
@@ -220,12 +221,53 @@ describe('scripts/diagonal-dynamic-exponent.ts', () => {
     expect(both(2.0, 2.0, 1.5, 2.0).h1).toBe('inconclusive');
   });
 
+  it('never reads tau from the pair (t0, t1): a first lobe below 1/e goes to the monotone branch (team chat 115)', () => {
+    // A fast, oscillating curve: C(2) = -0.2, then noise-like small values with sign changes.
+    const c = Float64Array.from({ length: 200 }, (_, i) => (i === 0 ? 1 : 0.2 * Math.cos(2.7 * i) * Math.exp(-i / 50)));
+    const r = decayTime(c, 90.5, 32);
+    expect(r.lobe).toBe(false);
+    expect(r.tau as number).toBeLessThan(2);
+  });
+
+  it('marks a channel with a decay time under four steps as fast and leaves it out of H1', () => {
+    const R = 100;
+    const zs = (z: number) => Float64Array.from({ length: R }, () => z);
+    const all = { 'control-a|0.25': REQUIRED_SIZES, 'hpp_gas|0.25': REQUIRED_SIZES, 'control-a|0.5': REQUIRED_SIZES, 'hpp_gas|0.5': REQUIRED_SIZES };
+    const rep = (z: number, minTau: number) => ({ z, sd: 0.015, censored: 0, branches: 'monotone' as const, minTau });
+    const report: Record<string, ReturnType<typeof rep>> = {};
+    const zArrays = new Map<string, Float64Array>();
+    for (const rho of ['0.25', '0.5']) {
+      report[`control-a|${rho}|rr|m1|f01`] = rep(2, 60); zArrays.set(`control-a|${rho}|rr|m1|f01`, zs(2));
+      report[`hpp_gas|${rho}|rr|m1|f01`] = rep(2, 60); zArrays.set(`hpp_gas|${rho}|rr|m1|f01`, zs(2));
+      report[`hpp_gas|${rho}|jj|m1|f01`] = rep(0, FAST_TAU_STEPS - 2.6); zArrays.set(`hpp_gas|${rho}|jj|m1|f01`, zs(0));
+    }
+    const out = decide(report, zArrays, all, REQUIRED_SIZES);
+    expect(out.decisions['0.25'].jj.verdict).toBe('not judged: fast channel');
+    expect(out.decisions['0.25'].rr.verdict).toBe('as control');
+    expect(out.h1).toBe('rejected');
+  });
+
+  it('reads the longest run of a (rule, rho, L) when a rerun exists', async () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dde-rerun-'));
+    try {
+      for (const [size, window] of [[16, 32], [32, 96], [64, 324]]) await runAll('control-a', '0.5', size, window, 1, 3, 1, base);
+      await runAll('control-a', '0.5', 64, 648, 1, 3, 1, base);
+      expect(fs.existsSync(path.join(base, 'control-a-rho0.5-L64-W324'))).toBe(true);
+      await analyse(base, 10, 1);
+      const summary = JSON.parse(fs.readFileSync(path.join(base, 'summary.json'), 'utf8'));
+      const p64 = summary.report['control-a|0.5|rr|m1|f01'].points.find((p: { size: number }) => p.size === 64);
+      expect(p64.window).toBe(648);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('writes the same bytes with one worker and with three', async () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dde-'));
     try {
       await runAll('control-a', '0.25', L, 32, 1, 4, 1, path.join(base, 'one'));
       await runAll('control-a', '0.25', L, 32, 1, 4, 3, path.join(base, 'three'));
-      const dir = 'control-a-rho0.25-L16';
+      const dir = 'control-a-rho0.25-L16-W32';
       const files = fs.readdirSync(path.join(base, 'one', dir)).sort();
       expect(files).toEqual(fs.readdirSync(path.join(base, 'three', dir)).sort());
       for (const f of files) {
