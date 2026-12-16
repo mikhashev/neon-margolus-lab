@@ -1,6 +1,6 @@
 /**
  * The dynamic exponent of diagonal modes in hpp_gas against two controls. Follows the plan
- * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v8 in team chat 70-98 of 2026-12-15;
+ * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v9 in team chat 70-106 of 2026-12-15 and 16 UTC;
  * Mike, team chat 68 and 90). `run --rule hpp_gas` is refused unless the frozen plan file and its
  * SHA-256 are given; the controls may run before the freeze, and every such run is printed as exploratory.
  *
