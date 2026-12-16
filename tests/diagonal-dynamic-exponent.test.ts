@@ -108,17 +108,20 @@ describe('scripts/diagonal-dynamic-exponent.ts', () => {
     expect(seeds.has(0)).toBe(false);
   });
 
-  it('reads tau back from synthetic curves: an exponential and a damped cosine', () => {
+  it('reads tau back from synthetic curves: an exponential, a damped cosine, a cosine off its nominal period', () => {
     const lags = 400;
     const exp = Float64Array.from({ length: lags }, (_, i) => Math.exp(-(2 * i) / 150));
-    expect(decayTime(exp, 50).tau as number).toBeCloseTo(150, 6);
-    expect(decayTime(exp, 50).oscillating).toBe(false);
-    const period = 90.5;
-    const cos = Float64Array.from({ length: lags }, (_, i) => Math.cos((2 * Math.PI * 2 * i) / period) * Math.exp(-(2 * i) / 300));
-    const est = decayTime(cos, period);
-    expect(est.oscillating).toBe(true);
-    expect(Math.abs((est.tau as number) - 300) / 300).toBeLessThan(0.02);
-    expect(decayTime(Float64Array.from({ length: 10 }, () => 0.9), 50).tau).toBeNull();
+    const e = decayTime(exp, 50, 25);
+    expect(e.tau as number).toBeCloseTo(150, 6);
+    expect(e.lobe).toBe(false);
+    for (const truePeriod of [90.5, 89.0]) {
+      // ADR-003: at rho = 0.25 the measured diagonal period is about 1.5 % below L / sqrt 2 (team chat 92).
+      const cos = Float64Array.from({ length: lags }, (_, i) => Math.cos((2 * Math.PI * 2 * i) / truePeriod) * Math.exp(-(2 * i) / 300));
+      const est = decayTime(cos, 90.5, 45);
+      expect(est.lobe).toBe(true);
+      expect(Math.abs((est.tau as number) - 300) / 300).toBeLessThan(0.02);
+    }
+    expect(decayTime(Float64Array.from({ length: 10 }, () => 0.9), 50, 25).tau).toBeNull();
   });
 
   it('fits z = 2 on tau proportional to k^-2', () => {

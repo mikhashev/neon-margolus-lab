@@ -278,56 +278,66 @@ export function runStart(rule: RuleId, rho: string, size: number, window: number
 // Estimator P (plan, section 5)
 
 /**
- * Even lags of a curve sampled every 2 steps; returns tau in steps, or null when censored.
- * `window` is the forward envelope window in steps (the plan: L).
+ * The estimator of the plan, section 5 (Zcode, team chat 92; his gate script zcode_kpz_r0h.py). `c` holds
+ * C at lags 0, 2, 4, ... steps, normalised so that c[0] = 1; `period` is T = L / (sqrt 2 m) in steps;
+ * `envelopeSamples` is the forward envelope window in samples (the plan: L / 2, that is L steps).
+ * Returns tau in steps, or null when censored, and which branch gave it.
+ *
+ * 1. Lobe peaks relative to the previous one: t_0 = 0; t_(n+1) is the sample of the largest |C| among
+ *    samples floor((t_n + 0.6 h) / 2) .. floor((t_n + 1.4 h) / 2), h = T / 2. T is only a rough spacing.
+ * 2. For the first n with h_n >= 1/e > h_(n+1): if C changes sign between t_n and t_(n+1), the lobe branch,
+ *    tau = t_n + (t_(n+1) - t_n) ln(e h_n) / ln(h_n / h_(n+1)).
+ * 3. Otherwise the monotone branch on the forward envelope E(i) = max |C| over samples i .. i + w - 1: the
+ *    first sample i >= 1 with E(i) < 1/e, interpolated in log between samples i - 1 and i.
  */
-export function decayTime(c: ArrayLike<number>, period: number, window = 2 * period): { tau: number | null; oscillating: boolean } {
+export function decayTime(c: ArrayLike<number>, period: number, envelopeSamples: number): { tau: number | null; lobe: boolean } {
   const n = c.length;
   const abs = (i: number) => Math.abs(c[i]);
-  const threshold = 1 / Math.E;
-  // Switch by the data: does C change sign before the forward envelope E(t) = max |C| over [t, t + window]
-  // first falls below 1/e? |C| itself dips below 1/e at every zero of an oscillating curve, so the switch
-  // reads the envelope; for a monotone curve E = |C| and C > 1/e > 0 until then, so no sign change.
-  const w = Math.max(1, Math.floor(window / 2));
-  let envEnd = n;
-  for (let i = 0; i < n; i += 1) {
-    let e = 0;
-    for (let j = i; j < Math.min(n, i + w + 1); j += 1) if (abs(j) > e) e = abs(j);
-    if (e < threshold) { envEnd = i; break; }
-  }
-  let oscillating = false;
-  for (let i = 1; i < envEnd; i += 1) if (c[i] < 0) { oscillating = true; break; }
-  let first = -1;
-  for (let i = 0; i < n; i += 1) if (abs(i) < threshold) { first = i; break; }
-  if (!oscillating) {
-    if (first < 0) return { tau: null, oscillating };
-    if (first === 0) return { tau: 0, oscillating };
-    const a = abs(first - 1), b = abs(first);
-    const t0 = 2 * (first - 1);
-    // Log-linear between the last sample at or above 1/e and the first below it; linear if the latter is 0.
-    if (b <= 0) return { tau: t0 + (2 * (a - threshold)) / (a - b), oscillating };
-    return { tau: t0 + (2 * Math.log(Math.E * a)) / Math.log(a / b), oscillating };
-  }
-  // Oscillating: lobe centres p_n = n T / 2, h_n = max |C| within +-T/4 of p_n, t_n its actual time.
+  const invE = Math.exp(-1);
   const half = period / 2;
   const peaks: { t: number; h: number }[] = [];
-  for (let k = 0; ; k += 1) {
-    const centre = k * half;
-    const lo = Math.max(0, Math.ceil((centre - period / 4) / 2));
-    const hi = Math.min(n - 1, Math.floor((centre + period / 4) / 2));
-    if (lo > n - 1) break;
-    let best = -1, bestT = 0;
-    for (let i = lo; i <= hi; i += 1) if (abs(i) > best) { best = abs(i); bestT = 2 * i; }
-    peaks.push({ t: bestT, h: best });
-    if (hi >= n - 1) break;
+  let t = 0;
+  for (;;) {
+    const lo = Math.floor((t + 0.6 * half) / 2);
+    const hi = Math.min(n, Math.floor((t + 1.4 * half) / 2) + 1);
+    if (lo >= n || hi <= lo) break;
+    peaks.push({ t, h: abs(Math.floor(t / 2)) });
+    let k = lo;
+    for (let s = lo + 1; s < hi; s += 1) if (abs(s) > abs(k)) k = s;
+    if (2 * k <= t) break;
+    t = 2 * k;
   }
-  for (let k = 0; k + 1 < peaks.length; k += 1) {
-    const a = peaks[k], b = peaks[k + 1];
-    if (a.h >= threshold && b.h < threshold) {
-      return { tau: a.t + ((b.t - a.t) * Math.log(Math.E * a.h)) / Math.log(a.h / b.h), oscillating };
+  const monotone = (): number | null => {
+    const w = envelopeSamples;
+    const e = new Float64Array(n);
+    for (let i = 0; i < n; i += 1) {
+      let m = 0;
+      for (let j = i; j < Math.min(n, i + w); j += 1) if (abs(j) > m) m = abs(j);
+      e[i] = m;
+    }
+    for (let i = 1; i < n; i += 1) {
+      if (e[i] < invE) {
+        const l1 = Math.log(e[i - 1]), l2 = Math.log(e[i]);
+        if (l1 === l2) return 2 * i;
+        const f = Math.min(1, Math.max(0, (l1 + 1) / (l1 - l2)));
+        return 2 * (i - 1 + f);
+      }
+    }
+    return null;
+  };
+  for (let j = 0; j + 1 < peaks.length; j += 1) {
+    const a = peaks[j], b = peaks[j + 1];
+    if (a.h >= invE && invE > b.h) {
+      const ia = Math.floor(a.t / 2), ib = Math.floor(b.t / 2);
+      let signChange = false;
+      for (let s = ia + 1; s <= ib; s += 1) if ((c[s] > 0) !== (c[s - 1] > 0)) { signChange = true; break; }
+      if (a.h > 0 && b.h > 0 && signChange) {
+        return { tau: a.t + ((b.t - a.t) * Math.log(a.h * Math.E)) / Math.log(a.h / b.h), lobe: true };
+      }
+      return { tau: monotone(), lobe: false };
     }
   }
-  return { tau: null, oscillating };
+  return { tau: monotone(), lobe: false };
 }
 
 /** Least-squares slope of log tau against log |k|, returned as z = -slope. */
@@ -474,8 +484,8 @@ function analyse(data: string, resamples: number) {
           const point = list.map((s) => {
             const curve = meanCurve(s, null, mi, channel, families);
             const k = (2 * Math.PI * Math.SQRT2 * m) / s.size;
-            const est = decayTime(curve, s.size / (Math.SQRT2 * m), s.size);
-            return { size: s.size, k, tau: est.tau, oscillating: est.oscillating, starts: s.starts.length };
+            const est = decayTime(curve, s.size / (Math.SQRT2 * m), s.size / 2);
+            return { size: s.size, k, tau: est.tau, lobe: est.lobe, starts: s.starts.length };
           });
           const usable = point.filter((p) => p.tau !== null && p.tau > 0) as { k: number; tau: number }[];
           const z = usable.length >= 2 ? dynamicExponent(usable) : null;
@@ -489,7 +499,7 @@ function analyse(data: string, resamples: number) {
                 const n = s.starts.length;
                 const w = new Float64Array(n);
                 for (let i = 0; i < n; i += 1) w[Math.floor(rng() * n)] += 1;
-                const est = decayTime(meanCurve(s, w, mi, channel, families), s.size / (Math.SQRT2 * m), s.size);
+                const est = decayTime(meanCurve(s, w, mi, channel, families), s.size / (Math.SQRT2 * m), s.size / 2);
                 if (est.tau !== null && est.tau > 0) pts.push({ k: (2 * Math.PI * Math.SQRT2 * m) / s.size, tau: est.tau });
               }
               if (pts.length >= 2) zs.push(dynamicExponent(pts));
