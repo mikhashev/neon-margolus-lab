@@ -1,19 +1,20 @@
 /**
  * The dynamic exponent of diagonal modes in hpp_gas against two controls. Follows the plan
- * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v5 in team chat 70-89 of 2026-12-15;
- * Mike, team chat 68 and 90). Until that plan is frozen by its SHA-256, every run of this script is
- * exploratory, and `hpp_gas` is run only for the two exact code checks (section 4 of the plan).
+ * `docs/plans/hpp-gas-diagonal-dynamic-exponent.md` (drafts v1-v8 in team chat 70-98 of 2026-12-15;
+ * Mike, team chat 68 and 90). `run --rule hpp_gas` is refused unless the frozen plan file and its
+ * SHA-256 are given; the controls may run before the freeze, and every such run is printed as exploratory.
  *
- * Two subcommands:
- *
- *   node scripts/diagonal-dynamic-exponent.ts run --rule hpp_gas|control-a|control-b --rho 0.25
+ *   node scripts/diagonal-dynamic-exponent.ts run --rule hpp_gas|control-a|control-b --rho 0.25|0.5
  *        --size 64 --starts 1000 --window 324 --data <dir> [--workers N|auto] [--first 1]
- *   node scripts/diagonal-dynamic-exponent.ts analyse --data <dir> [--resamples 10000]
+ *        [--plan <file> --plan-sha256 <hex>]
+ *   node scripts/diagonal-dynamic-exponent.ts analyse --data <dir> [--resamples 10000] [--workers N|auto]
  *
- * `run` writes one binary file per start into <dir>/<rule>-rho<rho>-L<size>/: the correlation curves
- * of that start, averaged over its time origins (section 4), as little-endian float64. With one worker
- * or many the files are the same bytes. `analyse` reads them, applies the estimator and the decision
- * rules of section 5, and prints and writes summary.json.
+ * `run` writes two files per start into <dir>/<rule>-rho<rho>-L<size>/: start-NNNNN.f64, the correlation
+ * curves of that start averaged over its time origins (section 4), as little-endian float64, and
+ * start-NNNNN.json, its seed and the two exact checks. With one worker or many the files are the same
+ * bytes. `analyse` reads them, computes tau with the estimator of section 5 for the full set and for every
+ * bootstrap resample, z by least squares over the sizes (at least three usable points), and the decision
+ * rules of section 5; it writes summary.json and the z of every resample (z-<label>.f64).
  *
  * Observables (plan, section 4). Samples are taken at even t only, when the partition about to act is
  * phase 0, so a cell's role is fixed by its parities: a = (even x, even y), b = (odd, even),
@@ -23,6 +24,7 @@
  * line sums. The exact checks: column sums return at t = L (the torus tone) and the line momenta
  * P_c (sum of u1 on x - y = c) and Q_s (sum of u2 on x + y = s) never change (team chat 51-54).
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -204,7 +206,7 @@ export interface StartResult {
 }
 
 /** One start: steps the rule for `window` steps from a Bernoulli(rho) start at phase 0. */
-export function runStart(rule: RuleId, rho: string, size: number, window: number, start: number): StartResult {
+export function runStart(rule: RuleId, rho: string, size: number, window: number, start: number, checksOnly = false): StartResult {
   if ((size & (size - 1)) !== 0 || size < 4) throw new Error(`size must be a power of two >= 4 (got ${size})`);
   if (window % 2 !== 0 || window < size) throw new Error(`window must be even and >= size (got ${window})`);
   const table = RULE_TABLES[rule];
@@ -243,7 +245,7 @@ export function runStart(rule: RuleId, rho: string, size: number, window: number
           if (sums.lineP[c] !== p0[c] || sums.lineQ[c] !== q0[c]) { lineMomentumKept = false; break; }
         }
       }
-      MODES.forEach((m, mi) => {
+      if (!checksOnly) MODES.forEach((m, mi) => {
         const f1 = series[2 * mi], f2 = series[2 * mi + 1];
         lineMode(sums.massPlus, m, cosT, sinT, f1.mass, 2 * i);
         lineMode(sums.momPlus, m, cosT, sinT, f1.mom, 2 * i);
@@ -260,6 +262,7 @@ export function runStart(rule: RuleId, rho: string, size: number, window: number
     applyPartitionFast(src, dst, size, size, (t % 2) as 0 | 1, table);
     const tmp = src; src = dst; dst = tmp;
   }
+  if (checksOnly) return { start, seed, checks: { axisReturns, lineMomentumKept }, curves: new Float64Array(0) };
   const curves = new Float64Array(CURVES_PER_START * lags);
   let at = 0;
   for (const s of series) {
@@ -290,7 +293,7 @@ export function runStart(rule: RuleId, rho: string, size: number, window: number
  * 3. Otherwise the monotone branch on the forward envelope E(i) = max |C| over samples i .. i + w - 1: the
  *    first sample i >= 1 with E(i) < 1/e, interpolated in log between samples i - 1 and i.
  */
-export function decayTime(c: ArrayLike<number>, period: number, envelopeSamples: number): { tau: number | null; lobe: boolean } {
+export function decayTime(c: ArrayLike<number>, period: number, envelopeSamples: number): { tau: number | null; lobe: boolean; spacing: number | null } {
   const n = c.length;
   const abs = (i: number) => Math.abs(c[i]);
   const invE = Math.exp(-1);
@@ -332,12 +335,30 @@ export function decayTime(c: ArrayLike<number>, period: number, envelopeSamples:
       let signChange = false;
       for (let s = ia + 1; s <= ib; s += 1) if ((c[s] > 0) !== (c[s - 1] > 0)) { signChange = true; break; }
       if (a.h > 0 && b.h > 0 && signChange) {
-        return { tau: a.t + ((b.t - a.t) * Math.log(a.h * Math.E)) / Math.log(a.h / b.h), lobe: true };
+        // Lobe spacing over the peaks up to the crossing: 2 * mean(t_(n+1) - t_n), reported only.
+        const spacing = j + 1 > 0 ? (2 * (peaks[j + 1].t - peaks[0].t)) / (j + 1) : null;
+        return { tau: finite(a.t + ((b.t - a.t) * Math.log(a.h * Math.E)) / Math.log(a.h / b.h)), lobe: true, spacing };
       }
-      return { tau: monotone(), lobe: false };
+      return { tau: finite(monotone()), lobe: false, spacing: null };
     }
   }
-  return { tau: monotone(), lobe: false };
+  return { tau: finite(monotone()), lobe: false, spacing: null };
+}
+
+/** A tau that is not a finite positive number counts as censored. */
+function finite(t: number | null): number | null {
+  return t !== null && Number.isFinite(t) && t > 0 ? t : null;
+}
+
+/** The v2 estimator, reported only: the first even lag where the forward envelope is below 1/e, no interpolation. */
+export function envelopeCrossing(c: ArrayLike<number>, envelopeSamples: number): number | null {
+  const n = c.length;
+  for (let i = 0; i < n; i += 1) {
+    let m = 0;
+    for (let j = i; j < Math.min(n, i + envelopeSamples); j += 1) if (Math.abs(c[j]) > m) m = Math.abs(c[j]);
+    if (m < Math.exp(-1)) return 2 * i;
+  }
+  return null;
 }
 
 /** Least-squares slope of log tau against log |k|, returned as z = -slope. */
@@ -351,26 +372,55 @@ export function dynamicExponent(points: { k: number; tau: number }[]): number {
 }
 
 // ---------------------------------------------------------------------------------------------
-// run: a pool of worker threads over starts, files written in start order
+// run: a pool of worker threads over starts, one file per start, written in start order
+
 
 function dirFor(data: string, rule: RuleId, rho: string, size: number) {
   return path.join(data, `${rule}-rho${rho}-L${size}`);
 }
 
-export async function runAll(rule: RuleId, rho: string, size: number, window: number, first: number, starts: number, workers: number, data: string) {
+/** Runs one pool of worker threads; tasks are handed out in order, results come back in any order. */
+function pool<T, R>(tasks: T[], workers: number, role: string, onResult: (r: R, task: T) => void): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (tasks.length === 0) return resolve();
+    let next = 0, done = 0, failed = false;
+    const all: Worker[] = [];
+    const retired = new Set<Worker>();
+    const stop = (e: Error) => { if (failed) return; failed = true; for (const w of all) void w.terminate(); reject(e); };
+    const feed = (w: Worker) => {
+      if (next < tasks.length) { const i = next++; w.postMessage({ i, task: tasks[i] }); } else { retired.add(w); void w.terminate(); }
+    };
+    for (let k = 0; k < Math.min(workers, tasks.length); k += 1) {
+      const w = new Worker(new URL(import.meta.url), { workerData: { role } });
+      all.push(w);
+      w.on('message', (m: { i: number; result?: R; error?: string }) => {
+        if (m.error) return stop(new Error(m.error));
+        try { onResult(m.result as R, tasks[m.i]); } catch (e) { return stop(e as Error); }
+        done += 1;
+        if (done === tasks.length) { for (const p of all) void p.terminate(); resolve(); } else feed(w);
+      });
+      w.on('error', (e) => stop(e instanceof Error ? e : new Error(String(e))));
+      // Any exit before the pool retired the worker is a failure, whatever its code (Zcode, team chat 96).
+      w.on('exit', (code) => { if (!failed && done < tasks.length && !retired.has(w)) stop(new Error(`a worker exited early with code ${code}`)); });
+      feed(w);
+    }
+  });
+}
+
+export async function runAll(rule: RuleId, rho: string, size: number, window: number, first: number, starts: number, workers: number, data: string, planSha256: string | null = null) {
   const dir = dirFor(data, rule, rho, size);
   fs.mkdirSync(dir, { recursive: true });
-  const checksFile = path.join(dir, 'checks.jsonl');
   const ids: number[] = [];
   for (let s = first; s < first + starts; s += 1) ids.push(s);
   const write = (r: StartResult) => {
-    fs.writeFileSync(path.join(dir, `start-${String(r.start).padStart(5, '0')}.f64`), Buffer.from(r.curves.buffer, r.curves.byteOffset, r.curves.byteLength));
-    fs.appendFileSync(checksFile, `${JSON.stringify({ start: r.start, seed: r.seed, ...r.checks })}\n`);
+    const name = `start-${String(r.start).padStart(5, '0')}`;
+    fs.writeFileSync(path.join(dir, `${name}.f64`), Buffer.from(r.curves.buffer, r.curves.byteOffset, r.curves.byteLength));
+    fs.writeFileSync(path.join(dir, `${name}.json`), `${JSON.stringify({ start: r.start, seed: r.seed, ...r.checks })}\n`);
     if (rule === 'hpp_gas' && (!r.checks.axisReturns || !r.checks.lineMomentumKept)) {
-      throw new Error(`exact check failed on hpp_gas start ${r.start}: ${JSON.stringify(r.checks)} — a code error, run stopped`);
+      throw new Error(`exact check failed on hpp_gas start ${r.start}: ${JSON.stringify(r.checks)}: a code error, run stopped`);
     }
   };
-  const meta = { rule, rho, size, window, modes: MODES, lags: window / 2 + 1, curvesPerStart: CURVES_PER_START, layout: 'family-major over modes: [m1 f1, m1 f2, m2 f1, m2 f2] x [Crr, CJJ, ReCrJ, ImCrJ], float64 LE' };
+  const meta = { rule, rho, size, window, planSha256, modes: MODES, lags: window / 2 + 1, curvesPerStart: CURVES_PER_START, layout: '[m1 f1, m1 f2, m2 f1, m2 f2] x [Crr, CJJ, Re CrJ, Im CrJ], float64 little-endian' };
   fs.writeFileSync(path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
   if (workers <= 1) {
     for (const s of ids) write(runStart(rule, rho, size, window, s));
@@ -378,80 +428,43 @@ export async function runAll(rule: RuleId, rho: string, size: number, window: nu
   }
   const results = new Map<number, StartResult>();
   let nextToWrite = 0;
-  const flush = () => {
-    while (nextToWrite < ids.length && results.has(ids[nextToWrite])) {
-      write(results.get(ids[nextToWrite]) as StartResult);
-      results.delete(ids[nextToWrite]);
-      nextToWrite += 1;
-    }
-  };
-  await new Promise<void>((resolve, reject) => {
-    let next = 0, done = 0, failed = false;
-    const pool: Worker[] = [];
-    const retired = new Set<Worker>();
-    const stop = (e: Error) => { if (failed) return; failed = true; for (const w of pool) void w.terminate(); reject(e); };
-    const feed = (w: Worker) => {
-      if (next < ids.length) w.postMessage({ rule, rho, size, window, start: ids[next++] });
-      else { retired.add(w); void w.terminate(); }
-    };
-    for (let i = 0; i < Math.min(workers, ids.length); i += 1) {
-      const w = new Worker(new URL(import.meta.url), { workerData: { role: 'dynamic-exponent-worker' } });
-      pool.push(w);
-      w.on('message', (m: { result?: StartResult; error?: string }) => {
-        if (m.error) return stop(new Error(m.error));
-        const r = m.result as StartResult;
-        results.set(r.start, { ...r, curves: new Float64Array(r.curves) });
-        try { flush(); } catch (e) { return stop(e as Error); }
-        done += 1;
-        if (done === ids.length) { for (const p of pool) void p.terminate(); resolve(); } else feed(w);
-      });
-      w.on('error', (e) => stop(e instanceof Error ? e : new Error(String(e))));
-      w.on('exit', (code) => { if (!failed && done < ids.length && code !== 0 && !retired.has(w)) stop(new Error(`a worker exited with code ${code}`)); });
-      feed(w);
-    }
-  });
+  await pool<{ rule: RuleId; rho: string; size: number; window: number; start: number }, StartResult>(
+    ids.map((start) => ({ rule, rho, size, window, start })), workers, 'dynamic-exponent-run',
+    (r) => {
+      results.set(r.start, { ...r, curves: new Float64Array(r.curves) });
+      while (nextToWrite < ids.length && results.has(ids[nextToWrite])) {
+        write(results.get(ids[nextToWrite]) as StartResult);
+        results.delete(ids[nextToWrite]);
+        nextToWrite += 1;
+      }
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
-// analyse: mean curves, tau, z, bootstrap over starts
+// analyse: per (rule, rho, L) unit in a worker: mean curves, tau, and tau of every bootstrap resample
 
-interface Series { rule: RuleId; rho: string; size: number; window: number; lags: number; starts: Float64Array[] }
+export interface Label { channel: 'rr' | 'jj'; mi: number; families: number[] }
 
-function loadSeries(data: string): Series[] {
-  const out: Series[] = [];
-  for (const name of fs.readdirSync(data).sort()) {
-    const dir = path.join(data, name);
-    if (!fs.existsSync(path.join(dir, 'meta.json'))) continue;
-    const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.f64')).sort();
-    const starts = files.map((f) => {
-      const b = fs.readFileSync(path.join(dir, f));
-      return new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-    });
-    out.push({ rule: meta.rule, rho: meta.rho, size: meta.size, window: meta.window, lags: meta.lags, starts });
-  }
-  return out;
+interface UnitTask { dir: string; rule: RuleId; rho: string; size: number; labels: Label[]; resamples: number }
+
+export interface UnitLabelResult {
+  tau: number | null;
+  lobe: boolean;
+  spacing: number | null;
+  tauV2: number | null;
+  tauResamples: Float64Array; // NaN where censored
+  crossImMax: number; // largest |Im C^rJ| over lags, normalised by sqrt(Crr(0) CJJ(0)); a report
+  crossReMax: number; // the same for Re, a report (0 for hpp_gas and control A by symmetry)
+  starts: number;
 }
 
-/** Normalised mean curve of one channel: mean over the chosen starts (with weights) and, if asked, both families. */
-export function meanCurve(s: Series, weights: Float64Array | null, mi: number, channel: 'rr' | 'jj', families: number[]): Float64Array {
-  const { lags } = s;
-  const chan = channel === 'rr' ? 0 : 1;
-  const acc = new Float64Array(lags);
-  let wsum = 0;
-  s.starts.forEach((c, i) => {
-    const w = weights ? weights[i] : 1;
-    if (w === 0) return;
-    wsum += w;
-    for (const f of families) {
-      const base = ((2 * mi + f) * 4 + chan) * lags;
-      for (let l = 0; l < lags; l += 1) acc[l] += w * c[base + l];
-    }
-  });
-  const c0 = acc[0];
-  for (let l = 0; l < lags; l += 1) acc[l] /= c0;
-  void wsum;
-  return acc;
+const labelKey = (rule: string, rho: string, l: Label) => `${rule}|${rho}|${l.channel}|m${MODES[l.mi]}|f${l.families.join('')}`;
+
+function seedOf(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h;
 }
 
 function mulberry32(seed: number) {
@@ -465,92 +478,210 @@ function mulberry32(seed: number) {
   };
 }
 
-function analyse(data: string, resamples: number) {
-  const all = loadSeries(data);
-  const groups = new Map<string, Series[]>();
-  for (const s of all) {
-    const key = `${s.rule}|${s.rho}`;
-    if (!groups.has(key)) groups.set(key, []);
-    (groups.get(key) as Series[]).push(s);
-  }
-  const report: Record<string, unknown> = {};
-  for (const [key, list] of groups) {
-    list.sort((a, b) => a.size - b.size);
-    const familySets = list[0].rule === 'control-b' ? [[0], [1]] : [[0, 1]];
-    for (const families of familySets) {
-      for (const channel of ['rr', 'jj'] as const) {
-        MODES.forEach((m, mi) => {
-          const label = `${key}|${channel}|m${m}|f${families.join('')}`;
-          const point = list.map((s) => {
-            const curve = meanCurve(s, null, mi, channel, families);
-            const k = (2 * Math.PI * Math.SQRT2 * m) / s.size;
-            const est = decayTime(curve, s.size / (Math.SQRT2 * m), s.size / 2);
-            return { size: s.size, k, tau: est.tau, lobe: est.lobe, starts: s.starts.length };
-          });
-          const usable = point.filter((p) => p.tau !== null && p.tau > 0) as { k: number; tau: number }[];
-          const z = usable.length >= 2 ? dynamicExponent(usable) : null;
-          // Bootstrap over starts, each size resampled independently.
-          const rng = mulberry32(20261216);
-          const zs: number[] = [];
-          if (z !== null && resamples > 0) {
-            for (let r = 0; r < resamples; r += 1) {
-              const pts: { k: number; tau: number }[] = [];
-              for (const s of list) {
-                const n = s.starts.length;
-                const w = new Float64Array(n);
-                for (let i = 0; i < n; i += 1) w[Math.floor(rng() * n)] += 1;
-                const est = decayTime(meanCurve(s, w, mi, channel, families), s.size / (Math.SQRT2 * m), s.size / 2);
-                if (est.tau !== null && est.tau > 0) pts.push({ k: (2 * Math.PI * Math.SQRT2 * m) / s.size, tau: est.tau });
-              }
-              if (pts.length >= 2) zs.push(dynamicExponent(pts));
-            }
-          }
-          zs.sort((a, b) => a - b);
-          const q = (p: number) => (zs.length ? zs[Math.min(zs.length - 1, Math.floor(p * zs.length))] : null);
-          const mean = zs.length ? zs.reduce((a, b) => a + b, 0) / zs.length : null;
-          const sd = zs.length && mean !== null ? Math.sqrt(zs.reduce((a, b) => a + (b - mean) ** 2, 0) / (zs.length - 1)) : null;
-          report[label] = { points: point, z, interval95: [q(0.025), q(0.975)], sd, resamples: zs.length, censored: point.filter((p) => p.tau === null).length };
-          console.log(label, JSON.stringify(report[label]));
-        });
-      }
+/**
+ * One unit: reads the start files, and for each label forms the per-start curve r_s(l), summed over the
+ * label's families. The mean curve is C(l) = sum_s w_s r_s(l) / sum_s w_s r_s(0): a ratio of sums over
+ * starts and families, so a family weighs by its r(0) (plan, section 4). Resample r draws N starts with
+ * replacement from mulberry32 seeded by FNV-1a of "label|L".
+ */
+export function analyseUnit(t: UnitTask): Record<string, UnitLabelResult> {
+  const meta = JSON.parse(fs.readFileSync(path.join(t.dir, 'meta.json'), 'utf8'));
+  const lags: number = meta.lags;
+  const files = fs.readdirSync(t.dir).filter((f) => f.endsWith('.f64')).sort();
+  const raw = files.map((f) => { const b = fs.readFileSync(path.join(t.dir, f)); return new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); });
+  const n = raw.length;
+  const period = (mi: number) => t.size / (Math.SQRT2 * MODES[mi]);
+  const out: Record<string, UnitLabelResult> = {};
+  for (const label of t.labels) {
+    const chan = label.channel === 'rr' ? 0 : 1;
+    const per = raw.map((c) => {
+      const r = new Float64Array(lags);
+      for (const f of label.families) { const base = ((2 * label.mi + f) * 4 + chan) * lags; for (let l = 0; l < lags; l += 1) r[l] += c[base + l]; }
+      return r;
+    });
+    const mean = (w: Float64Array | null) => {
+      const acc = new Float64Array(lags);
+      for (let s = 0; s < n; s += 1) { const ws = w ? w[s] : 1; if (ws === 0) continue; const r = per[s]; for (let l = 0; l < lags; l += 1) acc[l] += ws * r[l]; }
+      const c0 = acc[0];
+      for (let l = 0; l < lags; l += 1) acc[l] /= c0;
+      return acc;
+    };
+    const full = mean(null);
+    const est = decayTime(full, period(label.mi), t.size / 2);
+    const rng = mulberry32(seedOf(`${labelKey(t.rule, t.rho, label)}|${t.size}`));
+    const tauResamples = new Float64Array(t.resamples);
+    const w = new Float64Array(n);
+    for (let r = 0; r < t.resamples; r += 1) {
+      w.fill(0);
+      for (let i = 0; i < n; i += 1) w[Math.floor(rng() * n)] += 1;
+      const e = decayTime(mean(w), period(label.mi), t.size / 2);
+      tauResamples[r] = e.tau ?? Number.NaN;
     }
+    // C^rJ report for this (mode, families): normalised by sqrt(sum Crr(0) * sum CJJ(0)).
+    let rr0 = 0, jj0 = 0;
+    const im = new Float64Array(lags), re = new Float64Array(lags);
+    for (const c of raw) for (const f of label.families) {
+      const b = (2 * label.mi + f) * 4 * lags;
+      rr0 += c[b]; jj0 += c[b + lags];
+      for (let l = 0; l < lags; l += 1) { re[l] += c[b + 2 * lags + l]; im[l] += c[b + 3 * lags + l]; }
+    }
+    const norm = Math.sqrt(rr0 * jj0) || 1;
+    let crossImMax = 0, crossReMax = 0;
+    for (let l = 0; l < lags; l += 1) { crossImMax = Math.max(crossImMax, Math.abs(im[l]) / norm); crossReMax = Math.max(crossReMax, Math.abs(re[l]) / norm); }
+    out[labelKey(t.rule, t.rho, label)] = { tau: est.tau, lobe: est.lobe, spacing: est.spacing, tauV2: envelopeCrossing(full, t.size / 2), tauResamples, crossImMax, crossReMax, starts: n };
   }
-  fs.writeFileSync(path.join(data, 'summary.json'), `${JSON.stringify({ exploratory: true, resamples, report }, null, 2)}\n`);
+  return out;
+}
+
+/** z by least squares from the usable points; null with fewer than three (Zcode, team chat 96). */
+export function zFrom(points: { k: number; tau: number | null }[]): number | null {
+  const usable = points.filter((p) => p.tau !== null && Number.isFinite(p.tau) && (p.tau as number) > 0) as { k: number; tau: number }[];
+  return usable.length >= 3 ? dynamicExponent(usable) : null;
+}
+
+const quantile = (sorted: number[], p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : null);
+const sdOf = (xs: number[]) => { if (xs.length < 2) return null; const m = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1)); };
+
+export async function analyse(data: string, resamples: number, workers: number) {
+  const units: UnitTask[] = [];
+  for (const name of fs.readdirSync(data).sort()) {
+    const dir = path.join(data, name);
+    if (!fs.existsSync(path.join(dir, 'meta.json'))) continue;
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+    const famSets = meta.rule === 'control-b' ? [[0], [1]] : [[0, 1]];
+    const labels: Label[] = [];
+    for (const families of famSets) for (const channel of ['rr', 'jj'] as const) MODES.forEach((_, mi) => labels.push({ channel, mi, families }));
+    units.push({ dir, rule: meta.rule, rho: meta.rho, size: meta.size, labels, resamples });
+  }
+  const perUnit = new Map<string, Record<string, UnitLabelResult>>();
+  const key = (u: UnitTask) => `${u.rule}|${u.rho}|${u.size}`;
+  if (workers <= 1) for (const u of units) perUnit.set(key(u), analyseUnit(u));
+  else await pool<UnitTask, Record<string, UnitLabelResult>>(units, workers, 'dynamic-exponent-analyse', (r, u) => perUnit.set(key(u), r));
+
+  // Assemble each label over the sizes.
+  const sizesOf = (rule: string, rho: string) => units.filter((u) => u.rule === rule && u.rho === rho).map((u) => u.size).sort((a, b) => a - b);
+  const labels = new Map<string, { rule: string; rho: string; label: Label }>();
+  for (const u of units) for (const l of u.labels) labels.set(labelKey(u.rule, u.rho, l), { rule: u.rule, rho: u.rho, label: l });
+  const report: Record<string, any> = {};
+  const zArrays = new Map<string, Float64Array>();
+  for (const [lk, { rule, rho, label }] of labels) {
+    const m = MODES[label.mi];
+    const sizes = sizesOf(rule, rho);
+    const pts = sizes.map((size) => {
+      const r = (perUnit.get(`${rule}|${rho}|${size}`) as Record<string, UnitLabelResult>)[lk];
+      return { size, k: (2 * Math.PI * Math.SQRT2 * m) / size, tau: r.tau, lobe: r.lobe, spacing: r.spacing, nominalPeriod: size / (Math.SQRT2 * m), tauV2: r.tauV2, crossImMax: r.crossImMax, crossReMax: r.crossReMax, starts: r.starts, res: r.tauResamples };
+    });
+    const z = zFrom(pts);
+    const zV2 = zFrom(pts.map((p) => ({ k: p.k, tau: p.tauV2 })));
+    const zr = new Float64Array(resamples).fill(Number.NaN);
+    for (let r = 0; r < resamples; r += 1) {
+      const zz = zFrom(pts.map((p) => ({ k: p.k, tau: Number.isFinite(p.res[r]) ? p.res[r] : null })));
+      if (zz !== null) zr[r] = zz;
+    }
+    zArrays.set(lk, zr);
+    const ok = Array.from(zr).filter(Number.isFinite).sort((a, b) => a - b);
+    const used = pts.filter((p) => p.tau !== null);
+    const branches = new Set(used.map((p) => p.lobe));
+    report[lk] = {
+      points: pts.map(({ res: _res, ...p }) => p),
+      z, zSecondEstimator: zV2, sd: sdOf(ok), interval95: [quantile(ok, 0.025), quantile(ok, 0.975)],
+      resamplesWithZ: ok.length, pointsUsed: used.length, censored: pts.length - used.length,
+      branches: branches.size === 2 ? 'mixed' : branches.has(true) ? 'lobe' : 'monotone',
+    };
+    console.log(lk, JSON.stringify({ z, sd: report[lk].sd, interval95: report[lk].interval95, pointsUsed: used.length, branches: report[lk].branches }));
+  }
+
+  // Decision rules (plan, section 5), m = 1 primary.
+  const decisions: Record<string, any> = {};
+  for (const rho of [...new Set(units.map((u) => u.rho))].sort()) {
+    const a = report[`control-a|${rho}|rr|m1|f01`];
+    if (!a) continue;
+    const aValid = a.z !== null && Math.abs(a.z - 2) <= 0.2;
+    const aR1 = a.sd !== null && a.sd <= 0.021;
+    const d: Record<string, any> = { controlA: { z: a.z, sd: a.sd, valid: aValid, r1: aR1 } };
+    for (const fam of ['f0', 'f1']) { const b = report[`control-b|${rho}|rr|m1|${fam}`]; if (b) d[`controlB_${fam}`] = { z: b.z, sd: b.sd, valid: b.z !== null && Math.abs(b.z - 2) <= 0.2 }; }
+    const za = zArrays.get(`control-a|${rho}|rr|m1|f01`) as Float64Array;
+    for (const channel of ['rr', 'jj'] as const) {
+      const h = report[`hpp_gas|${rho}|${channel}|m1|f01`];
+      if (!h) continue;
+      const zh = zArrays.get(`hpp_gas|${rho}|${channel}|m1|f01`) as Float64Array;
+      const deltas: number[] = [];
+      for (let r = 0; r < Math.min(zh.length, za.length); r += 1) if (Number.isFinite(zh[r]) && Number.isFinite(za[r])) deltas.push(zh[r] - za[r]);
+      deltas.sort((x, y) => x - y);
+      const lo = quantile(deltas, 0.025), hi = quantile(deltas, 0.975);
+      let verdict: string;
+      if (!aValid || !aR1) verdict = 'inconclusive: control A not valid at this density';
+      else if (h.censored > 1) verdict = 'inconclusive: more than one point censored';
+      else if (h.sd === null || h.sd > 0.021) verdict = 'inconclusive: channel noise';
+      else if (h.branches === 'mixed') verdict = 'inconclusive: mixed branches, examine the curves';
+      else if (hi !== null && hi < -0.2) verdict = 'anomalous';
+      else if (lo !== null && lo > -0.1) verdict = 'as control';
+      else verdict = 'inconclusive';
+      d[channel] = { z: h.z, sd: h.sd, delta: h.z !== null && a.z !== null ? h.z - a.z : null, deltaInterval95: [lo, hi], verdict };
+    }
+    decisions[rho] = d;
+  }
+  const at025 = decisions['0.25'] ?? {}, at05 = decisions['0.5'] ?? {};
+  const anomalous025 = ['rr', 'jj'].some((c) => at025[c]?.verdict === 'anomalous');
+  const allClean = ['rr', 'jj'].every((c) => at025[c]?.verdict === 'as control' && at05[c]?.verdict === 'as control');
+  const h1 = anomalous025 ? 'supported' : allClean ? 'rejected' : 'inconclusive';
+  const disagree = Object.values(decisions).some((d: any) => (d.rr?.verdict === 'anomalous' && d.jj?.verdict === 'as control') || (d.jj?.verdict === 'anomalous' && d.rr?.verdict === 'as control'));
+  const findingAt05 = ['rr', 'jj'].filter((c) => at05[c]?.verdict === 'anomalous');
+  fs.writeFileSync(path.join(data, 'summary.json'), `${JSON.stringify({ planSha256: units.length ? JSON.parse(fs.readFileSync(path.join(units[0].dir, 'meta.json'), 'utf8')).planSha256 : null, resamples, report, decisions, h1, channelsDisagree: disagree, anomalousAtHalfDensity: findingAt05 }, null, 2)}\n`);
+  for (const [lk, zr] of zArrays) fs.writeFileSync(path.join(data, `z-${lk.replace(/\|/g, '_')}.f64`), Buffer.from(zr.buffer));
+  console.log(JSON.stringify({ decisions, h1, channelsDisagree: disagree, anomalousAtHalfDensity: findingAt05 }, null, 2));
 }
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  const value = (key: string) => { const i = args.indexOf(key); return i >= 0 ? args[i + 1] : undefined; };
+  const value = (k: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   const data = value('--data');
-  if (!data || (cmd !== 'run' && cmd !== 'analyse')) {
-    console.error('usage: node scripts/diagonal-dynamic-exponent.ts run --rule hpp_gas|control-a|control-b --rho R --size L --starts N --window T --data <dir> [--first 1] [--workers N|auto]\n       node scripts/diagonal-dynamic-exponent.ts analyse --data <dir> [--resamples 10000]');
-    process.exit(2);
-  }
-  if (cmd === 'analyse') return analyse(data, Number(value('--resamples') ?? 10000));
+  const usage = 'usage: node scripts/diagonal-dynamic-exponent.ts run --rule hpp_gas|control-a|control-b --rho R --size L --starts N --window T --data <dir> [--first 1] [--workers N|auto] [--plan <file> --plan-sha256 <hex>]\n       node scripts/diagonal-dynamic-exponent.ts analyse --data <dir> [--resamples 10000] [--workers N|auto]';
+  if (!data || (cmd !== 'run' && cmd !== 'analyse')) { console.error(usage); process.exit(2); }
+  const w = value('--workers') ?? '1';
+  if (w !== 'auto' && !/^[1-9][0-9]*$/.test(w)) { console.error(`--workers must be a positive integer or auto (got: ${w})`); process.exit(2); }
+  const workers = w === 'auto' ? Math.max(1, os.availableParallelism() - 2) : Number(w);
+  if (cmd === 'analyse') return analyse(data, Number(value('--resamples') ?? 10000), workers);
   const rule = value('--rule') as RuleId;
   if (!(rule in RULE_TABLES)) { console.error(`unknown --rule ${String(rule)}`); process.exit(2); }
   const rho = value('--rho') ?? '';
-  if (!/^0\.[0-9]+$/.test(rho)) { console.error(`--rho must look like 0.25 (got ${rho})`); process.exit(2); }
+  if (rho !== '0.25' && rho !== '0.5') { console.error(`--rho must be 0.25 or 0.5 (got ${rho})`); process.exit(2); }
   const size = Number(value('--size'));
   const starts = Number(value('--starts'));
   const window = Number(value('--window'));
   const first = Number(value('--first') ?? '1');
-  const w = value('--workers') ?? '1';
-  if (w !== 'auto' && !/^[1-9][0-9]*$/.test(w)) { console.error(`--workers must be a positive integer or auto (got: ${w})`); process.exit(2); }
-  const workers = w === 'auto' ? Math.max(1, os.availableParallelism() - 2) : Number(w);
-  console.log(`EXPLORATORY run (the plan is not frozen): ${rule} rho=${rho} L=${size} window=${window} starts ${first}..${first + starts - 1}, ${workers} worker(s)`);
+  // The freeze rule (plan, section 6): hpp_gas runs only under the frozen plan, checked by its SHA-256.
+  let planSha256: string | null = null;
+  const planFile = value('--plan'), planHash = value('--plan-sha256');
+  if (planFile || planHash) {
+    if (!planFile || !planHash) { console.error('--plan and --plan-sha256 go together'); process.exit(2); }
+    const actual = crypto.createHash('sha256').update(fs.readFileSync(planFile)).digest('hex');
+    if (actual !== planHash.toLowerCase()) { console.error(`the plan file's SHA-256 is ${actual}, not ${planHash}: refused`); process.exit(2); }
+    planSha256 = actual;
+  }
+  if (rule === 'hpp_gas' && !planSha256) { console.error('hpp_gas runs only under the frozen plan: pass --plan <file> --plan-sha256 <hex>'); process.exit(2); }
+  console.log(`${planSha256 ? `Plan ${planSha256.slice(0, 12)}…` : 'EXPLORATORY run (no frozen plan)'}: ${rule} rho=${rho} L=${size} window=${window} starts ${first}..${first + starts - 1}, ${workers} worker(s)`);
   const t0 = Date.now();
-  await runAll(rule, rho, size, window, first, starts, workers, data);
+  await runAll(rule, rho, size, window, first, starts, workers, data, planSha256);
   console.log(`${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
 
-if (!isMainThread && (workerData as { role?: string } | null)?.role === 'dynamic-exponent-worker') {
-  parentPort?.on('message', (t: { rule: RuleId; rho: string; size: number; window: number; start: number }) => {
+const role = (workerData as { role?: string } | null)?.role;
+if (!isMainThread && role === 'dynamic-exponent-run') {
+  parentPort?.on('message', ({ i, task }: { i: number; task: { rule: RuleId; rho: string; size: number; window: number; start: number } }) => {
     try {
-      const r = runStart(t.rule, t.rho, t.size, t.window, t.start);
-      parentPort?.postMessage({ result: r }, [r.curves.buffer as ArrayBuffer]);
+      const r = runStart(task.rule, task.rho, task.size, task.window, task.start);
+      parentPort?.postMessage({ i, result: r }, [r.curves.buffer as ArrayBuffer]);
     } catch (e) {
-      parentPort?.postMessage({ error: e instanceof Error ? e.message : String(e) });
+      parentPort?.postMessage({ i, error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+} else if (!isMainThread && role === 'dynamic-exponent-analyse') {
+  parentPort?.on('message', ({ i, task }: { i: number; task: UnitTask }) => {
+    try {
+      parentPort?.postMessage({ i, result: analyseUnit(task) });
+    } catch (e) {
+      parentPort?.postMessage({ i, error: e instanceof Error ? e.message : String(e) });
     }
   });
 } else if (process.argv[1]?.endsWith('diagonal-dynamic-exponent.ts')) {

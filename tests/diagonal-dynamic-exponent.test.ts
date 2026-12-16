@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { applyPartitionFast } from '../src/core/engine.ts';
 import { startState } from '../scripts/local-count-periodic-part.ts';
 import {
   RULE_TABLES,
+  analyse,
   crossCorrelation,
   decayTime,
   dynamicExponent,
@@ -87,17 +89,29 @@ describe('scripts/diagonal-dynamic-exponent.ts', () => {
   });
 
   it('passes both exact checks on hpp_gas and fails the line-momentum check on the controls', () => {
-    const h = runStart('hpp_gas', '0.25', L, 64, 1);
+    // hpp_gas runs here with the checks only: no mode, no correlation is computed (plan, section 6).
+    const h = runStart('hpp_gas', '0.25', L, 64, 1, true);
     expect(h.checks).toEqual({ axisReturns: true, lineMomentumKept: true });
+    expect(h.curves.length).toBe(0);
     for (const rule of ['control-a', 'control-b'] as const) {
-      expect(runStart(rule, '0.25', L, 64, 1).checks.lineMomentumKept).toBe(false);
+      expect(runStart(rule, '0.25', L, 64, 1, true).checks.lineMomentumKept).toBe(false);
     }
   });
 
-  it('keeps the transverse line-momentum mode of hpp_gas at C = 1 and the controls far from it', () => {
-    // Indirectly: every P_c and Q_s is constant on hpp_gas, so any mode built from them has C = 1 at every lag.
-    const h = runStart('hpp_gas', '0.5', L, 64, 2);
-    expect(h.checks.lineMomentumKept).toBe(true);
+  it('keeps every line momentum of hpp_gas at density 0.5 too', () => {
+    expect(runStart('hpp_gas', '0.5', L, 64, 2, true).checks.lineMomentumKept).toBe(true);
+  });
+
+  it("returns the tau of Zcode's gate script on its curves (zcode_kpz_probe_gen.py, team chat 96)", () => {
+    const curves: { period: number; env: number; tau: number | null; lobe: boolean; c: number[] }[] = JSON.parse(
+      fs.readFileSync(path.join(__dirname, 'fixtures', 'dynamic-exponent-gate-curves.json'), 'utf8'),
+    );
+    expect(curves.length).toBe(8);
+    for (const k of curves) {
+      const r = decayTime(k.c, k.period, k.env);
+      expect(r.lobe).toBe(k.lobe);
+      expect(Math.abs((r.tau as number) - (k.tau as number)) / (k.tau as number)).toBeLessThan(1e-14);
+    }
   });
 
   it('draws a different, reproducible seed for each start, never 0', () => {
@@ -127,6 +141,40 @@ describe('scripts/diagonal-dynamic-exponent.ts', () => {
   it('fits z = 2 on tau proportional to k^-2', () => {
     const pts = [64, 128, 256, 512].map((size) => { const k = (2 * Math.PI * Math.SQRT2) / size; return { k, tau: 3 / k ** 2 }; });
     expect(dynamicExponent(pts)).toBeCloseTo(2, 12);
+  });
+
+  it('analyses a small control run end to end: z from three sizes, decisions written', async () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dde-an-'));
+    try {
+      for (const [size, window] of [[16, 32], [32, 96], [64, 324]]) await runAll('control-a', '0.5', size, window, 1, 3, 1, base);
+      await analyse(base, 20, 1);
+      const summary = JSON.parse(fs.readFileSync(path.join(base, 'summary.json'), 'utf8'));
+      const a = summary.report['control-a|0.5|rr|m1|f01'];
+      expect(a.pointsUsed).toBe(3);
+      expect(Number.isFinite(a.z)).toBe(true);
+      expect(summary.decisions['0.5'].controlA.z).toBe(a.z);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to run hpp_gas without the frozen plan and its SHA-256', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dde-plan-'));
+    try {
+      const script = path.join(__dirname, '..', 'scripts', 'diagonal-dynamic-exponent.ts');
+      const args = ['run', '--rule', 'hpp_gas', '--rho', '0.25', '--size', '16', '--starts', '1', '--window', '32', '--data', base];
+      const none = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+      expect(none.status).toBe(2);
+      expect(none.stderr).toMatch(/only under the frozen plan/);
+      const plan = path.join(base, 'plan.md');
+      fs.writeFileSync(plan, 'a plan\n');
+      const wrong = spawnSync(process.execPath, [script, ...args, '--plan', plan, '--plan-sha256', '0'.repeat(64)], { encoding: 'utf8' });
+      expect(wrong.status).toBe(2);
+      expect(wrong.stderr).toMatch(/refused/);
+      expect(fs.existsSync(path.join(base, 'hpp_gas-rho0.25-L16'))).toBe(false);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it('writes the same bytes with one worker and with three', async () => {
