@@ -9,6 +9,8 @@ import { startState } from '../scripts/local-count-periodic-part.ts';
 import {
   RULE_TABLES,
   analyse,
+  decide,
+  REQUIRED_SIZES,
   crossCorrelation,
   decayTime,
   dynamicExponent,
@@ -175,6 +177,47 @@ describe('scripts/diagonal-dynamic-exponent.ts', () => {
     } finally {
       fs.rmSync(base, { recursive: true, force: true });
     }
+  });
+
+  it('reaches every verdict of the decision rules and every outcome of H1', () => {
+    const R = 400;
+    const zs = (centre: number, spread: number) => Float64Array.from({ length: R }, (_, i) => centre + spread * ((i + 0.5) / R - 0.5) * 2);
+    const all = { 'control-a|0.25': REQUIRED_SIZES, 'hpp_gas|0.25': REQUIRED_SIZES, 'control-a|0.5': REQUIRED_SIZES, 'hpp_gas|0.5': REQUIRED_SIZES };
+    const ok = (z: number) => ({ z, sd: 0.015, censored: 0, branches: 'monotone' as const });
+    const run = (h: Partial<{ z: number; sd: number; censored: number; branches: 'lobe' | 'monotone' | 'mixed' }>, a = ok(2.0), sizes: Record<string, number[]> = all, hz = zs(h.z ?? 2, 0.04)) => {
+      const report = { 'control-a|0.25|rr|m1|f01': a, 'hpp_gas|0.25|rr|m1|f01': { ...ok(2.0), ...h } };
+      const zArrays = new Map([['control-a|0.25|rr|m1|f01', zs(a.z ?? 2, 0.04)], ['hpp_gas|0.25|rr|m1|f01', hz]]);
+      return decide(report, zArrays, sizes, REQUIRED_SIZES).decisions['0.25'].rr.verdict;
+    };
+    expect(run({ z: 1.5 })).toBe('anomalous');
+    expect(run({ z: 2.0 })).toBe('as control');
+    expect(run({ z: 1.85 })).toBe('inconclusive');
+    expect(run({ z: 1.5, censored: 2 })).toBe('inconclusive: more than one point censored');
+    expect(run({ z: 1.5, sd: 0.03 })).toBe('inconclusive: channel noise');
+    expect(run({ z: 1.5, branches: 'mixed' })).toBe('inconclusive: mixed branches, examine the curves');
+    expect(run({ z: 1.5 }, ok(2.5))).toBe('inconclusive: control A not valid at this density');
+    expect(run({ z: 1.5 }, { ...ok(2.0), sd: 0.03 })).toBe('inconclusive: control A misses R1');
+    expect(run({ z: 1.5 }, ok(2.0), { ...all, 'hpp_gas|0.25': [64, 128, 256] })).toBe('inconclusive: incomplete data');
+
+    const both = (rr25: number, jj25: number, rr05: number, jj05: number) => {
+      const report: Record<string, ReturnType<typeof ok>> = {};
+      const zArrays = new Map<string, Float64Array>();
+      for (const [rho, rr, jj] of [['0.25', rr25, jj25], ['0.5', rr05, jj05]] as const) {
+        report[`control-a|${rho}|rr|m1|f01`] = ok(2.0);
+        zArrays.set(`control-a|${rho}|rr|m1|f01`, zs(2.0, 0.04));
+        for (const [ch, z] of [['rr', rr], ['jj', jj]] as const) {
+          report[`hpp_gas|${rho}|${ch}|m1|f01`] = ok(z);
+          zArrays.set(`hpp_gas|${rho}|${ch}|m1|f01`, zs(z, 0.04));
+        }
+      }
+      return decide(report, zArrays, all, REQUIRED_SIZES);
+    };
+    expect(both(1.5, 2.0, 2.0, 2.0).h1).toBe('supported');
+    expect(both(1.5, 2.0, 2.0, 2.0).channelsDisagree).toBe(true);
+    expect(both(2.0, 2.0, 2.0, 2.0).h1).toBe('rejected');
+    expect(both(2.0, 1.85, 2.0, 2.0).h1).toBe('inconclusive');
+    expect(both(2.0, 2.0, 1.5, 2.0).anomalousAtHalfDensity).toEqual(['rr']);
+    expect(both(2.0, 2.0, 1.5, 2.0).h1).toBe('inconclusive');
   });
 
   it('writes the same bytes with one worker and with three', async () => {

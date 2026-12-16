@@ -456,6 +456,8 @@ export interface UnitLabelResult {
   tauResamples: Float64Array; // NaN where censored
   crossImMax: number; // largest |Im C^rJ| over lags, normalised by sqrt(Crr(0) CJJ(0)); a report
   crossReMax: number; // the same for Re, a report (0 for hpp_gas and control A by symmetry)
+  crossRJ: Float64Array; // [Re over lags, Im over lags], normalised as above; a report
+  withinOneSample: boolean; // |C(2)| < 1/e: the channel decays within one sample, and its tau is not read (report)
   starts: number;
 }
 
@@ -528,7 +530,9 @@ export function analyseUnit(t: UnitTask): Record<string, UnitLabelResult> {
     const norm = Math.sqrt(rr0 * jj0) || 1;
     let crossImMax = 0, crossReMax = 0;
     for (let l = 0; l < lags; l += 1) { crossImMax = Math.max(crossImMax, Math.abs(im[l]) / norm); crossReMax = Math.max(crossReMax, Math.abs(re[l]) / norm); }
-    out[labelKey(t.rule, t.rho, label)] = { tau: est.tau, lobe: est.lobe, spacing: est.spacing, tauV2: envelopeCrossing(full, t.size / 2), tauResamples, crossImMax, crossReMax, starts: n };
+    const crossRJ = new Float64Array(2 * lags);
+    for (let l = 0; l < lags; l += 1) { crossRJ[l] = re[l] / norm; crossRJ[lags + l] = im[l] / norm; }
+    out[labelKey(t.rule, t.rho, label)] = { tau: est.tau, lobe: est.lobe, spacing: est.spacing, tauV2: envelopeCrossing(full, t.size / 2), tauResamples, crossImMax, crossReMax, crossRJ, withinOneSample: lags > 1 && Math.abs(full[1]) < Math.exp(-1), starts: n };
   }
   return out;
 }
@@ -562,14 +566,16 @@ export async function analyse(data: string, resamples: number, workers: number) 
   const sizesOf = (rule: string, rho: string) => units.filter((u) => u.rule === rule && u.rho === rho).map((u) => u.size).sort((a, b) => a - b);
   const labels = new Map<string, { rule: string; rho: string; label: Label }>();
   for (const u of units) for (const l of u.labels) labels.set(labelKey(u.rule, u.rho, l), { rule: u.rule, rho: u.rho, label: l });
-  const report: Record<string, any> = {};
+  const report: Record<string, LabelReport & Record<string, unknown>> = {};
   const zArrays = new Map<string, Float64Array>();
+  const crossCurves = new Map<string, Float64Array>();
   for (const [lk, { rule, rho, label }] of labels) {
     const m = MODES[label.mi];
     const sizes = sizesOf(rule, rho);
     const pts = sizes.map((size) => {
       const r = (perUnit.get(`${rule}|${rho}|${size}`) as Record<string, UnitLabelResult>)[lk];
-      return { size, k: (2 * Math.PI * Math.SQRT2 * m) / size, tau: r.tau, lobe: r.lobe, spacing: r.spacing, nominalPeriod: size / (Math.SQRT2 * m), tauV2: r.tauV2, crossImMax: r.crossImMax, crossReMax: r.crossReMax, starts: r.starts, res: r.tauResamples };
+      if (label.channel === 'rr') crossCurves.set(`${lk}|L${size}`, r.crossRJ);
+      return { size, k: (2 * Math.PI * Math.SQRT2 * m) / size, tau: r.tau, lobe: r.lobe, spacing: r.spacing, nominalPeriod: size / (Math.SQRT2 * m), tauV2: r.tauV2, withinOneSample: r.withinOneSample, crossImMax: r.crossImMax, crossReMax: r.crossReMax, starts: r.starts, res: r.tauResamples };
     });
     const z = zFrom(pts);
     const zV2 = zFrom(pts.map((p) => ({ k: p.k, tau: p.tauV2 })));
@@ -592,25 +598,59 @@ export async function analyse(data: string, resamples: number, workers: number) 
   }
 
   // Decision rules (plan, section 5), m = 1 primary.
+  const sizesByRuleRho: Record<string, number[]> = {};
+  for (const u of units) (sizesByRuleRho[`${u.rule}|${u.rho}`] ??= []).push(u.size);
+  const out = decide(report, zArrays, sizesByRuleRho, REQUIRED_SIZES);
+  const hppHashes = [...new Set(units.filter((u) => u.rule === 'hpp_gas').map((u) => JSON.parse(fs.readFileSync(path.join(u.dir, 'meta.json'), 'utf8')).planSha256 as string | null))];
+  if (hppHashes.length > 1) throw new Error(`hpp_gas directories carry different plan hashes: ${hppHashes.join(', ')}`);
+  fs.writeFileSync(path.join(data, 'summary.json'), `${JSON.stringify({ planSha256: hppHashes[0] ?? null, resamples, report, ...out }, null, 2)}\n`);
+  for (const [lk, zr] of zArrays) fs.writeFileSync(path.join(data, `z-${lk.replace(/\|/g, '_')}.f64`), Buffer.from(zr.buffer));
+  for (const [lk, c] of crossCurves) fs.writeFileSync(path.join(data, `crossRJ-${lk.replace(/\|/g, '_')}.f64`), Buffer.from(c.buffer));
+  console.log(JSON.stringify(out, null, 2));
+}
+
+/** The four sizes of the plan; a verdict needs all of them for both hpp_gas and control A at that density. */
+export const REQUIRED_SIZES = [64, 128, 256, 512];
+
+export interface LabelReport { z: number | null; sd: number | null; censored: number; branches: 'lobe' | 'monotone' | 'mixed' }
+
+/**
+ * The decision rules of the plan, section 5, from the label reports and the z of every resample.
+ * Kept apart from the file handling so that every branch has a test (Zcode, team chat 102).
+ */
+export function decide(
+  report: Record<string, LabelReport>,
+  zArrays: Map<string, Float64Array>,
+  sizesByRuleRho: Record<string, number[]>,
+  requiredSizes: number[],
+) {
   const decisions: Record<string, any> = {};
-  for (const rho of [...new Set(units.map((u) => u.rho))].sort()) {
+  const rhos = [...new Set(Object.keys(report).map((k) => k.split('|')[1]))].sort();
+  const complete = (rule: string, rho: string) => requiredSizes.every((L) => (sizesByRuleRho[`${rule}|${rho}`] ?? []).includes(L));
+  for (const rho of rhos) {
     const a = report[`control-a|${rho}|rr|m1|f01`];
     if (!a) continue;
     const aValid = a.z !== null && Math.abs(a.z - 2) <= 0.2;
     const aR1 = a.sd !== null && a.sd <= 0.021;
-    const d: Record<string, any> = { controlA: { z: a.z, sd: a.sd, valid: aValid, r1: aR1 } };
-    for (const fam of ['f0', 'f1']) { const b = report[`control-b|${rho}|rr|m1|${fam}`]; if (b) d[`controlB_${fam}`] = { z: b.z, sd: b.sd, valid: b.z !== null && Math.abs(b.z - 2) <= 0.2 }; }
-    const za = zArrays.get(`control-a|${rho}|rr|m1|f01`) as Float64Array;
+    const aComplete = complete('control-a', rho);
+    const d: Record<string, any> = { controlA: { z: a.z, sd: a.sd, valid: aValid, r1: aR1, complete: aComplete } };
+    for (const fam of ['f0', 'f1']) {
+      const b = report[`control-b|${rho}|rr|m1|${fam}`];
+      if (b) d[`controlB_${fam}`] = { z: b.z, sd: b.sd, valid: b.z !== null && Math.abs(b.z - 2) <= 0.2 };
+    }
+    const za = zArrays.get(`control-a|${rho}|rr|m1|f01`) ?? new Float64Array(0);
     for (const channel of ['rr', 'jj'] as const) {
       const h = report[`hpp_gas|${rho}|${channel}|m1|f01`];
       if (!h) continue;
-      const zh = zArrays.get(`hpp_gas|${rho}|${channel}|m1|f01`) as Float64Array;
+      const zh = zArrays.get(`hpp_gas|${rho}|${channel}|m1|f01`) ?? new Float64Array(0);
       const deltas: number[] = [];
       for (let r = 0; r < Math.min(zh.length, za.length); r += 1) if (Number.isFinite(zh[r]) && Number.isFinite(za[r])) deltas.push(zh[r] - za[r]);
       deltas.sort((x, y) => x - y);
       const lo = quantile(deltas, 0.025), hi = quantile(deltas, 0.975);
       let verdict: string;
-      if (!aValid || !aR1) verdict = 'inconclusive: control A not valid at this density';
+      if (!aComplete || !complete('hpp_gas', rho)) verdict = 'inconclusive: incomplete data';
+      else if (!aValid) verdict = 'inconclusive: control A not valid at this density';
+      else if (!aR1) verdict = 'inconclusive: control A misses R1';
       else if (h.censored > 1) verdict = 'inconclusive: more than one point censored';
       else if (h.sd === null || h.sd > 0.021) verdict = 'inconclusive: channel noise';
       else if (h.branches === 'mixed') verdict = 'inconclusive: mixed branches, examine the curves';
@@ -625,11 +665,9 @@ export async function analyse(data: string, resamples: number, workers: number) 
   const anomalous025 = ['rr', 'jj'].some((c) => at025[c]?.verdict === 'anomalous');
   const allClean = ['rr', 'jj'].every((c) => at025[c]?.verdict === 'as control' && at05[c]?.verdict === 'as control');
   const h1 = anomalous025 ? 'supported' : allClean ? 'rejected' : 'inconclusive';
-  const disagree = Object.values(decisions).some((d: any) => (d.rr?.verdict === 'anomalous' && d.jj?.verdict === 'as control') || (d.jj?.verdict === 'anomalous' && d.rr?.verdict === 'as control'));
-  const findingAt05 = ['rr', 'jj'].filter((c) => at05[c]?.verdict === 'anomalous');
-  fs.writeFileSync(path.join(data, 'summary.json'), `${JSON.stringify({ planSha256: units.length ? JSON.parse(fs.readFileSync(path.join(units[0].dir, 'meta.json'), 'utf8')).planSha256 : null, resamples, report, decisions, h1, channelsDisagree: disagree, anomalousAtHalfDensity: findingAt05 }, null, 2)}\n`);
-  for (const [lk, zr] of zArrays) fs.writeFileSync(path.join(data, `z-${lk.replace(/\|/g, '_')}.f64`), Buffer.from(zr.buffer));
-  console.log(JSON.stringify({ decisions, h1, channelsDisagree: disagree, anomalousAtHalfDensity: findingAt05 }, null, 2));
+  const channelsDisagree = Object.values(decisions).some((d: any) => (d.rr?.verdict === 'anomalous' && d.jj?.verdict === 'as control') || (d.jj?.verdict === 'anomalous' && d.rr?.verdict === 'as control'));
+  const anomalousAtHalfDensity = ['rr', 'jj'].filter((c) => at05[c]?.verdict === 'anomalous');
+  return { decisions, h1, channelsDisagree, anomalousAtHalfDensity };
 }
 
 async function main() {
